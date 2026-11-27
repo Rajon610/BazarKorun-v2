@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -74,9 +75,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -87,12 +90,12 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.auth.GoogleSignInButton
+import com.example.data.auth.getInstalledApkSha1
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.DeliveryArea
 import com.example.data.model.normalizeCustomerPhoneDigits
-import com.example.data.repository.BazarRepository
 import com.example.util.LocationHelper
 import kotlinx.coroutines.launch
 
@@ -844,11 +847,14 @@ fun AdminEmailLoginCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var isWebOAuthLoading by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
+    var copiedShaNotice by remember { mutableStateOf(false) }
+    val installedSha1 = remember(context) { getInstalledApkSha1(context) }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -883,7 +889,7 @@ fun AdminEmailLoginCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "অনুমোদিত Gmail: ${BazarRepository.BOOTSTRAP_ADMIN_EMAILS.joinToString(", ")}",
+                        text = "শুধুমাত্র নির্ধারিত এডমিন Gmail দিয়ে প্রবেশ করুন",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -892,7 +898,100 @@ fun AdminEmailLoginCard(
 
             AuthErrorBanner(loginError)
 
+            val showShaHelper = !loginError.isNullOrBlank() &&
+                !installedSha1.isNullOrBlank() &&
+                (loginError!!.contains("SHA-1", ignoreCase = true) ||
+                    loginError!!.contains("certificate", ignoreCase = true))
+
+            if (showShaHelper) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(10.dp)
+                    ) {
+                        Text(
+                            text = "এই APK-এর SHA-1: $installedSha1",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(installedSha1!!))
+                                copiedShaNotice = true
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("copy_apk_sha1_button")
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (copiedShaNotice) "SHA-1 কপি হয়েছে!" else "APK-এর SHA-1 কপি করুন")
+                        }
+                    }
+                }
+            }
+
             Button(
+                onClick = {
+                    loginError = null
+                    isLoading = true
+                    onAdminSignInRequested()
+                    onGoogleSignInClicked(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = {
+                            isLoading = false
+                            onAuthSuccess()
+                        },
+                        onAuthError = { msg ->
+                            isLoading = false
+                            loginError = msg
+                            onAuthError(msg)
+                        },
+                        scope = scope,
+                        onAuthCancelled = {
+                            isLoading = false
+                            val msg = "১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। নিচের 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনে চাপ দিন।"
+                            loginError = msg
+                            onAuthError(msg)
+                        }
+                    )
+                },
+                enabled = !isLoading && !isWebOAuthLoading,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 50.dp)
+                    .testTag("admin_login_button")
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "১-ট্যাপ এডমিন Gmail লগইন",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            OutlinedButton(
                 onClick = {
                     loginError = null
                     isWebOAuthLoading = true
@@ -913,76 +1012,114 @@ fun AdminEmailLoginCard(
                 },
                 enabled = !isLoading && !isWebOAuthLoading,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 50.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .testTag("admin_web_oauth_login_button")
             ) {
                 if (isWebOAuthLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else {
                     Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "ব্রাউজার দিয়ে সহজ এডমিন লগইন",
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AdminSwitchAccountCard(
+    currentEmail: String,
+    onSwitchOneTap: () -> Unit,
+    onSwitchWebOAuth: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AdminPanelSettings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "এডমিন প্যানেল (দোকানদার)",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (currentEmail.isNotBlank()) {
+                            "বর্তমান অ্যাকাউন্ট ($currentEmail) এডমিন নয়—অ্যাডমিন Gmail দিয়ে ঢুকুন"
+                        } else {
+                            "অ্যাডমিন Gmail দিয়ে প্রবেশ করতে নিচের বাটনে চাপ দিন"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
+            Button(
+                onClick = onSwitchOneTap,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("switch_admin_one_tap_button")
+            ) {
+                Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "১-ট্যাপ এডমিন Gmail পরিবর্তন",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             OutlinedButton(
-                onClick = {
-                    loginError = null
-                    isLoading = true
-                    onAdminSignInRequested()
-                    onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {
-                            isLoading = false
-                            onAuthSuccess()
-                        },
-                        onAuthError = { msg ->
-                            isLoading = false
-                            loginError = msg
-                            onAuthError(msg)
-                        },
-                        scope = scope,
-                        onAuthCancelled = {
-                            isLoading = false
-                            val msg = "১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। উপরের সবুজ 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনে চাপ দিন।"
-                            loginError = msg
-                            onAuthError(msg)
-                        }
-                    )
-                },
-                enabled = !isLoading && !isWebOAuthLoading,
+                onClick = onSwitchWebOAuth,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
-                    .testTag("admin_login_button")
+                    .testTag("switch_admin_web_oauth_button")
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "১-ট্যাপ এডমিন Gmail লগইন",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ব্রাউজার দিয়ে এডমিন লগইন",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }

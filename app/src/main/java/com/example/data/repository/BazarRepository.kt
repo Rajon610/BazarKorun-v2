@@ -58,7 +58,8 @@ class BazarRepository(
 
     suspend fun checkIsAdmin(uid: String, email: String?, emailVerified: Boolean): Boolean {
         if (uid.isBlank()) return false
-        if (emailVerified && email in BOOTSTRAP_ADMIN_EMAILS) return true
+        val normalizedEmail = email?.trim()?.lowercase().orEmpty()
+        if (emailVerified && normalizedEmail in BOOTSTRAP_ADMIN_EMAILS) return true
         return try {
             db.collection("admins").document(uid).get().await().exists()
         } catch (e: CancellationException) {

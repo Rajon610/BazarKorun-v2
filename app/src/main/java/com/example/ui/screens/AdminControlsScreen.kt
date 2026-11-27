@@ -334,19 +334,19 @@ fun AdminControlsTab(
                         )
                     }
                     Text(
-                        text = "প্রধান এডমিন ইউজার আইডি: ${BazarRepository.BOOTSTRAP_ADMIN_EMAIL}",
+                        text = "নির্ধারিত প্রধান এডমিন অ্যাকাউন্ট সক্রিয় আছে",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "এই জিমেইল ও আপনার Google পাসওয়ার্ড দিয়ে লগইন করলেই সরাসরি এডমিন প্যানেল আনলক হয়। নিচে চাইলে অন্য নিবন্ধিত গ্রাহককেও এডমিন অ্যাক্সেস দিতে পারেন:",
+                        text = "নিচে চাইলে অন্য নিবন্ধিত ব্যবহারকারীকেও সহযোগী এডমিন অ্যাক্সেস দিতে পারেন:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     val eligibleUsers = users.filter { u ->
-                        u.email !in BazarRepository.BOOTSTRAP_ADMIN_EMAILS &&
+                        u.email.trim().lowercase() !in BazarRepository.BOOTSTRAP_ADMIN_EMAILS &&
                             adminRecords.none { it.uid == u.userId }
                     }.take(6)
 

@@ -82,6 +82,7 @@ import com.example.data.model.DeliveryArea
 import com.example.data.model.UserProfile
 import com.example.data.repository.BazarRepository
 import com.example.ui.components.AdminEmailLoginCard
+import com.example.ui.components.AdminSwitchAccountCard
 import com.example.ui.components.SavedCustomerProfileCard
 
 private val BangladeshGreen = Color(0xFF006A4E)
@@ -115,6 +116,7 @@ fun ProfileScreen(
     onSaveProfile: (name: String, phone: String, area: DeliveryArea, address: String) -> Unit,
     onOpenMessages: () -> Unit,
     onAdminSignInRequested: () -> Unit,
+    onSwitchAdminAccount: (Boolean) -> Unit,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     onShowMessage: (String) -> Unit = {},
@@ -345,35 +347,54 @@ fun ProfileScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.padding(16.dp)
                         ) {
-                            Icon(
-                                imageVector = if (isAdminMode) Icons.Rounded.AdminPanelSettings else Icons.Rounded.Storefront,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(28.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isAdminMode) "এডমিন প্যানেল চালু আছে" else "কাস্টমার প্যানেল চালু আছে",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontWeight = FontWeight.Bold
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (isAdminMode) Icons.Rounded.AdminPanelSettings else Icons.Rounded.Storefront,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(28.dp)
                                 )
-                                Text(
-                                    text = "এডমিন ও কাস্টমার প্যানেল সুইচ করুন",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isAdminMode) "এডমিন প্যানেল চালু আছে" else "কাস্টমার প্যানেল চালু আছে",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "এডমিন ও কাস্টমার প্যানেল সুইচ করুন",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                                Switch(
+                                    checked = isAdminMode,
+                                    onCheckedChange = onToggleAdminMode,
+                                    modifier = Modifier.testTag("profile_admin_mode_switch")
                                 )
                             }
-                            Switch(
-                                checked = isAdminMode,
-                                onCheckedChange = onToggleAdminMode,
-                                modifier = Modifier.testTag("profile_admin_mode_switch")
-                            )
+                            if (!isAdminMode) {
+                                Button(
+                                    onClick = { onToggleAdminMode(true) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("enter_admin_panel_button")
+                                ) {
+                                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "এডমিন প্যানেলে প্রবেশ করুন",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -408,6 +429,17 @@ fun ProfileScreen(
                     onShowMessage = onShowMessage,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
+            }
+
+            if (!isAdmin) {
+                item {
+                    AdminSwitchAccountCard(
+                        currentEmail = userEmail,
+                        onSwitchOneTap = { onSwitchAdminAccount(false) },
+                        onSwitchWebOAuth = { onSwitchAdminAccount(true) },
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
             }
 
             item {
@@ -658,7 +690,7 @@ fun ProfileScreen(
             onAdminWebOAuthSignIn = { activeModal = null; triggerAdminWebOAuthLogin() },
             onSwitchGoogleAccount = {
                 activeModal = null
-                signOutUser(credentialManager, scope) { triggerAdminWebOAuthLogin() }
+                onSwitchAdminAccount(false)
             },
             onToggleAdminMode = { onToggleAdminMode(it); activeModal = null },
             onDismiss = { activeModal = null }
@@ -893,18 +925,13 @@ private fun SecurityAndAdminDialog(
                         modifier = Modifier.padding(12.dp)
                     ) {
                         Text(
-                            text = "অনুমোদিত এডমিন Gmail:",
+                            text = "নির্ধারিত এডমিন প্রবেশাধিকার",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = BazarRepository.BOOTSTRAP_ADMIN_EMAILS.joinToString("\n"),
-                            style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "এই জিমেইলগুলোর যেকোনো একটি দিয়ে লগইন করলেই সরাসরি এডমিন প্যানেল চালু হবে।",
+                            text = "শুধুমাত্র অনুমোদিত দোকানদার Gmail অ্যাকাউন্ট দিয়ে লগইন করলেই এডমিন প্যানেল চালু হবে।",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

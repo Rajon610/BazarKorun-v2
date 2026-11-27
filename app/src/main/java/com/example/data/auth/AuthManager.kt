@@ -3,7 +3,10 @@ package com.example.data.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import java.security.MessageDigest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -169,10 +172,19 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credentials found on device: ${e.message}", e)
-            onAuthError("এই ফোনে কোনো Google (জিমেইল) অ্যাকাউন্ট পাওয়া যায়নি—নিচের 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনটি ব্যবহার করুন।")
+            onAuthError("এই ফোনে সরাসরি Google অ্যাকাউন্ট পাওয়া যায়নি—'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনটি চাপুন।")
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "লগইন ব্যর্থ হয়েছে, নিচের ব্রাউজার লগইন চেষ্টা করুন")
+            val msg = e.localizedMessage.orEmpty()
+            val friendly = if (msg.contains("not configured", ignoreCase = true) ||
+                msg.contains("provider", ignoreCase = true) ||
+                msg.contains("unsupported", ignoreCase = true)
+            ) {
+                "১-ট্যাপ Google সেবা এই ফোনে প্রস্তুত নয়—নিচের 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনটি চাপুন।"
+            } else {
+                msg.ifBlank { "লগইন সম্পন্ন হয়নি, নিচের ব্রাউজার লগইন চেষ্টা করুন" }
+            }
+            onAuthError(friendly)
         }
     }
 }
@@ -204,9 +216,16 @@ fun onGoogleWebOAuthClicked(
             val auth = Firebase.auth
             val pending = auth.pendingAuthResult
             if (pending != null) {
-                pending.await()
-                onAuthSuccess()
-                return@launch
+                val resumed = try {
+                    pending.await()
+                    auth.currentUser != null
+                } catch (_: Exception) {
+                    false
+                }
+                if (resumed) {
+                    onAuthSuccess()
+                    return@launch
+                }
             }
             val provider = OAuthProvider.newBuilder("google.com")
                 .addCustomParameter("prompt", "select_account")
@@ -215,7 +234,20 @@ fun onGoogleWebOAuthClicked(
             onAuthSuccess()
         } catch (e: Exception) {
             Log.e("Auth", "Google Web OAuth failed", e)
-            onAuthError(e.localizedMessage ?: "ব্রাউজার Google লগইন সম্পন্ন হয়নি, আবার চেষ্টা করুন")
+            val raw = e.localizedMessage.orEmpty()
+            val friendly = when {
+                raw.contains("certificate hash", ignoreCase = true) ||
+                    raw.contains("17093") ||
+                    raw.contains("INVALID_CERT_HASH", ignoreCase = true) -> {
+                    "এই APK-এর SHA-1 কী Firebase Console-এ যুক্ত নেই। নিচের বাটন থেকে SHA-1 কপি করে Firebase-এ Save করে আবার চেষ্টা করুন।"
+                }
+                raw.contains("canceled", ignoreCase = true) ||
+                    raw.contains("cancelled", ignoreCase = true) -> {
+                    "লগইন বাতিল করা হয়েছে, আবার চেষ্টা করুন।"
+                }
+                else -> raw.ifBlank { "ব্রাউজার Google লগইন সম্পন্ন হয়নি, আবার চেষ্টা করুন" }
+            }
+            onAuthError(friendly)
         }
     }
 }
@@ -225,6 +257,27 @@ suspend fun resumePendingGoogleOAuthIfAny(auth: FirebaseAuth) {
         auth.pendingAuthResult?.await()
     } catch (e: Exception) {
         Log.w("Auth", "Pending OAuth sign-in failed: ${e.message}", e)
+    }
+}
+
+@Suppress("DEPRECATION")
+fun getInstalledApkSha1(context: Context): String? {
+    return try {
+        val pm = context.packageManager
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo ?: return null
+            if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners else signingInfo.signingCertificateHistory
+        } else {
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            info.signatures
+        }
+        val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return null
+        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+        digest.joinToString(":") { "%02X".format(it) }
+    } catch (e: Exception) {
+        Log.w("Auth", "Failed to read installed APK SHA-1: ${e.message}")
+        null
     }
 }
 

@@ -80,7 +80,10 @@ import com.example.R
 import com.example.data.DefaultCatalog
 import com.example.data.auth.attemptAutoSignIn
 import com.example.data.auth.authStateFlow
+import com.example.data.auth.onGoogleSignInClicked
+import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.auth.resumePendingGoogleOAuthIfAny
+import com.example.data.auth.signOutUser
 import com.example.data.local.LocalCustomerPrefs
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.AdminRecord
@@ -143,6 +146,33 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
         savedCustomerInfo = SavedCustomerInfo()
     }
 
+    var authSwitchError by remember { mutableStateOf<String?>(null) }
+    val switchAdminAccount: (Boolean) -> Unit = { useWebOAuth ->
+        authSwitchError = null
+        setPendingAdminLogin(true)
+        signOutUser(credentialManager, scope) {
+            if (useWebOAuth) {
+                onGoogleWebOAuthClicked(
+                    context = context,
+                    onAuthSuccess = {},
+                    onAuthError = { msg -> authSwitchError = msg },
+                    scope = scope
+                )
+            } else {
+                onGoogleSignInClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {},
+                    onAuthError = { msg -> authSwitchError = msg },
+                    scope = scope,
+                    onAuthCancelled = {
+                        authSwitchError = "১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। ব্রাউজার দিয়ে সহজ এডমিন লগইন ব্যবহার করুন।"
+                    }
+                )
+            }
+        }
+    }
+
     if (resolvedAuth == null) {
         GuestBazarShell(
             cartController = cartController,
@@ -150,7 +180,10 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
             onSaveLocalCustomerInfo = saveLocalCustomerInfo,
             onClearLocalCustomerInfo = clearLocalCustomerInfo,
             onPendingGuestOrderSubmit = { pendingOrderDraft = it },
-            onAdminSignInRequested = { setPendingAdminLogin(true) }
+            onAdminSignInRequested = { setPendingAdminLogin(true) },
+            onSwitchAdminAccount = switchAdminAccount,
+            externalMessage = authSwitchError,
+            onClearExternalMessage = { authSwitchError = null }
         )
         return
     }
@@ -179,7 +212,10 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
             onSaveLocalCustomerInfo = saveLocalCustomerInfo,
             onClearLocalCustomerInfo = clearLocalCustomerInfo,
             onPendingGuestOrderSubmit = { pendingOrderDraft = it },
-            onAdminSignInRequested = { setPendingAdminLogin(true) }
+            onAdminSignInRequested = { setPendingAdminLogin(true) },
+            onSwitchAdminAccount = switchAdminAccount,
+            externalMessage = authSwitchError,
+            onClearExternalMessage = { authSwitchError = null }
         )
     } else {
         key(user.uid) {
@@ -194,7 +230,8 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
                 onClearPendingAdminLogin = { setPendingAdminLogin(false) },
                 onClearPendingOrderDraft = { pendingOrderDraft = null },
                 onPendingGuestOrderSubmit = { pendingOrderDraft = it },
-                onAdminSignInRequested = { setPendingAdminLogin(true) }
+                onAdminSignInRequested = { setPendingAdminLogin(true) },
+                onSwitchAdminAccount = switchAdminAccount
             )
         }
     }
@@ -207,11 +244,21 @@ private fun GuestBazarShell(
     onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onClearLocalCustomerInfo: () -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
-    onAdminSignInRequested: () -> Unit
+    onAdminSignInRequested: () -> Unit,
+    onSwitchAdminAccount: (Boolean) -> Unit,
+    externalMessage: String?,
+    onClearExternalMessage: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val cartItems by cartController.cartItems.collectAsStateWithLifecycle()
+
+    LaunchedEffect(externalMessage) {
+        if (!externalMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(externalMessage)
+            onClearExternalMessage()
+        }
+    }
 
     BazarScaffoldShell(
         categories = DefaultCatalog.categories,
@@ -277,7 +324,8 @@ private fun GuestBazarShell(
         onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
         onClearLocalCustomerInfo = onClearLocalCustomerInfo,
         onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
-        onAdminSignInRequested = onAdminSignInRequested
+        onAdminSignInRequested = onAdminSignInRequested,
+        onSwitchAdminAccount = onSwitchAdminAccount
     )
 }
 
@@ -293,7 +341,8 @@ private fun AuthenticatedBazarShell(
     onClearPendingAdminLogin: () -> Unit,
     onClearPendingOrderDraft: () -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
-    onAdminSignInRequested: () -> Unit
+    onAdminSignInRequested: () -> Unit,
+    onSwitchAdminAccount: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val viewModel: BazarViewModel = viewModel(
@@ -517,7 +566,8 @@ private fun AuthenticatedBazarShell(
         onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
         onClearLocalCustomerInfo = onClearLocalCustomerInfo,
         onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
-        onAdminSignInRequested = onAdminSignInRequested
+        onAdminSignInRequested = onAdminSignInRequested,
+        onSwitchAdminAccount = onSwitchAdminAccount
     )
 }
 
@@ -585,7 +635,8 @@ private fun BazarScaffoldShell(
     onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onClearLocalCustomerInfo: () -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
-    onAdminSignInRequested: () -> Unit
+    onAdminSignInRequested: () -> Unit,
+    onSwitchAdminAccount: (Boolean) -> Unit
 ) {
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
@@ -760,6 +811,7 @@ private fun BazarScaffoldShell(
                         onSaveProfile = onSaveProfile,
                         onOpenMessages = { currentTab = AppTab.MESSAGES },
                         onAdminSignInRequested = onAdminSignInRequested,
+                        onSwitchAdminAccount = onSwitchAdminAccount,
                         onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
                         onAuthError = onShowMessage,
                         onShowMessage = onShowMessage
