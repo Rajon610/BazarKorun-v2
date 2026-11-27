@@ -1,0 +1,1027 @@
+package com.example.data.repository
+
+import android.content.Context
+import com.example.R
+import com.example.data.DefaultCatalog
+import com.example.data.firebase.OperationType
+import com.example.data.firebase.handleFirestoreError
+import com.example.data.model.AdminRecord
+import com.example.data.model.CartItem
+import com.example.data.model.Category
+import com.example.data.model.ChatMessage
+import com.example.data.model.ChatThread
+import com.example.data.model.DeliveryArea
+import com.example.data.model.MessageType
+import com.example.data.model.OfferBanner
+import com.example.data.model.Order
+import com.example.data.model.OrderStatus
+import com.example.data.model.Product
+import com.example.data.model.SenderRole
+import com.example.data.model.StoreSettings
+import com.example.data.model.UserProfile
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+class BazarRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String {
+        return auth.currentUser?.uid
+            ?: throw IllegalStateException("অপারেশন সম্পন্ন করতে আগে Google দিয়ে লগইন করুন।")
+    }
+
+    private fun newCleanId(prefix: String): String {
+        val raw = UUID.randomUUID().toString().replace("-", "").take(16)
+        return "${prefix}_$raw"
+    }
+
+    suspend fun checkIsAdmin(uid: String, email: String?, emailVerified: Boolean): Boolean {
+        if (uid.isBlank()) return false
+        if (emailVerified && email in BOOTSTRAP_ADMIN_EMAILS) return true
+        return try {
+            db.collection("admins").document(uid).get().await().exists()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "admins/$uid")
+            false
+        }
+    }
+
+    fun observeCategories(): Flow<List<Category>> = flow {
+        requireUserId()
+        val path = "categories"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("catalogScope", "public")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Category::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.sortOrder }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeProducts(): Flow<List<Product>> = flow {
+        requireUserId()
+        val path = "products"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("catalogScope", "public")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Product::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeBanners(): Flow<List<OfferBanner>> = flow {
+        requireUserId()
+        val path = "banners"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("catalogScope", "public")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        OfferBanner::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.sortOrder }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeStoreSettings(): Flow<StoreSettings> = flow {
+        requireUserId()
+        val path = "appSettings/store"
+        emitAll(
+            db.collection("appSettings").document("store")
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            StoreSettings::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: DefaultCatalog.defaultStoreSettings
+                    } else {
+                        DefaultCatalog.defaultStoreSettings
+                    }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.GET, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAdmins(): Flow<List<AdminRecord>> = flow {
+        requireUserId()
+        val path = "admins"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        AdminRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
+        val currentUid = requireUserId()
+        check(currentUid == uid) { "Signed-in user mismatch" }
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            UserProfile::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    } else null
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.GET, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeMyOrders(uid: String): Flow<List<Order>> = flow {
+        val currentUid = requireUserId()
+        check(currentUid == uid) { "Signed-in user mismatch" }
+        val path = "orders"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Order::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAllOrders(): Flow<List<Order>> = flow {
+        requireUserId()
+        val path = "orders"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Order::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeMyThread(uid: String): Flow<ChatThread?> = flow {
+        val currentUid = requireUserId()
+        check(currentUid == uid) { "Signed-in user mismatch" }
+        val path = "threads/$uid"
+        emitAll(
+            db.collection("threads").document(uid)
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            ChatThread::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    } else null
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.GET, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAllUsers(): Flow<List<UserProfile>> = flow {
+        requireUserId()
+        val path = "users"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        UserProfile::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAllThreads(): Flow<List<ChatThread>> = flow {
+        requireUserId()
+        val path = "threads"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ChatThread::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeMessages(threadId: String): Flow<List<ChatMessage>> = flow {
+        requireUserId()
+        val path = "threads/$threadId/messages"
+        emitAll(
+            db.collection("threads").document(threadId).collection("messages")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ChatMessage::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    private fun logStreamErrorIfAuthenticated(
+        error: Throwable,
+        opType: OperationType,
+        path: String
+    ) {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) return
+        val exceptionToLog = firestoreError ?: (error as? Exception)
+        if (exceptionToLog != null && auth.currentUser != null) {
+            handleFirestoreError(exceptionToLog, opType, path)
+        }
+    }
+
+    suspend fun saveUserProfile(
+        name: String,
+        phone: String,
+        deliveryArea: String,
+        addressNote: String
+    ): Result<Unit> {
+        var docPath = "users/unauthenticated"
+        return try {
+            val uid = requireUserId()
+            val email = auth.currentUser?.email ?: ""
+            val authPhone = auth.currentUser?.phoneNumber ?: ""
+            val cleanName = name.trim().take(60)
+            require(cleanName.isNotEmpty()) { "আপনার নাম লিখুন" }
+            val cleanPhone = phone.trim().ifBlank { authPhone }.take(20)
+            val cleanArea = if (deliveryArea in DeliveryArea.entries.map { it.title }) deliveryArea else ""
+            val cleanAddress = addressNote.trim().take(200)
+
+            val docRef = db.collection("users").document(uid)
+            docPath = docRef.path
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "name" to cleanName,
+                        "phone" to cleanPhone,
+                        "deliveryArea" to cleanArea,
+                        "addressNote" to cleanAddress,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "name" to cleanName,
+                        "phone" to cleanPhone,
+                        "email" to email.take(100),
+                        "deliveryArea" to cleanArea,
+                        "addressNote" to cleanAddress,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun ensureUserProfileExists(
+        displayName: String,
+        email: String,
+        phone: String = ""
+    ): Result<Unit> {
+        var docPath = "users/unauthenticated"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid)
+            docPath = docRef.path
+            val existing = docRef.get().await()
+            val cleanPhone = phone.trim().ifBlank { auth.currentUser?.phoneNumber.orEmpty() }.take(20)
+            if (!existing.exists()) {
+                val fallbackName = displayName.trim()
+                    .ifBlank { email.substringBefore('@').trim() }
+                    .ifBlank { cleanPhone }
+                    .ifBlank { "কাস্টমার" }
+                    .take(60)
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "name" to fallbackName,
+                        "phone" to cleanPhone,
+                        "email" to email.trim().take(100),
+                        "deliveryArea" to "",
+                        "addressNote" to "",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else if (cleanPhone.isNotBlank() && existing.getString("phone").isNullOrBlank()) {
+                docRef.update(
+                    mapOf(
+                        "phone" to cleanPhone,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun seedDefaultCatalogIfNeeded(): Result<Unit> {
+        return try {
+            requireUserId()
+            val existingCats = db.collection("categories")
+                .whereEqualTo("catalogScope", "public")
+                .get()
+                .await()
+            val existingProds = db.collection("products")
+                .whereEqualTo("catalogScope", "public")
+                .get()
+                .await()
+            val existingBanners = db.collection("banners")
+                .whereEqualTo("catalogScope", "public")
+                .get()
+                .await()
+            val existingSettings = db.collection("appSettings").document("store").get().await()
+
+            if (!existingCats.isEmpty && !existingProds.isEmpty && !existingBanners.isEmpty && existingSettings.exists()) {
+                return Result.success(Unit)
+            }
+
+            val batch = db.batch()
+            if (existingCats.isEmpty) {
+                DefaultCatalog.categories.forEach { cat ->
+                    val ref = db.collection("categories").document(cat.id)
+                    batch.set(
+                        ref,
+                        mapOf(
+                            "name" to cat.name,
+                            "iconKey" to cat.iconKey,
+                            "catalogScope" to "public",
+                            "sortOrder" to cat.sortOrder,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            if (existingProds.isEmpty) {
+                DefaultCatalog.products.forEach { prod ->
+                    val ref = db.collection("products").document(prod.id)
+                    batch.set(
+                        ref,
+                        mapOf(
+                            "name" to prod.name,
+                            "categoryId" to prod.categoryId,
+                            "categoryName" to prod.categoryName,
+                            "pricePerBaseUnit" to prod.pricePerBaseUnit,
+                            "unitType" to prod.unitType,
+                            "unitLabel" to prod.unitLabel,
+                            "minQuantity" to prod.minQuantity,
+                            "stepQuantity" to prod.stepQuantity,
+                            "minQuantityUnit" to prod.minQuantityUnit,
+                            "imageKey" to prod.imageKey,
+                            "description" to prod.description,
+                            "benefits" to prod.benefits,
+                            "nutrition" to prod.nutrition,
+                            "inStock" to prod.inStock,
+                            "catalogScope" to "public",
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            if (existingBanners.isEmpty) {
+                DefaultCatalog.offerBanners.forEach { ban ->
+                    val ref = db.collection("banners").document(ban.id)
+                    val map = mutableMapOf<String, Any>(
+                        "title" to ban.title,
+                        "subtitle" to ban.subtitle,
+                        "badgeText" to ban.badgeText,
+                        "imageKey" to ban.imageKey,
+                        "accentColorKey" to ban.accentColorKey,
+                        "active" to ban.active,
+                        "sortOrder" to ban.sortOrder,
+                        "catalogScope" to "public",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (!ban.linkedProductId.isNullOrBlank()) {
+                        map["linkedProductId"] = ban.linkedProductId
+                    }
+                    batch.set(ref, map)
+                }
+            }
+            if (!existingSettings.exists()) {
+                val settingsRef = db.collection("appSettings").document("store")
+                batch.set(
+                    settingsRef,
+                    mapOf(
+                        "shopOpen" to DefaultCatalog.defaultStoreSettings.shopOpen,
+                        "announcementText" to DefaultCatalog.defaultStoreSettings.announcementText,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "categories_products_seed")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addCategory(name: String, iconKey: String, sortOrder: Long): Result<Unit> {
+        var docPath = "categories"
+        return try {
+            requireUserId()
+            val cleanName = name.trim().take(40)
+            require(cleanName.isNotEmpty()) { "ক্যাটাগরির নাম লিখুন" }
+            val catId = newCleanId("cat")
+            val docRef = db.collection("categories").document(catId)
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "name" to cleanName,
+                    "iconKey" to iconKey.trim().ifEmpty { "eco" }.take(30),
+                    "catalogScope" to "public",
+                    "sortOrder" to sortOrder.coerceIn(0L, 1000L),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCategory(categoryId: String): Result<Unit> {
+        val docPath = "categories/$categoryId"
+        return try {
+            requireUserId()
+            require(categoryId.isNotBlank()) { "Invalid categoryId" }
+            db.collection("categories").document(categoryId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveProduct(
+        existingProductId: String?,
+        name: String,
+        categoryId: String,
+        categoryName: String,
+        pricePerBaseUnit: Double,
+        unitType: String,
+        unitLabel: String,
+        minQuantity: Long,
+        stepQuantity: Long,
+        minQuantityUnit: String,
+        imageKey: String,
+        customImageBase64: String?,
+        description: String,
+        benefits: String,
+        nutrition: String,
+        inStock: Boolean
+    ): Result<Unit> {
+        var docPath = "products"
+        return try {
+            requireUserId()
+            val cleanName = name.trim().take(80)
+            require(cleanName.isNotEmpty()) { "সবজির নাম লিখুন" }
+            require(categoryId.isNotBlank()) { "ক্যাটাগরি নির্বাচন করুন" }
+            require(pricePerBaseUnit > 0 && pricePerBaseUnit <= 100000) { "সঠিক দাম লিখুন" }
+            val safeMin = minQuantity.coerceIn(1L, 10000L)
+            val safeStep = stepQuantity.coerceIn(1L, 10000L)
+
+            val payload = mutableMapOf<String, Any?>(
+                "name" to cleanName,
+                "categoryId" to categoryId,
+                "categoryName" to categoryName.trim().take(40).ifEmpty { "সবজি" },
+                "pricePerBaseUnit" to pricePerBaseUnit,
+                "unitType" to unitType,
+                "unitLabel" to unitLabel.trim().take(20).ifEmpty { "কেজি" },
+                "minQuantity" to safeMin,
+                "stepQuantity" to safeStep,
+                "minQuantityUnit" to minQuantityUnit,
+                "imageKey" to imageKey.take(50).ifEmpty { "veg_roots" },
+                "customImageBase64" to customImageBase64?.takeIf { it.length <= 350000 },
+                "description" to description.trim().take(600).ifEmpty { "টাটকা ও ফ্রেশ সবজি।" },
+                "benefits" to benefits.trim().take(800).ifEmpty { "শরীরের জন্য অত্যন্ত উপকারী।" },
+                "nutrition" to nutrition.trim().take(500).ifEmpty { "ভিটামিন ও খনিজ সমৃদ্ধ।" },
+                "inStock" to inStock,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            if (existingProductId.isNullOrBlank()) {
+                val prodId = newCleanId("prod")
+                val docRef = db.collection("products").document(prodId)
+                docPath = docRef.path
+                payload["catalogScope"] = "public"
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                @Suppress("UNCHECKED_CAST")
+                docRef.set(payload.filterValues { it != null } as Map<String, Any>).await()
+            } else {
+                val docRef = db.collection("products").document(existingProductId)
+                docPath = docRef.path
+                val updatePayload = payload.filterValues { it != null }.toMutableMap()
+                if (customImageBase64 == null) {
+                    updatePayload["customImageBase64"] = FieldValue.delete()
+                }
+                @Suppress("UNCHECKED_CAST")
+                docRef.update(updatePayload as Map<String, Any>).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteProduct(productId: String): Result<Unit> {
+        val docPath = "products/$productId"
+        return try {
+            requireUserId()
+            require(productId.isNotBlank()) { "Invalid productId" }
+            db.collection("products").document(productId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun placeOrder(
+        customerName: String,
+        customerPhone: String,
+        deliveryArea: DeliveryArea,
+        addressNote: String,
+        cartItems: List<CartItem>,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locationAddress: String = ""
+    ): Result<Unit> {
+        var docPath = "orders"
+        return try {
+            val uid = requireUserId()
+            val cleanName = customerName.trim().take(60)
+            val cleanPhone = customerPhone.trim().take(20)
+            require(cleanName.isNotEmpty()) { "আপনার নাম লিখুন" }
+            require(cleanPhone.length >= 5) { "সঠিক মোবাইল নাম্বার দিন" }
+            require(cartItems.isNotEmpty()) { "কার্টে কোনো সবজি নেই" }
+
+            val total = cartItems.sumOf { it.subtotal }.toDouble()
+            val summary = cartItems.joinToString(", ") {
+                "${it.product.name} (${it.formattedQuantity}) - ৳${it.subtotal}"
+            }.take(1500)
+            val lineMaps = cartItems.take(50).map {
+                mapOf(
+                    "productId" to it.product.id,
+                    "name" to it.product.name,
+                    "quantityText" to it.formattedQuantity,
+                    "subtotal" to it.subtotal.toLong()
+                )
+            }
+
+            val validLat = latitude?.takeIf { it in -90.0..90.0 }
+            val validLng = longitude?.takeIf { it in -180.0..180.0 }
+            val cleanLocAddress = locationAddress.trim().take(300).takeIf { it.isNotEmpty() }
+
+            val orderId = newCleanId("ord")
+            val docRef = db.collection("orders").document(orderId)
+            docPath = docRef.path
+            val payload = mutableMapOf<String, Any?>(
+                "userId" to uid,
+                "customerName" to cleanName,
+                "customerPhone" to cleanPhone,
+                "deliveryArea" to deliveryArea.title,
+                "addressNote" to addressNote.trim().take(200),
+                "latitude" to validLat,
+                "longitude" to validLng,
+                "locationAddress" to cleanLocAddress,
+                "paymentMethod" to "ক্যাশ অন ডেলিভারি",
+                "deliveryChargeText" to "ফ্রি ডেলিভারি",
+                "totalAmount" to total,
+                "itemsSummary" to summary,
+                "items" to lineMaps,
+                "status" to OrderStatus.PENDING.name,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            @Suppress("UNCHECKED_CAST")
+            docRef.set(payload as Map<String, Any>).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateOrderStatus(orderId: String, status: OrderStatus): Result<Unit> {
+        val docPath = "orders/$orderId"
+        return try {
+            requireUserId()
+            require(orderId.isNotBlank()) { "Invalid orderId" }
+            db.collection("orders").document(orderId).update(
+                mapOf(
+                    "status" to status.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendMessage(
+        threadId: String,
+        customerName: String,
+        customerPhone: String,
+        senderRole: SenderRole,
+        messageType: MessageType,
+        text: String,
+        mediaBase64: String? = null,
+        mediaUri: String? = null,
+        mediaName: String? = null
+    ): Result<Unit> {
+        var docPath = "threads/$threadId"
+        return try {
+            val uid = requireUserId()
+            val cleanText = text.trim().take(1000)
+            val preview = when (messageType) {
+                MessageType.TEXT -> cleanText
+                MessageType.IMAGE -> cleanText.ifEmpty { "ছবি পাঠানো হয়েছে" }
+                MessageType.VIDEO -> cleanText.ifEmpty { "ভিডিও পাঠানো হয়েছে" }
+                MessageType.AUDIO -> cleanText.ifEmpty { "ভয়েস / অডিও মেসেজ" }
+            }.take(300)
+
+            val threadRef = db.collection("threads").document(threadId)
+            val threadSnapshot = threadRef.get().await()
+            val currentUnreadAdmin = (threadSnapshot.getLong("unreadByAdmin") ?: 0L)
+            val currentUnreadCustomer = (threadSnapshot.getLong("unreadByCustomer") ?: 0L)
+
+            if (!threadSnapshot.exists()) {
+                threadRef.set(
+                    mapOf(
+                        "userId" to threadId,
+                        "customerName" to customerName.trim().take(60).ifEmpty { "কাস্টমার" },
+                        "customerPhone" to customerPhone.trim().take(20),
+                        "lastMessageText" to preview,
+                        "lastMessageType" to messageType.name,
+                        "lastSenderRole" to senderRole.name,
+                        "unreadByAdmin" to if (senderRole == SenderRole.CUSTOMER) 1L else 0L,
+                        "unreadByCustomer" to if (senderRole == SenderRole.ADMIN) 1L else 0L,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                threadRef.update(
+                    mapOf(
+                        "customerName" to customerName.trim().take(60).ifEmpty {
+                            threadSnapshot.getString("customerName") ?: "কাস্টমার"
+                        },
+                        "customerPhone" to customerPhone.trim().take(20).ifEmpty {
+                            threadSnapshot.getString("customerPhone") ?: ""
+                        },
+                        "lastMessageText" to preview,
+                        "lastMessageType" to messageType.name,
+                        "lastSenderRole" to senderRole.name,
+                        "unreadByAdmin" to if (senderRole == SenderRole.CUSTOMER) (currentUnreadAdmin + 1L).coerceAtMost(9999L) else 0L,
+                        "unreadByCustomer" to if (senderRole == SenderRole.ADMIN) (currentUnreadCustomer + 1L).coerceAtMost(9999L) else 0L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            val msgId = newCleanId("msg")
+            val msgRef = threadRef.collection("messages").document(msgId)
+            docPath = msgRef.path
+            val msgPayload = mapOf(
+                "threadUserId" to threadId,
+                "senderId" to uid,
+                "senderRole" to senderRole.name,
+                "messageType" to messageType.name,
+                "text" to cleanText,
+                "mediaBase64" to mediaBase64?.takeIf { it.length <= 450000 },
+                "mediaUri" to mediaUri?.takeIf { it.length <= 500 },
+                "mediaName" to mediaName?.takeIf { it.length <= 120 },
+                "createdAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            @Suppress("UNCHECKED_CAST")
+            msgRef.set(msgPayload as Map<String, Any>).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markThreadRead(threadId: String, asAdmin: Boolean): Result<Unit> {
+        val docPath = "threads/$threadId"
+        return try {
+            requireUserId()
+            val ref = db.collection("threads").document(threadId)
+            if (ref.get().await().exists()) {
+                val field = if (asAdmin) "unreadByAdmin" else "unreadByCustomer"
+                ref.update(
+                    mapOf(
+                        field to 0L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveBanner(
+        existingBannerId: String?,
+        title: String,
+        subtitle: String,
+        badgeText: String,
+        imageKey: String,
+        customImageBase64: String?,
+        linkedProductId: String?,
+        accentColorKey: String,
+        active: Boolean,
+        sortOrder: Long
+    ): Result<Unit> {
+        var docPath = "banners"
+        return try {
+            requireUserId()
+            val cleanTitle = title.trim().take(80)
+            val cleanSubtitle = subtitle.trim().take(160)
+            val cleanBadge = badgeText.trim().take(50).ifEmpty { "স্পেশাল অফার" }
+            require(cleanTitle.isNotEmpty()) { "ব্যানারের শিরোনাম লিখুন" }
+            require(cleanSubtitle.isNotEmpty()) { "ব্যানারের বিবরণ লিখুন" }
+            val cleanAccent = if (accentColorKey in listOf("emerald", "mango", "crimson", "teal")) {
+                accentColorKey
+            } else "emerald"
+            val cleanLinked = linkedProductId?.trim()?.take(128)?.takeIf { it.isNotEmpty() }
+
+            val payload = mutableMapOf<String, Any?>(
+                "title" to cleanTitle,
+                "subtitle" to cleanSubtitle,
+                "badgeText" to cleanBadge,
+                "imageKey" to imageKey.trim().take(50).ifEmpty { "hero_veggies" },
+                "customImageBase64" to customImageBase64?.takeIf { it.length <= 350000 },
+                "linkedProductId" to cleanLinked,
+                "accentColorKey" to cleanAccent,
+                "active" to active,
+                "sortOrder" to sortOrder.coerceIn(0L, 1000L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            if (existingBannerId.isNullOrBlank()) {
+                val banId = newCleanId("ban")
+                val docRef = db.collection("banners").document(banId)
+                docPath = docRef.path
+                payload["catalogScope"] = "public"
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                @Suppress("UNCHECKED_CAST")
+                docRef.set(payload.filterValues { it != null } as Map<String, Any>).await()
+            } else {
+                val docRef = db.collection("banners").document(existingBannerId)
+                docPath = docRef.path
+                val updatePayload = payload.filterValues { it != null }.toMutableMap()
+                if (customImageBase64 == null) {
+                    updatePayload["customImageBase64"] = FieldValue.delete()
+                }
+                if (cleanLinked == null) {
+                    updatePayload["linkedProductId"] = FieldValue.delete()
+                }
+                @Suppress("UNCHECKED_CAST")
+                docRef.update(updatePayload as Map<String, Any>).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBanner(bannerId: String): Result<Unit> {
+        val docPath = "banners/$bannerId"
+        return try {
+            requireUserId()
+            require(bannerId.isNotBlank()) { "Invalid bannerId" }
+            db.collection("banners").document(bannerId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveStoreSettings(shopOpen: Boolean, announcementText: String): Result<Unit> {
+        val docRef = db.collection("appSettings").document("store")
+        val docPath = docRef.path
+        return try {
+            requireUserId()
+            val cleanNotice = announcementText.trim().take(200)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "shopOpen" to shopOpen,
+                        "announcementText" to cleanNotice,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "shopOpen" to shopOpen,
+                        "announcementText" to cleanNotice,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun grantAdminAccess(uid: String, email: String): Result<Unit> {
+        val cleanUid = uid.trim()
+        val docPath = "admins/$cleanUid"
+        return try {
+            requireUserId()
+            require(cleanUid.matches(Regex("^[a-zA-Z0-9_\\-]{1,128}$"))) { "সঠিক User UID লিখুন" }
+            db.collection("admins").document(cleanUid).set(
+                mapOf(
+                    "uid" to cleanUid,
+                    "email" to email.trim().take(100),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun revokeAdminAccess(uid: String): Result<Unit> {
+        val cleanUid = uid.trim()
+        val docPath = "admins/$cleanUid"
+        return try {
+            requireUserId()
+            require(cleanUid.isNotBlank()) { "Invalid UID" }
+            db.collection("admins").document(cleanUid).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    companion object {
+        const val BOOTSTRAP_ADMIN_EMAIL = "tuberrajon610@gmail.com"
+        val BOOTSTRAP_ADMIN_EMAILS = setOf(
+            "tuberrajon610@gmail.com",
+            "mdrajonahmed50@gmail.com"
+        )
+    }
+}

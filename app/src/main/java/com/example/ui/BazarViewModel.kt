@@ -1,0 +1,704 @@
+package com.example.ui
+
+import android.content.Context
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.DefaultCatalog
+import com.example.data.model.AdminRecord
+import com.example.data.model.CartItem
+import com.example.data.model.Category
+import com.example.data.model.ChatMessage
+import com.example.data.model.ChatThread
+import com.example.data.model.DeliveryArea
+import com.example.data.model.MessageType
+import com.example.data.model.OfferBanner
+import com.example.data.model.Order
+import com.example.data.model.OrderStatus
+import com.example.data.model.Product
+import com.example.data.model.SenderRole
+import com.example.data.model.StoreSettings
+import com.example.data.model.UserProfile
+import com.example.data.repository.BazarRepository
+import com.example.util.NotificationHelper
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
+
+data class InAppAlertBanner(
+    val id: String,
+    val title: String,
+    val body: String,
+    val threadId: String? = null
+)
+
+enum class AppTab(val labelBn: String) {
+    HOME("হোম"),
+    CATEGORIES("ক্যাটাগরি"),
+    CART("কার্ট"),
+    MESSAGES("মেসেজ"),
+    ME("আমি")
+}
+
+enum class AdminSubTab(val labelBn: String) {
+    DASHBOARD("ড্যাশবোর্ড"),
+    ORDERS("অর্ডার"),
+    CUSTOMERS("গ্রাহক"),
+    PRODUCTS("সবজি"),
+    CATEGORIES("ক্যাটাগরি"),
+    CONTROLS("কন্ট্রোল"),
+    INBOX("মেসেজ")
+}
+
+class CartController {
+    private val _cartItems = MutableStateFlow<List<CartItem>>(emptyList())
+    val cartItems: StateFlow<List<CartItem>> = _cartItems.asStateFlow()
+
+    fun addProduct(product: Product) {
+        if (!product.inStock) return
+        val minQty = product.minQuantity.toInt().coerceAtLeast(1)
+        val step = product.stepQuantity.toInt().coerceAtLeast(1)
+        _cartItems.update { current ->
+            val existing = current.firstOrNull { it.product.id == product.id }
+            if (existing != null) {
+                current.map {
+                    if (it.product.id == product.id) it.copy(quantity = it.quantity + step) else it
+                }
+            } else {
+                current + CartItem(product = product, quantity = minQty)
+            }
+        }
+    }
+
+    fun setProductQuantity(product: Product, newQuantity: Int) {
+        if (!product.inStock) return
+        val minQty = product.minQuantity.toInt().coerceAtLeast(1)
+        _cartItems.update { current ->
+            val existing = current.firstOrNull { it.product.id == product.id }
+            if (newQuantity < minQty) {
+                current.filterNot { it.product.id == product.id }
+            } else if (existing != null) {
+                current.map {
+                    if (it.product.id == product.id) it.copy(quantity = newQuantity) else it
+                }
+            } else {
+                current + CartItem(product = product, quantity = newQuantity)
+            }
+        }
+    }
+
+    fun increment(productId: String) {
+        _cartItems.update { current ->
+            current.map { item ->
+                if (item.product.id == productId) {
+                    val step = item.product.stepQuantity.toInt().coerceAtLeast(1)
+                    item.copy(quantity = item.quantity + step)
+                } else item
+            }
+        }
+    }
+
+    fun decrement(productId: String) {
+        _cartItems.update { current ->
+            current.mapNotNull { item ->
+                if (item.product.id == productId) {
+                    val minQty = item.product.minQuantity.toInt().coerceAtLeast(1)
+                    val step = item.product.stepQuantity.toInt().coerceAtLeast(1)
+                    val next = item.quantity - step
+                    if (next < minQty) null else item.copy(quantity = next)
+                } else item
+            }
+        }
+    }
+
+    fun remove(productId: String) {
+        _cartItems.update { current -> current.filterNot { it.product.id == productId } }
+    }
+
+    fun clear() {
+        _cartItems.value = emptyList()
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BazarViewModel(
+    private val repository: BazarRepository,
+    val currentUserId: String,
+    val userEmail: String,
+    val userDisplayName: String,
+    val isEmailVerified: Boolean,
+    val cartController: CartController
+) : ViewModel() {
+
+    private val _isAdmin = MutableStateFlow(false)
+    val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
+
+    private val _isAdminResolved = MutableStateFlow(false)
+    val isAdminResolved: StateFlow<Boolean> = _isAdminResolved.asStateFlow()
+
+    private val _isAdminMode = MutableStateFlow(false)
+    val isAdminMode: StateFlow<Boolean> = _isAdminMode.asStateFlow()
+
+    private val _selectedAdminThreadId = MutableStateFlow<String?>(null)
+    val selectedAdminThreadId: StateFlow<String?> = _selectedAdminThreadId.asStateFlow()
+
+    private val _alertBanner = MutableStateFlow<InAppAlertBanner?>(null)
+    val alertBanner: StateFlow<InAppAlertBanner?> = _alertBanner.asStateFlow()
+
+    private val _customerAlertBanner = MutableStateFlow<InAppAlertBanner?>(null)
+    val customerAlertBanner: StateFlow<InAppAlertBanner?> = _customerAlertBanner.asStateFlow()
+
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val snackbarMessages = _snackbarMessages.asSharedFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private var lastKnownThreadSnapshots = mapOf<String, Long>()
+    private var lastKnownOrderIds = setOf<String>()
+    private var initialAdminSnapshotLoaded = false
+    private var initialAdminOrdersLoaded = false
+    private var initialCustomerThreadLoaded = false
+    private var lastCustomerReplyTs = 0L
+
+    val categoriesState: StateFlow<UiState<List<Category>>> = repository.observeCategories()
+        .toUiState { it.ifEmpty { DefaultCatalog.categories } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val productsState: StateFlow<UiState<List<Product>>> = repository.observeProducts()
+        .toUiState { it.ifEmpty { DefaultCatalog.products } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val bannersState: StateFlow<UiState<List<OfferBanner>>> = repository.observeBanners()
+        .toUiState { it.ifEmpty { DefaultCatalog.offerBanners } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val storeSettingsState: StateFlow<UiState<StoreSettings>> = repository.observeStoreSettings()
+        .toUiState { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val userProfileState: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
+        .toUiState { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val myOrdersState: StateFlow<UiState<List<Order>>> = repository.observeMyOrders(currentUserId)
+        .toUiState { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val myThreadState: StateFlow<UiState<ChatThread?>> = repository.observeMyThread(currentUserId)
+        .toUiState { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val adminOrdersState: StateFlow<UiState<List<Order>>> = _isAdmin
+        .flatMapLatest { admin ->
+            if (!admin) flowOf(UiState.Success(emptyList()))
+            else repository.observeAllOrders().toUiState { it }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val adminThreadsState: StateFlow<UiState<List<ChatThread>>> = _isAdmin
+        .flatMapLatest { admin ->
+            if (!admin) flowOf(UiState.Success(emptyList()))
+            else repository.observeAllThreads().toUiState { it }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val adminUsersState: StateFlow<UiState<List<UserProfile>>> = _isAdmin
+        .flatMapLatest { admin ->
+            if (!admin) flowOf(UiState.Success(emptyList()))
+            else repository.observeAllUsers().toUiState { it }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val adminRecordsState: StateFlow<UiState<List<AdminRecord>>> = _isAdmin
+        .flatMapLatest { admin ->
+            if (!admin) flowOf(UiState.Success(emptyList()))
+            else repository.observeAdmins().toUiState { it }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val activeMessagesState: StateFlow<UiState<List<ChatMessage>>> = _isAdminMode
+        .flatMapLatest { adminMode ->
+            if (adminMode) {
+                _selectedAdminThreadId.flatMapLatest { threadId ->
+                    if (threadId.isNullOrBlank()) flowOf(UiState.Success(emptyList()))
+                    else repository.observeMessages(threadId).toUiState { it }
+                }
+            } else {
+                repository.observeMessages(currentUserId).toUiState { it }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    init {
+        viewModelScope.launch {
+            val admin = repository.checkIsAdmin(currentUserId, userEmail, isEmailVerified)
+            _isAdmin.value = admin
+            _isAdminResolved.value = true
+            if (admin) {
+                repository.seedDefaultCatalogIfNeeded()
+            }
+        }
+    }
+
+    fun observeAdminNotifications(appContext: Context) {
+        viewModelScope.launch {
+            adminThreadsState.collect { state ->
+                if (_isAdmin.value && state is UiState.Success) {
+                    val threads = state.data
+                    val currentTimestamps = threads.associate {
+                        it.id to (it.updatedAt?.seconds ?: 0L)
+                    }
+                    if (!initialAdminSnapshotLoaded) {
+                        lastKnownThreadSnapshots = currentTimestamps
+                        initialAdminSnapshotLoaded = true
+                        val unreadTotal = threads.sumOf { it.unreadByAdmin }
+                        if (unreadTotal > 0L) {
+                            val top = threads.firstOrNull { it.unreadByAdmin > 0L }
+                            if (top != null) {
+                                _alertBanner.value = InAppAlertBanner(
+                                    id = "${top.id}_${top.updatedAt?.seconds ?: 0L}",
+                                    title = "কাস্টমারের নতুন মেসেজ (${top.customerName})",
+                                    body = top.lastMessageText,
+                                    threadId = top.id
+                                )
+                            }
+                        }
+                    } else {
+                        threads.forEach { thread ->
+                            val prevTs = lastKnownThreadSnapshots[thread.id] ?: 0L
+                            val newTs = thread.updatedAt?.seconds ?: 0L
+                            if (thread.unreadByAdmin > 0L &&
+                                thread.lastSenderRole == SenderRole.CUSTOMER.name &&
+                                newTs > prevTs
+                            ) {
+                                val title = "নতুন মেসেজ: ${thread.customerName}"
+                                _alertBanner.value = InAppAlertBanner(
+                                    id = "${thread.id}_$newTs",
+                                    title = title,
+                                    body = thread.lastMessageText,
+                                    threadId = thread.id
+                                )
+                                NotificationHelper.showNotification(
+                                    context = appContext,
+                                    title = title,
+                                    body = thread.lastMessageText,
+                                    notificationId = thread.id.hashCode()
+                                )
+                            }
+                        }
+                        lastKnownThreadSnapshots = currentTimestamps
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            adminOrdersState.collect { state ->
+                if (_isAdmin.value && state is UiState.Success) {
+                    val orders = state.data
+                    val ids = orders.map { it.id }.toSet()
+                    if (!initialAdminOrdersLoaded) {
+                        initialAdminOrdersLoaded = true
+                    } else {
+                        val newOrder = orders.firstOrNull { it.id !in lastKnownOrderIds }
+                        if (newOrder != null) {
+                            val title = "নতুন অর্ডার: ${newOrder.customerName}"
+                            val body = "${newOrder.deliveryArea} • ৳${newOrder.totalAmount.toInt()}"
+                            _alertBanner.value = InAppAlertBanner(
+                                id = "order_${newOrder.id}",
+                                title = title,
+                                body = body,
+                                threadId = null
+                            )
+                            NotificationHelper.showNotification(
+                                context = appContext,
+                                title = title,
+                                body = body,
+                                notificationId = newOrder.id.hashCode(),
+                                playImmediateSound = true
+                            )
+                        }
+                    }
+                    lastKnownOrderIds = ids
+                }
+            }
+        }
+    }
+
+    fun observeCustomerNotifications(appContext: Context) {
+        viewModelScope.launch {
+            myThreadState.collect { state ->
+                if (!_isAdminMode.value && state is UiState.Success) {
+                    val thread = state.data
+                    val ts = thread?.updatedAt?.seconds ?: 0L
+                    if (!initialCustomerThreadLoaded) {
+                        initialCustomerThreadLoaded = true
+                        lastCustomerReplyTs = ts
+                        if (thread != null &&
+                            thread.unreadByCustomer > 0L &&
+                            thread.lastSenderRole == SenderRole.ADMIN.name
+                        ) {
+                            _customerAlertBanner.value = InAppAlertBanner(
+                                id = "cust_init_$ts",
+                                title = "এডমিন থেকে নতুন রিপ্লাই",
+                                body = thread.lastMessageText,
+                                threadId = thread.id
+                            )
+                        }
+                    } else {
+                        if (thread != null &&
+                            thread.unreadByCustomer > 0L &&
+                            thread.lastSenderRole == SenderRole.ADMIN.name &&
+                            ts > lastCustomerReplyTs
+                        ) {
+                            val title = "এডমিন থেকে নতুন মেসেজ"
+                            _customerAlertBanner.value = InAppAlertBanner(
+                                id = "cust_$ts",
+                                title = title,
+                                body = thread.lastMessageText,
+                                threadId = thread.id
+                            )
+                            NotificationHelper.showNotification(
+                                context = appContext,
+                                title = title,
+                                body = thread.lastMessageText,
+                                notificationId = ("cust_" + thread.id).hashCode(),
+                                playImmediateSound = true
+                            )
+                        }
+                        lastCustomerReplyTs = ts
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissAlertBanner() {
+        _alertBanner.value = null
+    }
+
+    fun dismissCustomerAlertBanner() {
+        _customerAlertBanner.value = null
+    }
+
+    fun setAdminMode(enabled: Boolean) {
+        if (enabled && !_isAdmin.value) {
+            emitSnackbar("অ্যাডমিন অ্যাক্সেস অনুমোদিত নয়")
+            return
+        }
+        _isAdminMode.value = enabled
+        if (enabled) {
+            viewModelScope.launch {
+                repository.seedDefaultCatalogIfNeeded()
+            }
+        }
+    }
+
+    fun selectAdminThread(threadId: String?) {
+        _selectedAdminThreadId.value = threadId
+        if (!threadId.isNullOrBlank()) {
+            viewModelScope.launch {
+                repository.markThreadRead(threadId, asAdmin = true)
+            }
+        }
+    }
+
+    fun markCustomerThreadRead() {
+        _customerAlertBanner.value = null
+        viewModelScope.launch {
+            repository.markThreadRead(currentUserId, asAdmin = false)
+        }
+    }
+
+    fun ensureUserProfileOnLogin(phone: String = "") {
+        viewModelScope.launch {
+            repository.ensureUserProfileExists(userDisplayName, userEmail, phone)
+        }
+    }
+
+    fun saveProfile(name: String, phone: String, area: DeliveryArea, addressNote: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.saveUserProfile(name, phone, area.title, addressNote)
+            _isBusy.value = false
+            res.onSuccess { emitSnackbar("প্রোফাইল সফলভাবে সংরক্ষণ হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "প্রোফাইল সংরক্ষণ ব্যর্থ হয়েছে") }
+        }
+    }
+
+    fun placeOrder(
+        customerName: String,
+        customerPhone: String,
+        deliveryArea: DeliveryArea,
+        addressNote: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locationAddress: String = "",
+        onSuccess: () -> Unit
+    ) {
+        val items = cartController.cartItems.value
+        if (items.isEmpty()) {
+            emitSnackbar("কার্ট খালি! আগে সবজি যোগ করুন")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.saveUserProfile(customerName, customerPhone, deliveryArea.title, addressNote)
+            val res = repository.placeOrder(
+                customerName = customerName,
+                customerPhone = customerPhone,
+                deliveryArea = deliveryArea,
+                addressNote = addressNote,
+                cartItems = items,
+                latitude = latitude,
+                longitude = longitude,
+                locationAddress = locationAddress
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                cartController.clear()
+                emitSnackbar("অর্ডার সফলভাবে সম্পন্ন হয়েছে! ক্যাশ অন ডেলিভারি।")
+                onSuccess()
+            }.onFailure {
+                emitSnackbar(it.localizedMessage ?: "অর্ডার করা যায়নি")
+            }
+        }
+    }
+
+    fun updateOrderStatus(orderId: String, status: OrderStatus) {
+        viewModelScope.launch {
+            val res = repository.updateOrderStatus(orderId, status)
+            res.onSuccess { emitSnackbar("অর্ডার স্ট্যাটাস আপডেট হয়েছে: ${status.labelBn}") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "স্ট্যাটাস আপডেট ব্যর্থ") }
+        }
+    }
+
+    fun addCategory(name: String, iconKey: String, sortOrder: Long) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.addCategory(name, iconKey, sortOrder)
+            _isBusy.value = false
+            res.onSuccess { emitSnackbar("নতুন ক্যাটাগরি যোগ হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "ক্যাটাগরি যোগ করা যায়নি") }
+        }
+    }
+
+    fun deleteCategory(categoryId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteCategory(categoryId)
+            res.onSuccess { emitSnackbar("ক্যাটাগরি ডিলিট করা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "ডিলিট করা যায়নি") }
+        }
+    }
+
+    fun saveProduct(
+        existingProductId: String?,
+        name: String,
+        categoryId: String,
+        categoryName: String,
+        pricePerBaseUnit: Double,
+        unitType: String,
+        unitLabel: String,
+        minQuantity: Long,
+        stepQuantity: Long,
+        minQuantityUnit: String,
+        imageKey: String,
+        customImageBase64: String?,
+        description: String,
+        benefits: String,
+        nutrition: String,
+        inStock: Boolean,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.saveProduct(
+                existingProductId = existingProductId,
+                name = name,
+                categoryId = categoryId,
+                categoryName = categoryName,
+                pricePerBaseUnit = pricePerBaseUnit,
+                unitType = unitType,
+                unitLabel = unitLabel,
+                minQuantity = minQuantity,
+                stepQuantity = stepQuantity,
+                minQuantityUnit = minQuantityUnit,
+                imageKey = imageKey,
+                customImageBase64 = customImageBase64,
+                description = description,
+                benefits = benefits,
+                nutrition = nutrition,
+                inStock = inStock
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                emitSnackbar(if (existingProductId == null) "নতুন সবজি যোগ হয়েছে" else "সবজির তথ্য আপডেট হয়েছে")
+                onDone()
+            }.onFailure {
+                emitSnackbar(it.localizedMessage ?: "সংরক্ষণ করা যায়নি")
+            }
+        }
+    }
+
+    fun deleteProduct(productId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteProduct(productId)
+            res.onSuccess { emitSnackbar("সবজি মুছে ফেলা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "মুছে ফেলা যায়নি") }
+        }
+    }
+
+    fun seedDefaultCatalog() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.seedDefaultCatalogIfNeeded()
+            _isBusy.value = false
+            res.onSuccess { emitSnackbar("ডিফল্ট সবজি ও ব্যানার সিঙ্ক হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "সিঙ্ক ব্যর্থ হয়েছে") }
+        }
+    }
+
+    fun saveBanner(
+        existingBannerId: String?,
+        title: String,
+        subtitle: String,
+        badgeText: String,
+        imageKey: String,
+        customImageBase64: String?,
+        linkedProductId: String?,
+        accentColorKey: String,
+        active: Boolean,
+        sortOrder: Long,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.saveBanner(
+                existingBannerId = existingBannerId,
+                title = title,
+                subtitle = subtitle,
+                badgeText = badgeText,
+                imageKey = imageKey,
+                customImageBase64 = customImageBase64,
+                linkedProductId = linkedProductId,
+                accentColorKey = accentColorKey,
+                active = active,
+                sortOrder = sortOrder
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                emitSnackbar(if (existingBannerId == null) "নতুন অফার ব্যানার যোগ হয়েছে" else "অফার ব্যানার আপডেট হয়েছে")
+                onDone()
+            }.onFailure {
+                emitSnackbar(it.localizedMessage ?: "ব্যানার সংরক্ষণ করা যায়নি")
+            }
+        }
+    }
+
+    fun deleteBanner(bannerId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteBanner(bannerId)
+            res.onSuccess { emitSnackbar("ব্যানার মুছে ফেলা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "ব্যানার মুছা যায়নি") }
+        }
+    }
+
+    fun saveStoreSettings(shopOpen: Boolean, announcementText: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.saveStoreSettings(shopOpen, announcementText)
+            _isBusy.value = false
+            res.onSuccess { emitSnackbar("দোকানের সেটিংস সাথে সাথে কাস্টমার অ্যাপে আপডেট হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "সেটিংস সংরক্ষণ করা যায়নি") }
+        }
+    }
+
+    fun grantAdminAccess(uid: String, email: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.grantAdminAccess(uid, email)
+            _isBusy.value = false
+            res.onSuccess { emitSnackbar("সহযোগী এডমিন অ্যাক্সেস যোগ হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "এডমিন যোগ করা যায়নি") }
+        }
+    }
+
+    fun revokeAdminAccess(uid: String) {
+        viewModelScope.launch {
+            val res = repository.revokeAdminAccess(uid)
+            res.onSuccess { emitSnackbar("এডমিন অ্যাক্সেস বাতিল করা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "অ্যাক্সেস বাতিল করা যায়নি") }
+        }
+    }
+
+    fun sendMessage(
+        threadId: String,
+        customerName: String,
+        customerPhone: String,
+        senderRole: SenderRole,
+        messageType: MessageType,
+        text: String,
+        mediaBase64: String? = null,
+        mediaUri: String? = null,
+        mediaName: String? = null
+    ) {
+        viewModelScope.launch {
+            val res = repository.sendMessage(
+                threadId = threadId,
+                customerName = customerName,
+                customerPhone = customerPhone,
+                senderRole = senderRole,
+                messageType = messageType,
+                text = text,
+                mediaBase64 = mediaBase64,
+                mediaUri = mediaUri,
+                mediaName = mediaName
+            )
+            res.onFailure {
+                emitSnackbar(it.localizedMessage ?: "মেসেজ পাঠানো যায়নি")
+            }
+        }
+    }
+
+    private fun emitSnackbar(msg: String) {
+        _snackbarMessages.tryEmit(msg)
+    }
+
+    private fun <T, R> Flow<T>.toUiState(transform: (T) -> R): Flow<UiState<R>> =
+        this.map<T, UiState<R>> { UiState.Success(transform(it)) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Stream error", rootError)
+                emit(UiState.Error(rootError.localizedMessage ?: "ডেটা লোড করতে সমস্যা হয়েছে"))
+            }
+
+    private companion object {
+        const val TAG = "BazarViewModel"
+        const val STOP_TIMEOUT_MILLIS = 5000L
+    }
+}

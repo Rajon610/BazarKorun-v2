@@ -1,0 +1,913 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.R
+import com.example.data.DefaultCatalog
+import com.example.data.auth.attemptAutoSignIn
+import com.example.data.auth.authStateFlow
+import com.example.data.model.AdminRecord
+import com.example.data.model.CartItem
+import com.example.data.model.Category
+import com.example.data.model.ChatMessage
+import com.example.data.model.ChatThread
+import com.example.data.model.MessageType
+import com.example.data.model.OfferBanner
+import com.example.data.model.Order
+import com.example.data.model.OrderStatus
+import com.example.data.model.Product
+import com.example.data.model.SenderRole
+import com.example.data.model.SignUpDraft
+import com.example.data.model.StoreSettings
+import com.example.data.model.UserProfile
+import com.example.data.repository.BazarRepository
+import com.example.ui.components.FloatingAlertBanner
+import com.example.ui.screens.AdminPanelScreen
+import com.example.ui.screens.CartCheckoutScreen
+import com.example.ui.screens.CategoriesScreen
+import com.example.ui.screens.CustomerInboxScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.ProductDetailSheet
+import com.example.ui.screens.ProfileScreen
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
+
+@Composable
+fun BazarAppRoot(auth: FirebaseAuth? = null) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val cartController = remember { CartController() }
+    val resolvedAuth = remember(auth, context) {
+        auth ?: if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth else null
+    }
+
+    var pendingAdminLogin by remember { mutableStateOf(false) }
+    var pendingSignUpDraft by remember { mutableStateOf<SignUpDraft?>(null) }
+
+    if (resolvedAuth == null) {
+        GuestBazarShell(
+            cartController = cartController,
+            onSignUpSubmit = { pendingSignUpDraft = it },
+            onAdminSignInRequested = { pendingAdminLogin = true }
+        )
+        return
+    }
+
+    val currentUser by resolvedAuth.authStateFlow()
+        .collectAsStateWithLifecycle(initialValue = resolvedAuth.currentUser)
+
+    LaunchedEffect(resolvedAuth) {
+        if (resolvedAuth.currentUser == null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {},
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        GuestBazarShell(
+            cartController = cartController,
+            onSignUpSubmit = { pendingSignUpDraft = it },
+            onAdminSignInRequested = { pendingAdminLogin = true }
+        )
+    } else {
+        key(user.uid) {
+            AuthenticatedBazarShell(
+                user = user,
+                cartController = cartController,
+                pendingAdminLogin = pendingAdminLogin,
+                pendingSignUpDraft = pendingSignUpDraft,
+                onClearPendingAdminLogin = { pendingAdminLogin = false },
+                onClearPendingSignUpDraft = { pendingSignUpDraft = null },
+                onSignUpSubmit = { pendingSignUpDraft = it },
+                onAdminSignInRequested = { pendingAdminLogin = true }
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuestBazarShell(
+    cartController: CartController,
+    onSignUpSubmit: (SignUpDraft) -> Unit,
+    onAdminSignInRequested: () -> Unit
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val cartItems by cartController.cartItems.collectAsStateWithLifecycle()
+
+    BazarScaffoldShell(
+        categories = DefaultCatalog.categories,
+        products = DefaultCatalog.products,
+        banners = DefaultCatalog.offerBanners,
+        storeSettings = DefaultCatalog.defaultStoreSettings,
+        cartItems = cartItems,
+        isAuthenticated = false,
+        userEmail = "",
+        userPhone = "",
+        defaultName = "",
+        userProfile = null,
+        myOrders = emptyList(),
+        myThread = null,
+        isAdmin = false,
+        isAdminMode = false,
+        adminSubTab = AdminSubTab.DASHBOARD,
+        adminOrders = emptyList(),
+        adminUsers = emptyList(),
+        adminRecords = emptyList(),
+        adminThreads = emptyList(),
+        selectedAdminThreadId = null,
+        activeMessages = emptyList(),
+        alertBanner = null,
+        customerAlertBanner = null,
+        isBusy = false,
+        snackbarHostState = snackbarHostState,
+        onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+        onIncrementCart = { cartController.increment(it) },
+        onDecrementCart = { cartController.decrement(it) },
+        onRemoveCart = { cartController.remove(it) },
+        onAddCartProduct = {
+            cartController.addProduct(it)
+            scope.launch { snackbarHostState.showSnackbar("${it.name} কার্টে যোগ হয়েছে") }
+        },
+        onSetCartQuantity = { prod, qty ->
+            cartController.setProductQuantity(prod, qty)
+            scope.launch { snackbarHostState.showSnackbar("${prod.name} কার্টে আপডেট হয়েছে") }
+        },
+        onPlaceOrder = { _, _, _, _, _, _, _ -> },
+        onCancelOrder = {},
+        onSaveProfile = { _, _, _, _ -> },
+        onToggleAdminMode = {},
+        onSelectAdminSubTab = {},
+        onSeedDefaultCatalog = {},
+        onAddCategory = { _, _, _ -> },
+        onDeleteCategory = {},
+        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        onDeleteProduct = {},
+        onUpdateOrderStatus = { _, _ -> },
+        onSelectAdminThread = {},
+        onSendCustomerMessage = { _, _, _, _, _ -> },
+        onSendAdminMessage = { _, _, _, _, _, _, _, _ -> },
+        onSaveStoreSettings = { _, _ -> },
+        onSaveBanner = { _, _, _, _, _, _, _, _, _, _, _ -> },
+        onDeleteBanner = {},
+        onGrantAdminAccess = { _, _ -> },
+        onRevokeAdminAccess = {},
+        onMarkCustomerThreadRead = {},
+        onDismissAlertBanner = {},
+        onDismissCustomerAlertBanner = {},
+        onSignUpSubmit = onSignUpSubmit,
+        onAdminSignInRequested = onAdminSignInRequested
+    )
+}
+
+@Composable
+private fun AuthenticatedBazarShell(
+    user: FirebaseUser,
+    cartController: CartController,
+    pendingAdminLogin: Boolean,
+    pendingSignUpDraft: SignUpDraft?,
+    onClearPendingAdminLogin: () -> Unit,
+    onClearPendingSignUpDraft: () -> Unit,
+    onSignUpSubmit: (SignUpDraft) -> Unit,
+    onAdminSignInRequested: () -> Unit
+) {
+    val context = LocalContext.current
+    val viewModel: BazarViewModel = viewModel(
+        key = user.uid,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val dbId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(dbId)
+                BazarViewModel(
+                    repository = BazarRepository(db),
+                    currentUserId = user.uid,
+                    userEmail = user.email ?: "",
+                    userDisplayName = user.displayName ?: "",
+                    isEmailVerified = user.isEmailVerified,
+                    cartController = cartController
+                )
+            }
+        }
+    )
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(user.uid) {
+        viewModel.observeAdminNotifications(context.applicationContext)
+        viewModel.observeCustomerNotifications(context.applicationContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+    val isAdminResolved by viewModel.isAdminResolved.collectAsStateWithLifecycle()
+    val isAdminMode by viewModel.isAdminMode.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(user.uid, pendingSignUpDraft) {
+        val draft = pendingSignUpDraft
+        if (draft != null) {
+            viewModel.saveProfile(
+                name = draft.name,
+                phone = draft.phone,
+                area = draft.deliveryArea,
+                addressNote = draft.addressNote
+            )
+            onClearPendingSignUpDraft()
+        } else {
+            viewModel.ensureUserProfileOnLogin(user.phoneNumber ?: "")
+        }
+    }
+    LaunchedEffect(pendingAdminLogin, isAdminResolved, isAdmin) {
+        if (pendingAdminLogin && isAdminResolved) {
+            if (isAdmin) {
+                viewModel.setAdminMode(true)
+                snackbarHostState.showSnackbar("এডমিন প্যানেল চালু হয়েছে")
+            } else {
+                snackbarHostState.showSnackbar("এই অ্যাকাউন্টটি ভেরিফায়েড এডমিন নয়")
+            }
+            onClearPendingAdminLogin()
+        }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
+    val productsState by viewModel.productsState.collectAsStateWithLifecycle()
+    val bannersState by viewModel.bannersState.collectAsStateWithLifecycle()
+    val storeSettingsState by viewModel.storeSettingsState.collectAsStateWithLifecycle()
+    val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
+    val myOrdersState by viewModel.myOrdersState.collectAsStateWithLifecycle()
+    val myThreadState by viewModel.myThreadState.collectAsStateWithLifecycle()
+    val adminOrdersState by viewModel.adminOrdersState.collectAsStateWithLifecycle()
+    val adminUsersState by viewModel.adminUsersState.collectAsStateWithLifecycle()
+    val adminRecordsState by viewModel.adminRecordsState.collectAsStateWithLifecycle()
+    val adminThreadsState by viewModel.adminThreadsState.collectAsStateWithLifecycle()
+    val activeMessagesState by viewModel.activeMessagesState.collectAsStateWithLifecycle()
+    val selectedAdminThreadId by viewModel.selectedAdminThreadId.collectAsStateWithLifecycle()
+    val alertBanner by viewModel.alertBanner.collectAsStateWithLifecycle()
+    val customerAlertBanner by viewModel.customerAlertBanner.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val cartItems by cartController.cartItems.collectAsStateWithLifecycle()
+
+    val categories = (categoriesState as? UiState.Success)?.data ?: DefaultCatalog.categories
+    val products = (productsState as? UiState.Success)?.data ?: DefaultCatalog.products
+    val banners = (bannersState as? UiState.Success)?.data ?: DefaultCatalog.offerBanners
+    val storeSettings = (storeSettingsState as? UiState.Success)?.data ?: DefaultCatalog.defaultStoreSettings
+    val userProfile = (profileState as? UiState.Success)?.data
+    val myOrders = (myOrdersState as? UiState.Success)?.data ?: emptyList()
+    val myThread = (myThreadState as? UiState.Success)?.data
+    val adminOrders = (adminOrdersState as? UiState.Success)?.data ?: emptyList()
+    val adminUsers = (adminUsersState as? UiState.Success)?.data ?: emptyList()
+    val adminRecords = (adminRecordsState as? UiState.Success)?.data ?: emptyList()
+    val adminThreads = (adminThreadsState as? UiState.Success)?.data ?: emptyList()
+    val activeMessages = (activeMessagesState as? UiState.Success)?.data ?: emptyList()
+
+    var adminSubTab by remember { mutableStateOf(AdminSubTab.DASHBOARD) }
+    val scope = rememberCoroutineScope()
+
+    BazarScaffoldShell(
+        categories = categories,
+        products = products,
+        banners = banners,
+        storeSettings = storeSettings,
+        cartItems = cartItems,
+        isAuthenticated = true,
+        userEmail = user.email ?: "",
+        userPhone = user.phoneNumber ?: "",
+        defaultName = user.displayName ?: "",
+        userProfile = userProfile,
+        myOrders = myOrders,
+        myThread = myThread,
+        isAdmin = isAdmin,
+        isAdminMode = isAdminMode,
+        adminSubTab = adminSubTab,
+        adminOrders = adminOrders,
+        adminUsers = adminUsers,
+        adminRecords = adminRecords,
+        adminThreads = adminThreads,
+        selectedAdminThreadId = selectedAdminThreadId,
+        activeMessages = activeMessages,
+        alertBanner = alertBanner,
+        customerAlertBanner = customerAlertBanner,
+        isBusy = isBusy,
+        snackbarHostState = snackbarHostState,
+        onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+        onIncrementCart = { cartController.increment(it) },
+        onDecrementCart = { cartController.decrement(it) },
+        onRemoveCart = { cartController.remove(it) },
+        onAddCartProduct = {
+            cartController.addProduct(it)
+            scope.launch { snackbarHostState.showSnackbar("${it.name} কার্টে যোগ হয়েছে") }
+        },
+        onSetCartQuantity = { prod, qty ->
+            cartController.setProductQuantity(prod, qty)
+            scope.launch { snackbarHostState.showSnackbar("${prod.name} কার্টে আপডেট হয়েছে") }
+        },
+        onPlaceOrder = { name, phone, area, addr, lat, lng, locAddr ->
+            viewModel.placeOrder(
+                customerName = name,
+                customerPhone = phone,
+                deliveryArea = area,
+                addressNote = addr,
+                latitude = lat,
+                longitude = lng,
+                locationAddress = locAddr,
+                onSuccess = {}
+            )
+        },
+        onCancelOrder = { orderId -> viewModel.updateOrderStatus(orderId, OrderStatus.CANCELLED) },
+        onSaveProfile = { name, phone, area, addr -> viewModel.saveProfile(name, phone, area, addr) },
+        onToggleAdminMode = { viewModel.setAdminMode(it) },
+        onSelectAdminSubTab = { adminSubTab = it },
+        onSeedDefaultCatalog = { viewModel.seedDefaultCatalog() },
+        onAddCategory = { n, i, s -> viewModel.addCategory(n, i, s) },
+        onDeleteCategory = { viewModel.deleteCategory(it) },
+        onSaveProduct = { id, n, cId, cName, price, uType, uLabel, minQ, stepQ, minUnit, imgK, b64, desc, ben, nut, stock, onDone ->
+            viewModel.saveProduct(
+                id, n, cId, cName, price, uType, uLabel, minQ, stepQ, minUnit, imgK, b64, desc, ben, nut, stock, onDone
+            )
+        },
+        onDeleteProduct = { viewModel.deleteProduct(it) },
+        onUpdateOrderStatus = { id, st -> viewModel.updateOrderStatus(id, st) },
+        onSelectAdminThread = { viewModel.selectAdminThread(it) },
+        onSendCustomerMessage = { type, text, b64, uri, mediaName ->
+            val customerName = userProfile?.name?.ifBlank { user.displayName ?: "কাস্টমার" }
+                ?: user.displayName.orEmpty().ifBlank { "কাস্টমার" }
+            val customerPhone = userProfile?.phone?.ifBlank { user.phoneNumber.orEmpty() } ?: user.phoneNumber.orEmpty()
+            viewModel.sendMessage(
+                threadId = user.uid,
+                customerName = customerName,
+                customerPhone = customerPhone,
+                senderRole = SenderRole.CUSTOMER,
+                messageType = type,
+                text = text,
+                mediaBase64 = b64,
+                mediaUri = uri,
+                mediaName = mediaName
+            )
+        },
+        onSendAdminMessage = { tId, cName, cPhone, type, text, b64, uri, mediaName ->
+            viewModel.sendMessage(
+                threadId = tId,
+                customerName = cName,
+                customerPhone = cPhone,
+                senderRole = SenderRole.ADMIN,
+                messageType = type,
+                text = text,
+                mediaBase64 = b64,
+                mediaUri = uri,
+                mediaName = mediaName
+            )
+        },
+        onSaveStoreSettings = { open, notice -> viewModel.saveStoreSettings(open, notice) },
+        onSaveBanner = { id, t, s, b, img, b64, pId, acc, act, ord, done ->
+            viewModel.saveBanner(id, t, s, b, img, b64, pId, acc, act, ord, done)
+        },
+        onDeleteBanner = { viewModel.deleteBanner(it) },
+        onGrantAdminAccess = { uid, em -> viewModel.grantAdminAccess(uid, em) },
+        onRevokeAdminAccess = { viewModel.revokeAdminAccess(it) },
+        onMarkCustomerThreadRead = { viewModel.markCustomerThreadRead() },
+        onDismissAlertBanner = { viewModel.dismissAlertBanner() },
+        onDismissCustomerAlertBanner = { viewModel.dismissCustomerAlertBanner() },
+        onSignUpSubmit = onSignUpSubmit,
+        onAdminSignInRequested = onAdminSignInRequested
+    )
+}
+
+@Composable
+private fun BazarScaffoldShell(
+    categories: List<Category>,
+    products: List<Product>,
+    banners: List<OfferBanner>,
+    storeSettings: StoreSettings,
+    cartItems: List<CartItem>,
+    isAuthenticated: Boolean,
+    userEmail: String,
+    userPhone: String,
+    defaultName: String,
+    userProfile: UserProfile?,
+    myOrders: List<Order>,
+    myThread: ChatThread?,
+    isAdmin: Boolean,
+    isAdminMode: Boolean,
+    adminSubTab: AdminSubTab,
+    adminOrders: List<Order>,
+    adminUsers: List<UserProfile>,
+    adminRecords: List<AdminRecord>,
+    adminThreads: List<ChatThread>,
+    selectedAdminThreadId: String?,
+    activeMessages: List<ChatMessage>,
+    alertBanner: InAppAlertBanner?,
+    customerAlertBanner: InAppAlertBanner?,
+    isBusy: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onShowMessage: (String) -> Unit,
+    onIncrementCart: (String) -> Unit,
+    onDecrementCart: (String) -> Unit,
+    onRemoveCart: (String) -> Unit,
+    onAddCartProduct: (Product) -> Unit,
+    onSetCartQuantity: (Product, Int) -> Unit,
+    onPlaceOrder: (String, String, com.example.data.model.DeliveryArea, String, Double?, Double?, String) -> Unit,
+    onCancelOrder: (String) -> Unit,
+    onSaveProfile: (String, String, com.example.data.model.DeliveryArea, String) -> Unit,
+    onToggleAdminMode: (Boolean) -> Unit,
+    onSelectAdminSubTab: (AdminSubTab) -> Unit,
+    onSeedDefaultCatalog: () -> Unit,
+    onAddCategory: (String, String, Long) -> Unit,
+    onDeleteCategory: (String) -> Unit,
+    onSaveProduct: (
+        String?, String, String, String, Double, String, String, Long, Long, String,
+        String, String?, String, String, String, Boolean, () -> Unit
+    ) -> Unit,
+    onDeleteProduct: (String) -> Unit,
+    onUpdateOrderStatus: (String, OrderStatus) -> Unit,
+    onSelectAdminThread: (String?) -> Unit,
+    onSendCustomerMessage: (MessageType, String, String?, String?, String?) -> Unit,
+    onSendAdminMessage: (String, String, String, MessageType, String, String?, String?, String?) -> Unit,
+    onSaveStoreSettings: (Boolean, String) -> Unit,
+    onSaveBanner: (
+        String?, String, String, String, String, String?, String?, String, Boolean, Long, () -> Unit
+    ) -> Unit,
+    onDeleteBanner: (String) -> Unit,
+    onGrantAdminAccess: (String, String) -> Unit,
+    onRevokeAdminAccess: (String) -> Unit,
+    onMarkCustomerThreadRead: () -> Unit,
+    onDismissAlertBanner: () -> Unit,
+    onDismissCustomerAlertBanner: () -> Unit,
+    onSignUpSubmit: (SignUpDraft) -> Unit,
+    onAdminSignInRequested: () -> Unit
+) {
+    var currentTab by remember { mutableStateOf(AppTab.HOME) }
+    var selectedCategoryId by remember { mutableStateOf<String?>(null) }
+    var detailProduct by remember { mutableStateOf<Product?>(null) }
+
+    if (currentTab != AppTab.HOME && !isAdminMode) {
+        BackHandler { currentTab = AppTab.HOME }
+    }
+    if (isAdminMode) {
+        BackHandler { onToggleAdminMode(false) }
+    }
+
+    val adminUnreadTotal = remember(adminThreads) { adminThreads.sumOf { it.unreadByAdmin }.toInt() }
+    val customerUnread = (myThread?.unreadByCustomer ?: 0L).toInt()
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.navigationBars,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            FullWidthBrandHeader(
+                isAdmin = isAdmin,
+                isAdminMode = isAdminMode,
+                adminUnreadTotal = adminUnreadTotal,
+                onToggleAdminMode = { onToggleAdminMode(!isAdminMode) }
+            )
+        },
+        bottomBar = {
+            if (!isAdminMode) {
+                NavigationBar {
+                    AppTab.entries.forEach { tab ->
+                        val selected = currentTab == tab
+                        val badgeCount = when (tab) {
+                            AppTab.CART -> cartItems.size
+                            AppTab.MESSAGES -> customerUnread
+                            else -> 0
+                        }
+                        val icon = when (tab) {
+                            AppTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                            AppTab.CATEGORIES -> if (selected) Icons.Rounded.Category else Icons.Outlined.Category
+                            AppTab.CART -> if (selected) Icons.Rounded.ShoppingCart else Icons.Outlined.ShoppingCart
+                            AppTab.MESSAGES -> if (selected) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline
+                            AppTab.ME -> if (selected) Icons.Rounded.Person else Icons.Outlined.PersonOutline
+                        }
+
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { currentTab = tab },
+                            icon = {
+                                BadgedBox(
+                                    badge = {
+                                        if (badgeCount > 0) {
+                                            Badge(containerColor = MaterialTheme.colorScheme.secondary) {
+                                                Text("$badgeCount", color = Color.White)
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(icon, contentDescription = tab.labelBn)
+                                }
+                            },
+                            label = { Text(tab.labelBn) },
+                            modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (isAdminMode && isAdmin) {
+                AdminPanelScreen(
+                    activeSubTab = adminSubTab,
+                    onSelectSubTab = onSelectAdminSubTab,
+                    categories = categories,
+                    products = products,
+                    banners = banners,
+                    storeSettings = storeSettings,
+                    orders = adminOrders,
+                    users = adminUsers,
+                    adminRecords = adminRecords,
+                    threads = adminThreads,
+                    selectedThreadId = selectedAdminThreadId,
+                    messages = activeMessages,
+                    isBusy = isBusy,
+                    onSeedDefaultCatalog = onSeedDefaultCatalog,
+                    onAddCategory = onAddCategory,
+                    onDeleteCategory = onDeleteCategory,
+                    onSaveProduct = onSaveProduct,
+                    onDeleteProduct = onDeleteProduct,
+                    onUpdateOrderStatus = onUpdateOrderStatus,
+                    onSelectThread = onSelectAdminThread,
+                    onSendAdminMessage = onSendAdminMessage,
+                    onSaveStoreSettings = onSaveStoreSettings,
+                    onSaveBanner = onSaveBanner,
+                    onDeleteBanner = onDeleteBanner,
+                    onGrantAdminAccess = onGrantAdminAccess,
+                    onRevokeAdminAccess = onRevokeAdminAccess,
+                    onShowMessage = onShowMessage
+                )
+            } else {
+                when (currentTab) {
+                    AppTab.HOME -> HomeScreen(
+                        categories = categories,
+                        products = products,
+                        banners = banners,
+                        storeSettings = storeSettings,
+                        cartItems = cartItems,
+                        selectedCategoryId = selectedCategoryId,
+                        onSelectCategory = { selectedCategoryId = it },
+                        onProductClick = { detailProduct = it },
+                        onAddProduct = onAddCartProduct,
+                        onIncrement = onIncrementCart,
+                        onDecrement = onDecrementCart
+                    )
+
+                    AppTab.CATEGORIES -> CategoriesScreen(
+                        categories = categories,
+                        products = products,
+                        onCategorySelected = { catId ->
+                            selectedCategoryId = catId
+                            currentTab = AppTab.HOME
+                        }
+                    )
+
+                    AppTab.CART -> CartCheckoutScreen(
+                        cartItems = cartItems,
+                        isAuthenticated = isAuthenticated,
+                        userProfile = userProfile,
+                        defaultName = defaultName,
+                        myOrders = myOrders,
+                        isBusy = isBusy,
+                        onIncrement = onIncrementCart,
+                        onDecrement = onDecrementCart,
+                        onRemove = onRemoveCart,
+                        onPlaceOrder = onPlaceOrder,
+                        onCancelOrder = onCancelOrder,
+                        onSignUpSubmit = onSignUpSubmit,
+                        onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
+                        onAuthError = onShowMessage,
+                        onShowMessage = onShowMessage
+                    )
+
+                    AppTab.MESSAGES -> CustomerInboxScreen(
+                        isAuthenticated = isAuthenticated,
+                        messages = activeMessages,
+                        onSendMessage = onSendCustomerMessage,
+                        onMarkRead = onMarkCustomerThreadRead,
+                        onSignUpSubmit = onSignUpSubmit,
+                        onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
+                        onAuthError = onShowMessage,
+                        onShowMessage = onShowMessage
+                    )
+
+                    AppTab.ME -> ProfileScreen(
+                        isAuthenticated = isAuthenticated,
+                        userEmail = userEmail,
+                        userPhone = userPhone,
+                        defaultName = defaultName,
+                        userProfile = userProfile,
+                        isAdmin = isAdmin,
+                        isAdminMode = isAdminMode,
+                        isBusy = isBusy,
+                        onToggleAdminMode = onToggleAdminMode,
+                        onSaveProfile = onSaveProfile,
+                        onOpenMessages = { currentTab = AppTab.MESSAGES },
+                        onSignUpSubmit = onSignUpSubmit,
+                        onAdminSignInRequested = onAdminSignInRequested,
+                        onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
+                        onAuthError = onShowMessage
+                    )
+                }
+            }
+
+            // Live alert banner for Admin (new orders & customer messages)
+            FloatingAlertBanner(
+                banner = if (isAdmin) alertBanner else null,
+                onClick = {
+                    val threadId = alertBanner?.threadId
+                    onDismissAlertBanner()
+                    onToggleAdminMode(true)
+                    if (threadId != null) {
+                        onSelectAdminSubTab(AdminSubTab.INBOX)
+                        onSelectAdminThread(threadId)
+                    } else {
+                        onSelectAdminSubTab(AdminSubTab.ORDERS)
+                    }
+                },
+                onDismiss = onDismissAlertBanner,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+
+            // Live alert banner for Customer (Admin reply)
+            FloatingAlertBanner(
+                banner = if (!isAdminMode) customerAlertBanner else null,
+                onClick = {
+                    onDismissCustomerAlertBanner()
+                    onMarkCustomerThreadRead()
+                    currentTab = AppTab.MESSAGES
+                },
+                onDismiss = onDismissCustomerAlertBanner,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+    }
+
+    val activeDetail = detailProduct
+    if (activeDetail != null) {
+        val currentCartQty = cartItems.firstOrNull { it.product.id == activeDetail.id }?.quantity ?: 0
+        ProductDetailSheet(
+            product = activeDetail,
+            initialCartQty = currentCartQty,
+            onDismiss = { detailProduct = null },
+            onAddOrUpdateCart = { qty ->
+                onSetCartQuantity(activeDetail, qty)
+            }
+        )
+    }
+}
+
+@Composable
+private fun FullWidthBrandHeader(
+    isAdmin: Boolean,
+    isAdminMode: Boolean,
+    adminUnreadTotal: Int,
+    onToggleAdminMode: () -> Unit
+) {
+    val gradient = if (isAdminMode) {
+        Brush.horizontalGradient(listOf(Color(0xFF0F3D2E), Color(0xFF14532D), Color(0xFF1E3A8A)))
+    } else {
+        Brush.horizontalGradient(listOf(Color(0xFF0B5D2B), Color(0xFF15803D), Color(0xFF16A34A)))
+    }
+
+    Surface(
+        shadowElevation = 4.dp,
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(gradient)
+            .statusBarsPadding()
+            .testTag("full_width_brand_header")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                if (isAdminMode) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.18f),
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.4f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.AdminPanelSettings,
+                                contentDescription = "এডমিন প্যানেল লোগো",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.55f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_bazar_korun_logo),
+                            contentDescription = "বাজার করুন লোগো",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isAdminMode) "এডমিন প্যানেল" else "বাজার করুন",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isAdminMode) "লাইভ ম্যানেজমেন্ট ও অটো সিঙ্ক" else "টাটকা সবজি • ফ্রি হোম ডেলিভারি",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFDCFCE7),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            if (isAdmin) {
+                Surface(
+                    onClick = onToggleAdminMode,
+                    shape = RoundedCornerShape(50),
+                    color = Color.White,
+                    modifier = Modifier.testTag("top_panel_switch_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (!isAdminMode && adminUnreadTotal > 0) {
+                                    Badge(containerColor = MaterialTheme.colorScheme.secondary) {
+                                        Text("$adminUnreadTotal", color = Color.White)
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (isAdminMode) Icons.Rounded.Storefront else Icons.Rounded.AdminPanelSettings,
+                                contentDescription = "প্যানেল পরিবর্তন",
+                                tint = Color(0xFF0B5D2B),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isAdminMode) "কাস্টমার ভিউ" else "এডমিন",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF0B5D2B),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.White.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f))
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalShipping,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "ফ্রি ডেলিভারি",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

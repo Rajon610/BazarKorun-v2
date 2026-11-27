@@ -1,0 +1,6 @@
+{
+  "name": "বাজার করুন",
+  "description": "তাজা ও ফ্রেশ সবজি হোম ডেলিভারি অ্যাপ — ফ্রি ডেলিভারি (পল্লী বিদ্যুৎ, কবরস্থান রোড, আর ই বি রোড, বটতলা)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,458 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ALICE_UID = "alice_123";
+const BOB_UID = "bob_456";
+const ADMIN_UID = "admin_rajon";
+const ADMIN_EMAIL = "mdrajonahmed50@gmail.com";
+
+const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+function pastDate(offsetMs = 5000) {
+  return new Date(Date.now() - offsetMs);
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated user cannot read or write any collection", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("categories").where("catalogScope", "==", "public").get());
+  await assertFails(unauthDb.collection("products").where("catalogScope", "==", "public").get());
+  await assertFails(unauthDb.collection("orders").where("userId", "==", ALICE_UID).get());
+  await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      name: "Alice",
+      phone: "01711111111",
+      email: "alice@example.com",
+      deliveryArea: "বটতলা",
+      addressNote: "",
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
+    })
+  );
+});
+
+test("Spoofed admin email without email_verified cannot write catalog", async () => {
+  const spoofDb = testEnv.authenticatedContext("spoof_uid", {
+    email: ADMIN_EMAIL,
+    email_verified: false,
+  }).firestore();
+
+  await assertFails(
+    spoofDb.collection("categories").doc("cat_leafy").set({
+      name: "শাক-সবজি",
+      iconKey: "eco",
+      catalogScope: "public",
+      sortOrder: 1,
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
+    })
+  );
+});
+
+test("Customer profile isolation: owner can create/update; cross-user read/write fails", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      name: "রহিম উদ্দিন",
+      phone: "01712345678",
+      email: "alice@example.com",
+      deliveryArea: "পল্লী বিদ্যুৎ",
+      addressNote: "বাড়ি ১২, রোড ৩",
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  // Partial update succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      deliveryArea: "বটতলা",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Cross-user read & unfiltered list fail; Admin can list all registered users
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").get());
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  await assertSucceeds(adminDb.collection("users").get());
+
+  // Ghost field rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      isAdmin: true,
+      updatedAt: pastDate(500),
+    })
+  );
+});
+
+test("Admin manages categories & products; customers read via filtered catalogScope queries", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+
+  // Customer cannot create category
+  await assertFails(
+    aliceDb.collection("categories").doc("cat_roots").set({
+      name: "মূল জাতীয়",
+      iconKey: "grass",
+      catalogScope: "public",
+      sortOrder: 1,
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Admin creates category + product
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_roots").set({
+      name: "আলু ও মূল সবজি",
+      iconKey: "grass",
+      catalogScope: "public",
+      sortOrder: 1,
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("products").doc("prod_potato").set({
+      name: "দেশি লাল আলু",
+      categoryId: "cat_roots",
+      categoryName: "আলু ও মূল সবজি",
+      pricePerBaseUnit: 55,
+      unitType: "kg",
+      unitLabel: "কেজি",
+      minQuantity: 500,
+      stepQuantity: 250,
+      minQuantityUnit: "gram",
+      imageKey: "veg_roots",
+      description: "টাটকা বগুড়ার দেশি লাল আলু।",
+      benefits: "শক্তি জোগায় এবং হজমে সহায়ক।",
+      nutrition: "কার্বোহাইড্রেট, ভিটামিন সি, পটাশিয়াম।",
+      inStock: true,
+      catalogScope: "public",
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  // Filtered list queries succeed; unfiltered list queries fail
+  await assertSucceeds(aliceDb.collection("categories").where("catalogScope", "==", "public").get());
+  await assertSucceeds(aliceDb.collection("products").where("catalogScope", "==", "public").get());
+  await assertFails(aliceDb.collection("products").get());
+
+  // Product with @DocumentId 'id' field in body rejected
+  await assertFails(
+    adminDb.collection("products").doc("prod_bad").set({
+      id: "prod_bad",
+      name: "ভুল পণ্য",
+      categoryId: "cat_roots",
+      categoryName: "আলু ও মূল সবজি",
+      pricePerBaseUnit: 55,
+      unitType: "kg",
+      unitLabel: "কেজি",
+      minQuantity: 500,
+      stepQuantity: 250,
+      minQuantityUnit: "gram",
+      imageKey: "veg_roots",
+      description: "বিবরণ",
+      benefits: "উপকারিতা",
+      nutrition: "পুষ্টি",
+      inStock: true,
+      catalogScope: "public",
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Admin deletes category
+  await assertSucceeds(adminDb.collection("categories").doc("cat_roots").delete());
+});
+
+test("Orders: customer creates PENDING order, queries own orders; admin updates status", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("orders").doc("ord_1").set({
+      userId: ALICE_UID,
+      customerName: "রহিম উদ্দিন",
+      customerPhone: "01712345678",
+      deliveryArea: "কবরস্থান রোড",
+      addressNote: "মসজিদ সংলগ্ন",
+      paymentMethod: "ক্যাশ অন ডেলিভারি",
+      deliveryChargeText: "ফ্রি ডেলিভারি",
+      totalAmount: 110,
+      itemsSummary: "দেশি লাল আলু (500g) - ৳28",
+      items: [{ productId: "prod_potato", name: "দেশি লাল আলু", quantityText: "500g", subtotal: 28 }],
+      status: "PENDING",
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  // Alice queries own orders; unfiltered query fails for Alice; Bob cannot read Alice's order
+  await assertSucceeds(aliceDb.collection("orders").where("userId", "==", ALICE_UID).get());
+  await assertFails(aliceDb.collection("orders").get());
+  await assertFails(bobDb.collection("orders").doc("ord_1").get());
+
+  // Customer cannot skip status to DELIVERED
+  await assertFails(
+    aliceDb.collection("orders").doc("ord_1").update({
+      status: "DELIVERED",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Admin can list all orders and update status
+  await assertSucceeds(adminDb.collection("orders").get());
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_1").update({
+      status: "CONFIRMED",
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Future timestamp rejected
+  await assertFails(
+    adminDb.collection("orders").doc("ord_1").update({
+      status: "DELIVERED",
+      updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+
+  // Order with valid GPS current location succeeds; out-of-range coordinates fail
+  await assertSucceeds(
+    aliceDb.collection("orders").doc("ord_gps").set({
+      userId: ALICE_UID,
+      customerName: "রহিম উদ্দিন",
+      customerPhone: "01712345678",
+      deliveryArea: "বটতলা",
+      addressNote: "বটতলা বাজার মোড়",
+      latitude: 23.8103,
+      longitude: 90.4125,
+      locationAddress: "বটতলা রোড, ঢাকা",
+      paymentMethod: "ক্যাশ অন ডেলিভারি",
+      deliveryChargeText: "ফ্রি ডেলিভারি",
+      totalAmount: 180,
+      itemsSummary: "টমেটো (1 kg) - ৳80",
+      items: [{ productId: "prod_tomato", name: "টমেটো", quantityText: "1 kg", subtotal: 80 }],
+      status: "PENDING",
+      createdAt: pastDate(5000),
+      updatedAt: pastDate(5000),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("orders").doc("ord_bad_gps").set({
+      userId: ALICE_UID,
+      customerName: "রহিম উদ্দিন",
+      customerPhone: "01712345678",
+      deliveryArea: "বটতলা",
+      addressNote: "বটতলা",
+      latitude: 120.5,
+      longitude: 90.4125,
+      paymentMethod: "ক্যাশ অন ডেলিভারি",
+      deliveryChargeText: "ফ্রি ডেলিভারি",
+      totalAmount: 180,
+      itemsSummary: "টমেটো (1 kg) - ৳80",
+      items: [{ productId: "prod_tomato", name: "টমেটো", quantityText: "1 kg", subtotal: 80 }],
+      status: "PENDING",
+      createdAt: pastDate(5000),
+      updatedAt: pastDate(5000),
+    })
+  );
+});
+
+test("Messaging threads & subcollection: customer sends message, admin views and replies", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("threads").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      customerName: "রহিম উদ্দিন",
+      customerPhone: "01712345678",
+      lastMessageText: "আজকে টাটকা লাউ আছে?",
+      lastMessageType: "TEXT",
+      lastSenderRole: "CUSTOMER",
+      unreadByAdmin: 1,
+      unreadByCustomer: 0,
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("threads").doc(ALICE_UID).collection("messages").doc("msg_1").set({
+      threadUserId: ALICE_UID,
+      senderId: ALICE_UID,
+      senderRole: "CUSTOMER",
+      messageType: "TEXT",
+      text: "আজকে টাটকা লাউ আছে?",
+      createdAt: pastDate(9000),
+    })
+  );
+
+  // Bob cannot read Alice's thread or messages
+  await assertFails(bobDb.collection("threads").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("threads").doc(ALICE_UID).collection("messages").get());
+
+  // Customer cannot spoof ADMIN role
+  await assertFails(
+    aliceDb.collection("threads").doc(ALICE_UID).collection("messages").doc("msg_spoof").set({
+      threadUserId: ALICE_UID,
+      senderId: ALICE_UID,
+      senderRole: "ADMIN",
+      messageType: "TEXT",
+      text: "ফ্রি",
+      createdAt: pastDate(8000),
+    })
+  );
+
+  // Admin lists all threads, reads messages, and replies
+  await assertSucceeds(adminDb.collection("threads").get());
+  await assertSucceeds(adminDb.collection("threads").doc(ALICE_UID).collection("messages").get());
+  await assertSucceeds(
+    adminDb.collection("threads").doc(ALICE_UID).collection("messages").doc("msg_2").set({
+      threadUserId: ALICE_UID,
+      senderId: ADMIN_UID,
+      senderRole: "ADMIN",
+      messageType: "TEXT",
+      text: "হ্যাঁ ভাই, একদম টাটকা লাউ আছে!",
+      createdAt: pastDate(5000),
+    })
+  );
+});
+
+test("Admin manages offer banners and store settings; customer reads only", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertFails(
+    aliceDb.collection("banners").doc("ban_1").set({
+      title: "Fake Offer",
+      subtitle: "Free",
+      badgeText: "Offer",
+      imageKey: "hero_veggies",
+      accentColorKey: "emerald",
+      active: true,
+      sortOrder: 0,
+      catalogScope: "public",
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("banners").doc("ban_1").set({
+      title: "টমেটো স্পেশাল অফার",
+      subtitle: "আজকে কেজিতে ১০ টাকা ছাড় ও ফ্রি ডেলিভারি",
+      badgeText: "আজকের অফার",
+      imageKey: "hero_veggies",
+      accentColorKey: "mango",
+      active: true,
+      sortOrder: 0,
+      catalogScope: "public",
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection("banners").where("catalogScope", "==", "public").get());
+  await assertFails(aliceDb.collection("banners").get());
+
+  await assertFails(
+    aliceDb.collection("appSettings").doc("store").set({
+      shopOpen: false,
+      announcementText: "Closed",
+      updatedAt: pastDate(),
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("appSettings").doc("store").set({
+      shopOpen: true,
+      announcementText: "সকাল ৮টা থেকে রাত ১০টা পর্যন্ত ফ্রি ডেলিভারি চলছে!",
+      updatedAt: pastDate(5000),
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection("appSettings").doc("store").get());
+});

@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Customer profile with delivery details for Bazar Korun",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "name": { "type": "string", "description": "Customer display name" },
+        "phone": { "type": "string", "description": "Customer mobile number" },
+        "email": { "type": "string", "description": "Customer Google account email" },
+        "deliveryArea": {
+          "type": "string",
+          "enum": ["", "পল্লী বিদ্যুৎ", "কবরস্থান রোড", "আর ই বি রোড", "বটতলা"],
+          "description": "Free delivery zone"
+        },
+        "addressNote": { "type": "string", "description": "Detailed house/road address" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "name", "phone", "email", "deliveryArea", "addressNote", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin user record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Admin UID" },
+        "email": { "type": "string", "description": "Admin email" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Vegetable category in Bazar Korun catalog",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Category name in Bengali" },
+        "iconKey": { "type": "string", "description": "Icon identifier" },
+        "catalogScope": { "type": "string", "enum": ["public"], "description": "Public catalog scope" },
+        "sortOrder": { "type": "integer", "description": "Sort order" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["name", "iconKey", "catalogScope", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Fresh vegetable product with minimum order quantity and nutrition details",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Vegetable name" },
+        "categoryId": { "type": "string", "description": "Referenced category ID" },
+        "categoryName": { "type": "string", "description": "Denormalized category name" },
+        "pricePerBaseUnit": { "type": "number", "description": "Price in BDT per 1 kg or 1 piece/bunch" },
+        "unitType": { "type": "string", "enum": ["kg", "piece", "bunch"], "description": "Base pricing unit" },
+        "unitLabel": { "type": "string", "description": "Display unit label" },
+        "minQuantity": { "type": "integer", "description": "Minimum purchase quantity" },
+        "stepQuantity": { "type": "integer", "description": "Cart increment step" },
+        "minQuantityUnit": { "type": "string", "enum": ["gram", "kg", "piece", "bunch"], "description": "Unit for minQuantity" },
+        "imageKey": { "type": "string", "description": "Bundled drawable key" },
+        "customImageBase64": { "type": "string", "description": "Optional compressed JPEG base64 image" },
+        "description": { "type": "string", "description": "Product qualities" },
+        "benefits": { "type": "string", "description": "Health benefits" },
+        "nutrition": { "type": "string", "description": "Nutritional facts" },
+        "inStock": { "type": "boolean", "description": "Stock availability" },
+        "catalogScope": { "type": "string", "enum": ["public"], "description": "Public catalog scope" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "name", "categoryId", "categoryName", "pricePerBaseUnit", "unitType", "unitLabel",
+        "minQuantity", "stepQuantity", "minQuantityUnit", "imageKey",
+        "description", "benefits", "nutrition", "inStock", "catalogScope", "createdAt", "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Cash on Delivery vegetable order",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Customer UID" },
+        "customerName": { "type": "string", "description": "Customer name" },
+        "customerPhone": { "type": "string", "description": "Customer phone" },
+        "deliveryArea": {
+          "type": "string",
+          "enum": ["পল্লী বিদ্যুৎ", "কবরস্থান রোড", "আর ই বি রোড", "বটতলা"],
+          "description": "Selected delivery zone"
+        },
+        "addressNote": { "type": "string", "description": "Address details" },
+        "latitude": { "type": "number", "description": "Optional GPS latitude captured at checkout" },
+        "longitude": { "type": "number", "description": "Optional GPS longitude captured at checkout" },
+        "locationAddress": { "type": "string", "description": "Optional reverse-geocoded delivery location label" },
+        "paymentMethod": { "type": "string", "enum": ["ক্যাশ অন ডেলিভারি"] },
+        "deliveryChargeText": { "type": "string", "enum": ["ফ্রি ডেলিভারি"] },
+        "totalAmount": { "type": "number", "description": "Total order price in BDT" },
+        "itemsSummary": { "type": "string", "description": "Summary of ordered items" },
+        "items": { "type": "array", "description": "Line item details" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "CONFIRMED", "DELIVERING", "DELIVERED", "CANCELLED"]
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId", "customerName", "customerPhone", "deliveryArea", "addressNote",
+        "paymentMethod", "deliveryChargeText", "totalAmount", "itemsSummary", "items",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Customer to Admin support chat thread",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Customer UID matching threadId" },
+        "customerName": { "type": "string", "description": "Customer name" },
+        "customerPhone": { "type": "string", "description": "Customer phone" },
+        "lastMessageText": { "type": "string", "description": "Preview of last message" },
+        "lastMessageType": { "type": "string", "enum": ["TEXT", "IMAGE", "VIDEO", "AUDIO"] },
+        "lastSenderRole": { "type": "string", "enum": ["CUSTOMER", "ADMIN"] },
+        "unreadByAdmin": { "type": "integer", "description": "Unread count for admin" },
+        "unreadByCustomer": { "type": "integer", "description": "Unread count for customer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId", "customerName", "customerPhone", "lastMessageText", "lastMessageType",
+        "lastSenderRole", "unreadByAdmin", "unreadByCustomer", "createdAt", "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a customer-admin thread",
+      "type": "object",
+      "properties": {
+        "threadUserId": { "type": "string", "description": "Denormalized customer UID matching threadId" },
+        "senderId": { "type": "string", "description": "Sender UID" },
+        "senderRole": { "type": "string", "enum": ["CUSTOMER", "ADMIN"] },
+        "messageType": { "type": "string", "enum": ["TEXT", "IMAGE", "VIDEO", "AUDIO"] },
+        "text": { "type": "string", "description": "Message body" },
+        "mediaBase64": { "type": "string", "description": "Optional compressed image or audio base64" },
+        "mediaUri": { "type": "string", "description": "Optional local media URI" },
+        "mediaName": { "type": "string", "description": "Optional attachment label or duration" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["threadUserId", "senderId", "senderRole", "messageType", "text", "createdAt"]
+    },
+    "OfferBanner": {
+      "title": "OfferBanner",
+      "description": "Admin-managed home slideshow offer banner",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Banner headline" },
+        "subtitle": { "type": "string", "description": "Banner offer subtitle" },
+        "badgeText": { "type": "string", "description": "Top pill badge text" },
+        "imageKey": { "type": "string", "description": "Bundled drawable key" },
+        "customImageBase64": { "type": "string", "description": "Optional compressed JPEG base64 image" },
+        "linkedProductId": { "type": "string", "description": "Optional linked product ID" },
+        "accentColorKey": { "type": "string", "enum": ["emerald", "mango", "crimson", "teal"], "description": "Banner theme color" },
+        "active": { "type": "boolean", "description": "Whether banner is visible on home slideshow" },
+        "sortOrder": { "type": "integer", "description": "Display order" },
+        "catalogScope": { "type": "string", "enum": ["public"], "description": "Public catalog scope" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "title", "subtitle", "badgeText", "imageKey", "accentColorKey",
+        "active", "sortOrder", "catalogScope", "createdAt", "updatedAt"
+      ]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Admin-controlled global store state and announcement notice",
+      "type": "object",
+      "properties": {
+        "shopOpen": { "type": "boolean", "description": "Whether store is accepting orders" },
+        "announcementText": { "type": "string", "description": "Live customer home notice" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["shopOpen", "announcementText", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Customer profiles containing PII isolated by UID and admin"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role directory"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Public vegetable categories"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Public fresh vegetable catalog"
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/OfferBanner" },
+      "description": "Admin-managed home offer slideshow banners"
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Store open state and announcement settings"
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer Cash on Delivery orders"
+    },
+    "/threads/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Customer-Admin conversation threads"
+    },
+    "/threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside each customer-admin conversation"
+    }
+  }
+}
