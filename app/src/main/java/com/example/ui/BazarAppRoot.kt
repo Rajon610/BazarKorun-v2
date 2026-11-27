@@ -80,6 +80,7 @@ import com.example.R
 import com.example.data.DefaultCatalog
 import com.example.data.auth.attemptAutoSignIn
 import com.example.data.auth.authStateFlow
+import com.example.data.auth.resumePendingGoogleOAuthIfAny
 import com.example.data.local.LocalCustomerPrefs
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.AdminRecord
@@ -123,7 +124,13 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
         auth ?: if (FirebaseApp.getApps(context).isNotEmpty()) Firebase.auth else null
     }
 
-    var pendingAdminLogin by remember { mutableStateOf(false) }
+    var pendingAdminLogin by remember(context) {
+        mutableStateOf(LocalCustomerPrefs.isPendingAdminLogin(context))
+    }
+    val setPendingAdminLogin: (Boolean) -> Unit = { pending ->
+        LocalCustomerPrefs.setPendingAdminLogin(context, pending)
+        pendingAdminLogin = pending
+    }
     var pendingOrderDraft by remember { mutableStateOf<PendingOrderDraft?>(null) }
     var savedCustomerInfo by remember(context) { mutableStateOf(LocalCustomerPrefs.load(context)) }
 
@@ -143,7 +150,7 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
             onSaveLocalCustomerInfo = saveLocalCustomerInfo,
             onClearLocalCustomerInfo = clearLocalCustomerInfo,
             onPendingGuestOrderSubmit = { pendingOrderDraft = it },
-            onAdminSignInRequested = { pendingAdminLogin = true }
+            onAdminSignInRequested = { setPendingAdminLogin(true) }
         )
         return
     }
@@ -152,6 +159,7 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
         .collectAsStateWithLifecycle(initialValue = resolvedAuth.currentUser)
 
     LaunchedEffect(resolvedAuth) {
+        resumePendingGoogleOAuthIfAny(resolvedAuth)
         if (resolvedAuth.currentUser == null) {
             attemptAutoSignIn(
                 context = context,
@@ -171,7 +179,7 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
             onSaveLocalCustomerInfo = saveLocalCustomerInfo,
             onClearLocalCustomerInfo = clearLocalCustomerInfo,
             onPendingGuestOrderSubmit = { pendingOrderDraft = it },
-            onAdminSignInRequested = { pendingAdminLogin = true }
+            onAdminSignInRequested = { setPendingAdminLogin(true) }
         )
     } else {
         key(user.uid) {
@@ -183,10 +191,10 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
                 onClearLocalCustomerInfo = clearLocalCustomerInfo,
                 pendingAdminLogin = pendingAdminLogin,
                 pendingOrderDraft = pendingOrderDraft,
-                onClearPendingAdminLogin = { pendingAdminLogin = false },
+                onClearPendingAdminLogin = { setPendingAdminLogin(false) },
                 onClearPendingOrderDraft = { pendingOrderDraft = null },
                 onPendingGuestOrderSubmit = { pendingOrderDraft = it },
-                onAdminSignInRequested = { pendingAdminLogin = true }
+                onAdminSignInRequested = { setPendingAdminLogin(true) }
             )
         }
     }

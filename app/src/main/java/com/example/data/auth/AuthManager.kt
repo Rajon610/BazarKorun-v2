@@ -49,6 +49,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import com.google.firebase.auth.OAuthProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
@@ -168,11 +169,62 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credentials found on device: ${e.message}", e)
-            onAuthError("এই ফোনে কোনো Google (জিমেইল) অ্যাকাউন্ট লগইন করা নেই। ফোনের Settings থেকে Google অ্যাকাউন্ট যোগ করে আবার চেষ্টা করুন")
+            onAuthError("এই ফোনে কোনো Google (জিমেইল) অ্যাকাউন্ট পাওয়া যায়নি—নিচের 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনটি ব্যবহার করুন।")
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "লগইন ব্যর্থ হয়েছে, আবার চেষ্টা করুন")
+            onAuthError(e.localizedMessage ?: "লগইন ব্যর্থ হয়েছে, নিচের ব্রাউজার লগইন চেষ্টা করুন")
         }
+    }
+}
+
+fun onGoogleWebOAuthClicked(
+    context: Context,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        try {
+            FirebaseApp.initializeApp(context)
+        } catch (_: Exception) {
+        }
+    }
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        onAuthError("এই APK-তে google-services.json যুক্ত নেই—তাই Google লগইন চালু হয়নি।")
+        return
+    }
+    val activityContext = context.findActivity()
+    if (activityContext == null) {
+        onAuthError("লগইন স্ক্রিন পাওয়া যায়নি, আবার চেষ্টা করুন")
+        return
+    }
+
+    scope.launch {
+        try {
+            val auth = Firebase.auth
+            val pending = auth.pendingAuthResult
+            if (pending != null) {
+                pending.await()
+                onAuthSuccess()
+                return@launch
+            }
+            val provider = OAuthProvider.newBuilder("google.com")
+                .addCustomParameter("prompt", "select_account")
+                .build()
+            auth.startActivityForSignInWithProvider(activityContext, provider).await()
+            onAuthSuccess()
+        } catch (e: Exception) {
+            Log.e("Auth", "Google Web OAuth failed", e)
+            onAuthError(e.localizedMessage ?: "ব্রাউজার Google লগইন সম্পন্ন হয়নি, আবার চেষ্টা করুন")
+        }
+    }
+}
+
+suspend fun resumePendingGoogleOAuthIfAny(auth: FirebaseAuth) {
+    try {
+        auth.pendingAuthResult?.await()
+    } catch (e: Exception) {
+        Log.w("Auth", "Pending OAuth sign-in failed: ${e.message}", e)
     }
 }
 

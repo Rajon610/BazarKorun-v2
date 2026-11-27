@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.BuildConfig
 import com.example.data.auth.onGoogleSignInClicked
+import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.auth.signOutUser
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.DeliveryArea
@@ -135,8 +136,18 @@ fun ProfileScreen(
             onAuthError = onAuthError,
             scope = scope,
             onAuthCancelled = {
-                onAuthError("Google এডমিন লগইন সম্পন্ন হয়নি। বাতিল করা হয়েছে অথবা এই APK-এর SHA-1 কী Firebase-এ যুক্ত নেই।")
+                onAuthError("১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' ব্যবহার করুন।")
             }
+        )
+    }
+
+    val triggerAdminWebOAuthLogin: () -> Unit = {
+        onAdminSignInRequested()
+        onGoogleWebOAuthClicked(
+            context = context,
+            onAuthSuccess = onAuthSuccess,
+            onAuthError = onAuthError,
+            scope = scope
         )
     }
 
@@ -644,9 +655,10 @@ fun ProfileScreen(
             isAdmin = isAdmin,
             isAdminMode = isAdminMode,
             onAdminSignIn = { activeModal = null; triggerAdminGoogleLogin() },
+            onAdminWebOAuthSignIn = { activeModal = null; triggerAdminWebOAuthLogin() },
             onSwitchGoogleAccount = {
                 activeModal = null
-                signOutUser(credentialManager, scope) { triggerAdminGoogleLogin() }
+                signOutUser(credentialManager, scope) { triggerAdminWebOAuthLogin() }
             },
             onToggleAdminMode = { onToggleAdminMode(it); activeModal = null },
             onDismiss = { activeModal = null }
@@ -860,6 +872,7 @@ private fun SecurityAndAdminDialog(
     isAdmin: Boolean,
     isAdminMode: Boolean,
     onAdminSignIn: () -> Unit,
+    onAdminWebOAuthSignIn: () -> Unit,
     onSwitchGoogleAccount: () -> Unit,
     onToggleAdminMode: (Boolean) -> Unit,
     onDismiss: () -> Unit
@@ -880,18 +893,18 @@ private fun SecurityAndAdminDialog(
                         modifier = Modifier.padding(12.dp)
                     ) {
                         Text(
-                            text = "এডমিন User ID:",
+                            text = "অনুমোদিত এডমিন Gmail:",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = BazarRepository.BOOTSTRAP_ADMIN_EMAIL,
+                            text = BazarRepository.BOOTSTRAP_ADMIN_EMAILS.joinToString("\n"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "পাসওয়ার্ড: এই জিমেইল অ্যাকাউন্টের আপনার নিজস্ব Google পাসওয়ার্ড দিয়ে যাচাইকৃত সাইন-ইন করুন।",
+                            text = "এই জিমেইলগুলোর যেকোনো একটি দিয়ে লগইন করলেই সরাসরি এডমিন প্যানেল চালু হবে।",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -901,10 +914,13 @@ private fun SecurityAndAdminDialog(
                     Text("বর্তমান অ্যাকাউন্ট: $userEmail", style = MaterialTheme.typography.bodySmall)
                 }
                 if (!isAuthenticated) {
-                    Button(onClick = onAdminSignIn, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = onAdminWebOAuthSignIn, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("এডমিন Google লগইন")
+                        Text("ব্রাউজার দিয়ে সহজ এডমিন লগইন")
+                    }
+                    OutlinedButton(onClick = onAdminSignIn, modifier = Modifier.fillMaxWidth()) {
+                        Text("১-ট্যাপ Google লগইন")
                     }
                 } else if (isAdmin) {
                     Button(onClick = { onToggleAdminMode(!isAdminMode) }, modifier = Modifier.fillMaxWidth()) {

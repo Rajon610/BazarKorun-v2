@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Refresh
@@ -87,9 +88,11 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.auth.GoogleSignInButton
 import com.example.data.auth.onGoogleSignInClicked
+import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.DeliveryArea
 import com.example.data.model.normalizeCustomerPhoneDigits
+import com.example.data.repository.BazarRepository
 import com.example.util.LocationHelper
 import kotlinx.coroutines.launch
 
@@ -844,6 +847,7 @@ fun AdminEmailLoginCard(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
+    var isWebOAuthLoading by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
 
     Surface(
@@ -879,7 +883,7 @@ fun AdminEmailLoginCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "শুধুমাত্র নির্ধারিত এডমিন Gmail দিয়ে প্রবেশ করুন",
+                        text = "অনুমোদিত Gmail: ${BazarRepository.BOOTSTRAP_ADMIN_EMAILS.joinToString(", ")}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -887,6 +891,53 @@ fun AdminEmailLoginCard(
             }
 
             AuthErrorBanner(loginError)
+
+            Button(
+                onClick = {
+                    loginError = null
+                    isWebOAuthLoading = true
+                    onAdminSignInRequested()
+                    onGoogleWebOAuthClicked(
+                        context = context,
+                        onAuthSuccess = {
+                            isWebOAuthLoading = false
+                            onAuthSuccess()
+                        },
+                        onAuthError = { msg ->
+                            isWebOAuthLoading = false
+                            loginError = msg
+                            onAuthError(msg)
+                        },
+                        scope = scope
+                    )
+                },
+                enabled = !isLoading && !isWebOAuthLoading,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 50.dp)
+                    .testTag("admin_web_oauth_login_button")
+            ) {
+                if (isWebOAuthLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "ব্রাউজার দিয়ে সহজ এডমিন লগইন",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
 
             OutlinedButton(
                 onClick = {
@@ -908,13 +959,13 @@ fun AdminEmailLoginCard(
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
-                            val msg = "Google এডমিন লগইন সম্পন্ন হয়নি। বাতিল করা হয়েছে অথবা এই APK-এর SHA-1 কী Firebase-এ যুক্ত নেই।"
+                            val msg = "১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। উপরের সবুজ 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনে চাপ দিন।"
                             loginError = msg
                             onAuthError(msg)
                         }
                     )
                 },
-                enabled = !isLoading,
+                enabled = !isLoading && !isWebOAuthLoading,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -927,7 +978,7 @@ fun AdminEmailLoginCard(
                     Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "এডমিন Gmail দিয়ে লগইন",
+                        text = "১-ট্যাপ এডমিন Gmail লগইন",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -943,7 +994,10 @@ fun InboxGoogleAccessCard(
     onAuthError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isWebLoading by remember { mutableStateOf(false) }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -978,7 +1032,7 @@ fun InboxGoogleAccessCard(
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "অর্ডার করতে কোনো অ্যাকাউন্ট লাগে না। তবে অ্যাডমিনের সাথে লাইভ চ্যাট, ছবি বা ভয়েস মেসেজ পাঠাতে ১-ট্যাপ Google নিশ্চিত করুন।",
+                text = "অর্ডার করতে কোনো অ্যাকাউন্ট লাগে না। তবে অ্যাডমিনের সাথে লাইভ চ্যাট, ছবি বা ভয়েস মেসেজ পাঠাতে Google নিশ্চিত করুন।",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -995,6 +1049,39 @@ fun InboxGoogleAccessCard(
                     onAuthError(msg)
                 }
             )
+            OutlinedButton(
+                onClick = {
+                    errorMsg = null
+                    isWebLoading = true
+                    onGoogleWebOAuthClicked(
+                        context = context,
+                        onAuthSuccess = {
+                            isWebLoading = false
+                            onAuthSuccess()
+                        },
+                        onAuthError = { msg ->
+                            isWebLoading = false
+                            errorMsg = msg
+                            onAuthError(msg)
+                        },
+                        scope = scope
+                    )
+                },
+                enabled = !isWebLoading,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("inbox_web_oauth_button")
+            ) {
+                if (isWebLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("ব্রাউজার দিয়ে Google লগইন (বিকল্প)")
+                }
+            }
         }
     }
 }

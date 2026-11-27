@@ -27,6 +27,17 @@ object LocalCustomerPrefs {
     private const val KEY_LAT = "gps_lat"
     private const val KEY_LNG = "gps_lng"
     private const val KEY_LOC_ADDR = "gps_address"
+    private const val KEY_PENDING_ADMIN = "pending_admin_login"
+
+    fun isPendingAdminLogin(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_PENDING_ADMIN, false)
+    }
+
+    fun setPendingAdminLogin(context: Context, pending: Boolean) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_PENDING_ADMIN, pending) }
+    }
 
     fun load(context: Context): SavedCustomerInfo {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -66,6 +77,14 @@ object LocalCustomerPrefs {
 
     fun clear(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit { clear() }
+        prefs.edit {
+            remove(KEY_NAME)
+            remove(KEY_PHONE)
+            remove(KEY_AREA)
+            remove(KEY_ADDRESS)
+            remove(KEY_LAT)
+            remove(KEY_LNG)
+            remove(KEY_LOC_ADDR)
+        }
     }
 }
