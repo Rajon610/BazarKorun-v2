@@ -136,8 +136,14 @@ fun onGoogleSignInClicked(
         onAuthError("এই মুহূর্তে লগইন সেবা চালু করা যায়নি, অনুগ্রহ করে পরে চেষ্টা করুন")
         return
     }
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        try {
+            FirebaseApp.initializeApp(context)
+        } catch (_: Exception) {
+        }
+    }
     if (FirebaseApp.getApps(context).isEmpty() || clientId.isBlank()) {
-        onAuthError("এই মুহূর্তে লগইন সেবা প্রস্তুত নয়, অনুগ্রহ করে পরে আবার চেষ্টা করুন")
+        onAuthError("এই APK-তে google-services.json যুক্ত নেই—তাই Google লগইন চালু হয়নি। GitHub Secret-এ GOOGLE_SERVICES_JSON যোগ করে পুনরায় বিল্ড করুন।")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()

@@ -66,14 +66,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import com.example.data.auth.onGoogleSignInClicked
+import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.CartItem
 import com.example.data.model.DeliveryArea
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
-import com.example.data.model.SignUpDraft
+import com.example.data.model.PendingOrderDraft
 import com.example.data.model.UserProfile
 import com.example.data.model.formatTaka
-import com.example.ui.components.CustomerSignUpCard
+import com.example.data.model.normalizeCustomerPhoneDigits
 import com.example.ui.components.ProductThumbnail
 import com.example.util.CapturedLocation
 import com.example.util.LocationHelper
@@ -84,6 +87,7 @@ import kotlinx.coroutines.launch
 fun CartCheckoutScreen(
     cartItems: List<CartItem>,
     isAuthenticated: Boolean,
+    savedCustomerInfo: SavedCustomerInfo,
     userProfile: UserProfile?,
     defaultName: String,
     myOrders: List<Order>,
@@ -91,6 +95,7 @@ fun CartCheckoutScreen(
     onIncrement: (String) -> Unit,
     onDecrement: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onPlaceOrder: (
         name: String,
         phone: String,
@@ -100,8 +105,8 @@ fun CartCheckoutScreen(
         longitude: Double?,
         locationAddress: String
     ) -> Unit,
+    onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
     onCancelOrder: (String) -> Unit,
-    onSignUpSubmit: (SignUpDraft) -> Unit,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     onShowMessage: (String) -> Unit = {},
@@ -109,24 +114,43 @@ fun CartCheckoutScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var name by remember(userProfile?.name, defaultName) {
-        mutableStateOf(userProfile?.name?.ifBlank { defaultName } ?: defaultName)
-    }
-    var phone by remember(userProfile?.phone) {
-        mutableStateOf(userProfile?.phone ?: "")
-    }
-    var selectedArea by remember(userProfile?.deliveryArea) {
+    var name by remember(savedCustomerInfo.name, userProfile?.name, defaultName) {
         mutableStateOf(
-            if (userProfile?.deliveryArea.isNullOrBlank()) DeliveryArea.POLLI_BIDYUT
-            else DeliveryArea.fromTitle(userProfile.deliveryArea)
+            savedCustomerInfo.name.ifBlank {
+                userProfile?.name?.ifBlank { defaultName } ?: defaultName
+            }
         )
     }
-    var addressNote by remember(userProfile?.addressNote) {
-        mutableStateOf(userProfile?.addressNote ?: "")
+    var phone by remember(savedCustomerInfo.phone, userProfile?.phone) {
+        mutableStateOf(savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() })
     }
-    var capturedLocation by remember { mutableStateOf<CapturedLocation?>(null) }
+    var selectedArea by remember(savedCustomerInfo.deliveryArea, userProfile?.deliveryArea) {
+        mutableStateOf(
+            when {
+                !userProfile?.deliveryArea.isNullOrBlank() -> DeliveryArea.fromTitle(userProfile.deliveryArea)
+                savedCustomerInfo.hasSavedDetails -> savedCustomerInfo.deliveryArea
+                else -> DeliveryArea.POLLI_BIDYUT
+            }
+        )
+    }
+    var addressNote by remember(savedCustomerInfo.addressNote, userProfile?.addressNote) {
+        mutableStateOf(savedCustomerInfo.addressNote.ifBlank { userProfile?.addressNote.orEmpty() })
+    }
+    var capturedLocation by remember(savedCustomerInfo.latitude, savedCustomerInfo.longitude) {
+        mutableStateOf(
+            if (savedCustomerInfo.latitude != null && savedCustomerInfo.longitude != null) {
+                CapturedLocation(
+                    latitude = savedCustomerInfo.latitude,
+                    longitude = savedCustomerInfo.longitude,
+                    addressText = savedCustomerInfo.locationAddress
+                )
+            } else null
+        )
+    }
     var isFetchingLocation by remember { mutableStateOf(false) }
+    var isVerifyingSubmit by remember { mutableStateOf(false) }
     var locationError by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
 
@@ -140,7 +164,18 @@ fun CartCheckoutScreen(
                     if (addressNote.isBlank()) {
                         addressNote = loc.addressText.take(180)
                     }
-                    onShowMessage("বর্তমান লোকেশন যুক্ত হয়েছে")
+                    onSaveLocalCustomerInfo(
+                        savedCustomerInfo.copy(
+                            name = name.trim(),
+                            phone = normalizeCustomerPhoneDigits(phone),
+                            deliveryArea = selectedArea,
+                            addressNote = addressNote.trim(),
+                            latitude = loc.latitude,
+                            longitude = loc.longitude,
+                            locationAddress = loc.addressText
+                        )
+                    )
+                    onShowMessage("বর্তমান লোকেশন যুক্ত ও সংরক্ষণ হয়েছে")
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "লোকেশন পাওয়া যায়নি"
@@ -165,14 +200,22 @@ fun CartCheckoutScreen(
         }
     }
 
-    LaunchedEffect(userProfile) {
-        if (userProfile != null) {
-            if (name.isBlank()) name = userProfile.name
-            if (phone.isBlank()) phone = userProfile.phone
-            if (userProfile.deliveryArea.isNotBlank()) {
-                selectedArea = DeliveryArea.fromTitle(userProfile.deliveryArea)
-            }
-            if (addressNote.isBlank()) addressNote = userProfile.addressNote
+    LaunchedEffect(userProfile, savedCustomerInfo) {
+        if (name.isBlank()) {
+            name = savedCustomerInfo.name.ifBlank { userProfile?.name.orEmpty() }
+        }
+        if (phone.isBlank()) {
+            phone = savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() }
+        }
+        if (addressNote.isBlank()) {
+            addressNote = savedCustomerInfo.addressNote.ifBlank { userProfile?.addressNote.orEmpty() }
+        }
+        if (capturedLocation == null && savedCustomerInfo.latitude != null && savedCustomerInfo.longitude != null) {
+            capturedLocation = CapturedLocation(
+                latitude = savedCustomerInfo.latitude,
+                longitude = savedCustomerInfo.longitude,
+                addressText = savedCustomerInfo.locationAddress
+            )
         }
     }
 
@@ -383,267 +426,328 @@ fun CartCheckoutScreen(
                 }
             }
 
-            // Auth Gate or Checkout Form
+            // Direct Checkout Form (no Sign-Up or OTP required)
             item {
-                if (!isAuthenticated) {
-                    CustomerSignUpCard(
-                        title = "অর্ডার করতে সাইন ইন করুন",
-                        subtitle = "দ্রুত লগইন বা নাম-ঠিকানা দিয়ে সাইন আপ করুন",
-                        onSignUpSubmit = onSignUpSubmit,
-                        onAuthSuccess = onAuthSuccess,
-                        onAuthError = onAuthError
-                    )
-                } else {
-                    Card(
-                        shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier.fillMaxWidth()
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(16.dp)
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(16.dp)
+                        Text(
+                            text = "ডেলিভারি তথ্য",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it; formError = null },
+                            label = { Text("আপনার নাম *") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("checkout_name_input")
+                        )
+                        OutlinedTextField(
+                            value = phone,
+                            onValueChange = { phone = it; formError = null },
+                            label = { Text("মোবাইল নাম্বার *") },
+                            placeholder = { Text("017XXXXXXXX") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("checkout_phone_input")
+                        )
+                        Text(
+                            text = "ফ্রি ডেলিভারি এরিয়া নির্বাচন করুন *",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "ডেলিভারি তথ্য",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            OutlinedTextField(
-                                value = name,
-                                onValueChange = { name = it; formError = null },
-                                label = { Text("আপনার নাম *") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("checkout_name_input")
-                            )
-                            OutlinedTextField(
-                                value = phone,
-                                onValueChange = { phone = it; formError = null },
-                                label = { Text("মোবাইল নাম্বার *") },
-                                placeholder = { Text("017XXXXXXXX") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("checkout_phone_input")
-                            )
-                            Text(
-                                text = "ফ্রি ডেলিভারি এরিয়া নির্বাচন করুন *",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                DeliveryArea.entries.forEach { area ->
-                                    FilterChip(
-                                        selected = selectedArea == area,
-                                        onClick = { selectedArea = area },
-                                        label = { Text(area.title) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                        )
+                            DeliveryArea.entries.forEach { area ->
+                                FilterChip(
+                                    selected = selectedArea == area,
+                                    onClick = { selectedArea = area },
+                                    label = { Text(area.title) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                                     )
-                                }
+                                )
                             }
-                            OutlinedTextField(
-                                value = addressNote,
-                                onValueChange = { addressNote = it },
-                                label = { Text("বাড়ি / রাস্তার ঠিকানা (ঐচ্ছিক)") },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                        }
+                        OutlinedTextField(
+                            value = addressNote,
+                            onValueChange = { addressNote = it },
+                            label = { Text("বাড়ি / রাস্তার ঠিকানা (ঐচ্ছিক)") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                            // Current GPS Location capture card
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (capturedLocation != null) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        // Current GPS Location capture card
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (capturedLocation != null) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (capturedLocation != null) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (capturedLocation != null) {
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                                    } else {
-                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth()
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(12.dp)
                             ) {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(12.dp)
-                                ) {
-                                    val loc = capturedLocation
-                                    if (loc == null) {
+                                val loc = capturedLocation
+                                if (loc == null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.MyLocation,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Column {
-                                                    Text(
-                                                        text = "বর্তমান লোকেশন (GPS)",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                    Text(
-                                                        text = "সহজে ডেলিভারি পেতে লোকেশন দিন",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                            OutlinedButton(
-                                                onClick = {
-                                                    if (LocationHelper.hasLocationPermission(context)) {
-                                                        startLocationCapture()
-                                                    } else {
-                                                        locationPermissionLauncher.launch(
-                                                            arrayOf(
-                                                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                                                Manifest.permission.ACCESS_COARSE_LOCATION
-                                                            )
-                                                        )
-                                                    }
-                                                },
-                                                enabled = !isFetchingLocation && !isBusy,
-                                                shape = RoundedCornerShape(12.dp),
-                                                modifier = Modifier.testTag("checkout_capture_location_button")
-                                            ) {
-                                                if (isFetchingLocation) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(16.dp),
-                                                        strokeWidth = 2.dp
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text("খুঁজছে...")
-                                                } else {
-                                                    Text("লোকেশন নিন")
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth()
+                                            modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.LocationOn,
+                                                imageVector = Icons.Rounded.MyLocation,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column {
                                                 Text(
-                                                    text = "বর্তমান লোকেশন যুক্ত হয়েছে",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontWeight = FontWeight.Bold
+                                                    text = "বর্তমান লোকেশন (GPS)",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.SemiBold
                                                 )
                                                 Text(
-                                                    text = loc.addressText,
+                                                    text = "সহজে ডেলিভারি পেতে লোকেশন দিন",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { startLocationCapture() },
-                                                enabled = !isFetchingLocation
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Refresh,
-                                                    contentDescription = "লোকেশন রিফ্রেশ করুন",
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            IconButton(onClick = { capturedLocation = null }) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "লোকেশন বাদ দিন",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (LocationHelper.hasLocationPermission(context)) {
+                                                    startLocationCapture()
+                                                } else {
+                                                    locationPermissionLauncher.launch(
+                                                        arrayOf(
+                                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                                        )
+                                                    )
+                                                }
+                                            },
+                                            enabled = !isFetchingLocation && !isBusy && !isVerifyingSubmit,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.testTag("checkout_capture_location_button")
+                                        ) {
+                                            if (isFetchingLocation) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    strokeWidth = 2.dp
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("খুঁজছে...")
+                                            } else {
+                                                Text("লোকেশন নিন")
+                                            }
+                                        }
                                     }
-
-                                    if (!locationError.isNullOrBlank()) {
-                                        Text(
-                                            text = locationError.orEmpty(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocationOn,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
                                         )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "বর্তমান লোকেশন যুক্ত হয়েছে",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = loc.addressText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (LocationHelper.hasLocationPermission(context)) {
+                                                    startLocationCapture()
+                                                } else {
+                                                    locationPermissionLauncher.launch(
+                                                        arrayOf(
+                                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                                        )
+                                                    )
+                                                }
+                                            },
+                                            enabled = !isFetchingLocation
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = "লোকেশন রিফ্রেশ করুন",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        IconButton(onClick = { capturedLocation = null }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "লোকেশন বাদ দিন",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
-                            }
 
-                            if (formError != null) {
+                                if (!locationError.isNullOrBlank()) {
+                                    Text(
+                                        text = locationError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+
+                        if (formError != null) {
+                            Text(
+                                text = formError!!,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val cleanName = name.trim()
+                                val cleanPhone = normalizeCustomerPhoneDigits(phone)
+                                when {
+                                    cleanName.isEmpty() -> formError = "আপনার নাম লিখুন"
+                                    cleanPhone.length < 5 -> formError = "সঠিক মোবাইল নাম্বার লিখুন"
+                                    else -> {
+                                        formError = null
+                                        val cleanAddress = addressNote.trim()
+                                        onSaveLocalCustomerInfo(
+                                            SavedCustomerInfo(
+                                                name = cleanName.take(60),
+                                                phone = cleanPhone.take(20),
+                                                deliveryArea = selectedArea,
+                                                addressNote = cleanAddress.take(200),
+                                                latitude = capturedLocation?.latitude,
+                                                longitude = capturedLocation?.longitude,
+                                                locationAddress = capturedLocation?.addressText.orEmpty()
+                                            )
+                                        )
+                                        if (isAuthenticated) {
+                                            onPlaceOrder(
+                                                cleanName,
+                                                cleanPhone,
+                                                selectedArea,
+                                                cleanAddress,
+                                                capturedLocation?.latitude,
+                                                capturedLocation?.longitude,
+                                                capturedLocation?.addressText.orEmpty()
+                                            )
+                                        } else {
+                                            isVerifyingSubmit = true
+                                            onPendingGuestOrderSubmit(
+                                                PendingOrderDraft(
+                                                    customerName = cleanName,
+                                                    customerPhone = cleanPhone,
+                                                    deliveryArea = selectedArea,
+                                                    addressNote = cleanAddress,
+                                                    latitude = capturedLocation?.latitude,
+                                                    longitude = capturedLocation?.longitude,
+                                                    locationAddress = capturedLocation?.addressText.orEmpty()
+                                                )
+                                            )
+                                            onGoogleSignInClicked(
+                                                context = context,
+                                                credentialManager = credentialManager,
+                                                onAuthSuccess = {
+                                                    isVerifyingSubmit = false
+                                                    onAuthSuccess()
+                                                },
+                                                onAuthError = { err ->
+                                                    isVerifyingSubmit = false
+                                                    formError = err
+                                                    onAuthError(err)
+                                                },
+                                                scope = scope,
+                                                onAuthCancelled = {
+                                                    isVerifyingSubmit = false
+                                                    val cancelMsg = "অর্ডার পাঠাতে Google নিশ্চিত করা হয়নি। ফোনের Google অ্যাকাউন্ট দিয়ে আবার চেষ্টা করুন।"
+                                                    formError = cancelMsg
+                                                    onAuthError(cancelMsg)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isBusy && !isVerifyingSubmit,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .testTag("place_order_button")
+                        ) {
+                            if (isBusy || isVerifyingSubmit) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.5.dp
+                                )
+                            } else {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = formError!!,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.error
+                                    text = "অর্ডার কনফার্ম করুন (${formatTaka(totalAmount)})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
+                        }
 
-                            Button(
-                                onClick = {
-                                    when {
-                                        name.trim().isEmpty() -> formError = "আপনার নাম লিখুন"
-                                        phone.trim().length < 5 -> formError = "সঠিক মোবাইল নাম্বার লিখুন"
-                                        else -> onPlaceOrder(
-                                            name,
-                                            phone,
-                                            selectedArea,
-                                            addressNote,
-                                            capturedLocation?.latitude,
-                                            capturedLocation?.longitude,
-                                            capturedLocation?.addressText.orEmpty()
-                                        )
-                                    }
-                                },
-                                enabled = !isBusy,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp)
-                                    .testTag("place_order_button")
-                            ) {
-                                if (isBusy) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
-                                        color = Color.White,
-                                        strokeWidth = 2.5.dp
-                                    )
-                                } else {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "অর্ডার কনফার্ম করুন (${formatTaka(totalAmount)})",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
+                        if (!isAuthenticated) {
+                            Text(
+                                text = "কোনো সাইন-আপ বা OTP ছাড়াই অর্ডার পাঠানো যাবে—প্রথমবার অর্ডারে শুধু ১-ট্যাপ Google নিশ্চিত হবে।",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }

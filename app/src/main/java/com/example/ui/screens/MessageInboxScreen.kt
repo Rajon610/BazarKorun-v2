@@ -81,8 +81,7 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.ChatThread
 import com.example.data.model.MessageType
 import com.example.data.model.SenderRole
-import com.example.data.model.SignUpDraft
-import com.example.ui.components.CustomerSignUpCard
+import com.example.ui.components.InboxGoogleAccessCard
 import com.example.util.MediaHelper
 import com.example.util.VoiceNoteRecorder
 import kotlinx.coroutines.launch
@@ -93,7 +92,6 @@ fun CustomerInboxScreen(
     messages: List<ChatMessage>,
     onSendMessage: (MessageType, String, String?, String?, String?) -> Unit,
     onMarkRead: () -> Unit,
-    onSignUpSubmit: (SignUpDraft) -> Unit,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -107,10 +105,7 @@ fun CustomerInboxScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
-            CustomerSignUpCard(
-                title = "অ্যাডমিন সাপোর্ট ইনবক্স",
-                subtitle = "মেসেজ, ছবি বা ভয়েস পাঠাতে সাইন ইন করুন",
-                onSignUpSubmit = onSignUpSubmit,
+            InboxGoogleAccessCard(
                 onAuthSuccess = onAuthSuccess,
                 onAuthError = onAuthError
             )

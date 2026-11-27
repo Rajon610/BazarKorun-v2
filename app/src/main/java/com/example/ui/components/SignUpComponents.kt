@@ -1,19 +1,16 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedContent
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,28 +31,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,32 +83,81 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.auth.GoogleSignInButton
 import com.example.data.auth.onGoogleSignInClicked
+import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.DeliveryArea
-import com.example.data.model.SignUpDraft
-import com.example.data.model.validateSignUpDraft
+import com.example.data.model.normalizeCustomerPhoneDigits
+import com.example.util.LocationHelper
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CustomerSignUpCard(
-    title: String,
-    subtitle: String,
-    onSignUpSubmit: (SignUpDraft) -> Unit,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    onAdminLoginClick: (() -> Unit)? = null
+fun SavedCustomerProfileCard(
+    savedInfo: SavedCustomerInfo,
+    isBusy: Boolean,
+    onSaveInfo: (SavedCustomerInfo) -> Unit,
+    onClearInfo: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var isSignUpMode by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var selectedArea by remember { mutableStateOf(DeliveryArea.POLLI_BIDYUT) }
-    var address by remember { mutableStateOf("") }
+    var name by remember(savedInfo.name) { mutableStateOf(savedInfo.name) }
+    var phone by remember(savedInfo.phone) { mutableStateOf(savedInfo.phone) }
+    var selectedArea by remember(savedInfo.deliveryArea) { mutableStateOf(savedInfo.deliveryArea) }
+    var addressNote by remember(savedInfo.addressNote) { mutableStateOf(savedInfo.addressNote) }
+    var latitude by remember(savedInfo.latitude) { mutableStateOf(savedInfo.latitude) }
+    var longitude by remember(savedInfo.longitude) { mutableStateOf(savedInfo.longitude) }
+    var locationAddress by remember(savedInfo.locationAddress) { mutableStateOf(savedInfo.locationAddress) }
+    var isFetchingLocation by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(savedInfo) {
+        name = savedInfo.name
+        phone = savedInfo.phone
+        selectedArea = savedInfo.deliveryArea
+        addressNote = savedInfo.addressNote
+        latitude = savedInfo.latitude
+        longitude = savedInfo.longitude
+        locationAddress = savedInfo.locationAddress
+    }
+
+    val startLocationCapture: () -> Unit = {
+        scope.launch {
+            isFetchingLocation = true
+            formError = null
+            LocationHelper.fetchCurrentLocation(context)
+                .onSuccess { loc ->
+                    latitude = loc.latitude
+                    longitude = loc.longitude
+                    locationAddress = loc.addressText
+                    if (addressNote.isBlank()) {
+                        addressNote = loc.addressText.take(180)
+                    }
+                    onShowMessage("বর্তমান GPS লোকেশন যুক্ত হয়েছে")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "লোকেশন পাওয়া যায়নি"
+                    formError = msg
+                    onShowMessage(msg)
+                }
+            isFetchingLocation = false
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            startLocationCapture()
+        } else {
+            val msg = "লোকেশন পারমিশন দেওয়া হয়নি, হাতে ঠিকানা লিখুন"
+            formError = msg
+            onShowMessage(msg)
+        }
+    }
 
     val inputColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -120,303 +172,349 @@ fun CustomerSignUpCard(
 
     Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxWidth()) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 1.dp,
-            shadowElevation = 4.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
                 .animateContentSize(animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                AuthBrandHeader(title = title, subtitle = subtitle, isSignUpMode = isSignUpMode)
-
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 22.dp)
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    MaterialTheme.colorScheme.surface
+                                )
+                            )
+                        )
+                        .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 10.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 2.dp,
+                        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                        modifier = Modifier.size(54.dp)
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxWidth().padding(4.dp)
-                        ) {
-                            SegmentedAuthTab(
-                                label = "লগইন",
-                                selected = !isSignUpMode,
-                                onClick = {
-                                    isSignUpMode = false
-                                    formError = null
-                                },
-                                modifier = Modifier.weight(1f).testTag("signup_mode_login")
-                            )
-                            SegmentedAuthTab(
-                                label = "নতুন সাইন আপ",
-                                selected = isSignUpMode,
-                                onClick = {
-                                    isSignUpMode = true
-                                    formError = null
-                                },
-                                modifier = Modifier.weight(1f).testTag("signup_mode_register")
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_bazar_korun_logo),
+                            contentDescription = "বাজার করুন লোগো",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "আমার ডেলিভারি তথ্য",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "সাইন আপ ছাড়াই এখানে আপনার নাম, নাম্বার ও লোকেশন সংরক্ষণ করুন—অর্ডারের সময় স্বয়ংক্রিয়ভাবে পূরণ হবে।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it; formError = null },
+                        label = { Text("আপনার নাম *") },
+                        placeholder = { Text("যেমন: রায়হান আহমেদ") },
+                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Words,
+                            imeAction = ImeAction.Next
+                        ),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = inputColors,
+                        modifier = Modifier.fillMaxWidth().testTag("saved_info_name_input")
+                    )
+
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it; formError = null },
+                        label = { Text("মোবাইল নাম্বার *") },
+                        placeholder = { Text("017XXXXXXXX") },
+                        leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = ImeAction.Next
+                        ),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = inputColors,
+                        modifier = Modifier.fillMaxWidth().testTag("saved_info_phone_input")
+                    )
+
+                    Text(
+                        text = "ফ্রি ডেলিভারি এলাকা",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        DeliveryArea.entries.forEach { area ->
+                            FilterChip(
+                                selected = selectedArea == area,
+                                onClick = { selectedArea = area },
+                                label = { Text(area.title) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                )
                             )
                         }
                     }
 
-                    AnimatedContent(
-                        targetState = isSignUpMode,
-                        transitionSpec = {
-                            (fadeIn(animationSpec = tween(220)) +
-                                slideInVertically(animationSpec = tween(220)) { it / 18 }) togetherWith
-                                fadeOut(animationSpec = tween(150))
+                    OutlinedTextField(
+                        value = addressNote,
+                        onValueChange = { addressNote = it; formError = null },
+                        label = { Text("বাড়ি / রাস্তার ঠিকানা (ঐচ্ছিক)") },
+                        placeholder = { Text("বাসা নং, রোড বা পরিচিত স্থান") },
+                        leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Done
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = inputColors,
+                        modifier = Modifier.fillMaxWidth().testTag("saved_info_address_input")
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (latitude != null && longitude != null) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                         },
-                        label = "authBodyContent"
-                    ) { signUp ->
-                        if (!signUp) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.VerifiedUser,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Text(
-                                            text = "কোনো বাহিরের ব্রাউজার ছাড়াই সরাসরি অ্যাপের ভেতরেই আপনার জিমেইল (Google) দিয়ে নিরাপদে লগইন করুন।",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                GoogleSignInButton(
-                                    label = "জিমেইল (Google) দিয়ে লগইন",
-                                    onAuthSuccess = {
-                                        formError = null
-                                        onAuthSuccess()
-                                    },
-                                    onAuthError = { err ->
-                                        formError = err
-                                        onAuthError(err)
-                                    }
-                                )
-
-                                AuthErrorBanner(formError)
-
-                                HorizontalDivider(
-                                    thickness = 0.6.dp,
-                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                )
-
+                        border = BorderStroke(
+                            1.dp,
+                            if (latitude != null && longitude != null) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(12.dp)
+                        ) {
+                            if (latitude == null || longitude == null) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Lock,
+                                            imageVector = Icons.Rounded.MyLocation,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(20.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "অ্যাপের ভেতরেই যাচাইকৃত লগইন",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-
-                                    if (onAdminLoginClick != null) {
-                                        TextButton(
-                                            onClick = onAdminLoginClick,
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 48.dp)
-                                                .testTag("admin_login_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AdminPanelSettings,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(5.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column {
                                             Text(
-                                                text = "এডমিন লগইন",
-                                                style = MaterialTheme.typography.labelMedium,
+                                                text = "বর্তমান GPS লোকেশন",
+                                                style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.SemiBold
                                             )
+                                            Text(
+                                                text = "ডেলিভারির জন্য লোকেশন সেভ রাখুন",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
-                                }
-                            }
-                        } else {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedTextField(
-                                    value = name,
-                                    onValueChange = { name = it; formError = null },
-                                    label = { Text("পূর্ণ নাম *") },
-                                    placeholder = { Text("যেমন: রায়হান আহমেদ") },
-                                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Words,
-                                        imeAction = ImeAction.Next
-                                    ),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = inputColors,
-                                    modifier = Modifier.fillMaxWidth().testTag("signup_name_input")
-                                )
-
-                                OutlinedTextField(
-                                    value = phone,
-                                    onValueChange = { phone = it; formError = null },
-                                    label = { Text("মোবাইল নাম্বার *") },
-                                    placeholder = { Text("01XXXXXXXXX") },
-                                    leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Phone,
-                                        imeAction = ImeAction.Next
-                                    ),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = inputColors,
-                                    modifier = Modifier.fillMaxWidth().testTag("signup_phone_input")
-                                )
-
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = "ডেলিভারি এলাকা (ফ্রি ডেলিভারি) *",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        DeliveryArea.entries.forEach { area ->
-                                            val isSelected = selectedArea == area
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = { selectedArea = area },
-                                                leadingIcon = if (isSelected) {
-                                                    {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Check,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                } else null,
-                                                label = { Text(area.title) },
-                                                shape = RoundedCornerShape(12.dp),
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (LocationHelper.hasLocationPermission(context)) {
+                                                startLocationCapture()
+                                            } else {
+                                                locationPermissionLauncher.launch(
+                                                    arrayOf(
+                                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                                    )
                                                 )
+                                            }
+                                        },
+                                        enabled = !isFetchingLocation && !isBusy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("saved_info_gps_button")
+                                    ) {
+                                        if (isFetchingLocation) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
                                             )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("খুঁজছে...")
+                                        } else {
+                                            Text("লোকেশন নিন")
                                         }
                                     }
                                 }
-
-                                OutlinedTextField(
-                                    value = address,
-                                    onValueChange = { address = it; formError = null },
-                                    label = { Text("বাড়ি / রাস্তার ঠিকানা (ঐচ্ছিক)") },
-                                    placeholder = { Text("বাসা নং, রোড বা পরিচিত স্থান") },
-                                    leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences,
-                                        imeAction = ImeAction.Done
-                                    ),
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = inputColors,
-                                    modifier = Modifier.fillMaxWidth().testTag("signup_address_input")
-                                )
-
-                                AuthErrorBanner(formError)
-
-                                Button(
-                                    onClick = {
-                                        val validation = validateSignUpDraft(name, phone, selectedArea, address)
-                                        validation.onFailure { err ->
-                                            formError = err.message
-                                        }.onSuccess { draft ->
-                                            formError = null
-                                            isLoading = true
-                                            onSignUpSubmit(draft)
-                                            onGoogleSignInClicked(
-                                                context = context,
-                                                credentialManager = credentialManager,
-                                                onAuthSuccess = {
-                                                    isLoading = false
-                                                    onAuthSuccess()
-                                                },
-                                                onAuthError = { msg ->
-                                                    isLoading = false
-                                                    formError = msg
-                                                    onAuthError(msg)
-                                                },
-                                                scope = scope,
-                                                onAuthCancelled = {
-                                                    isLoading = false
-                                                    val msg = "Google সাইন-ইন সম্পন্ন হয়নি। বাতিল করা হয়েছে অথবা এই APK-এর SHA-1 কী Firebase-এ যুক্ত নেই।"
-                                                    formError = msg
-                                                    onAuthError(msg)
-                                                }
-                                            )
-                                        }
-                                    },
-                                    enabled = !isLoading,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 52.dp)
-                                        .testTag("signup_submit_button")
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    if (isLoading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(22.dp),
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            strokeWidth = 2.5.dp
-                                        )
-                                    } else {
-                                        Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "সাইন আপ সম্পন্ন করুন (Google)",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold
+                                            text = "GPS লোকেশন সেভ করা আছে",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = locationAddress.ifBlank { "বর্তমান লোকেশন যুক্ত আছে" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (LocationHelper.hasLocationPermission(context)) {
+                                                startLocationCapture()
+                                            } else {
+                                                locationPermissionLauncher.launch(
+                                                    arrayOf(
+                                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        enabled = !isFetchingLocation
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = "লোকেশন রিফ্রেশ",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            latitude = null
+                                            longitude = null
+                                            locationAddress = ""
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "লোকেশন বাদ দিন",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    AuthErrorBanner(formError)
+
+                    Button(
+                        onClick = {
+                            val cleanName = name.trim()
+                            val cleanPhone = normalizeCustomerPhoneDigits(phone)
+                            when {
+                                cleanName.isEmpty() -> formError = "আপনার নাম লিখুন"
+                                cleanPhone.isNotEmpty() && !cleanPhone.matches(Regex("^(\\+?88)?01[3-9][0-9]{8}$")) ->
+                                    formError = "সঠিক ১১ ডিজিটের মোবাইল নাম্বার লিখুন (যেমন: 017XXXXXXXX)"
+                                else -> {
+                                    formError = null
+                                    onSaveInfo(
+                                        SavedCustomerInfo(
+                                            name = cleanName.take(60),
+                                            phone = cleanPhone.take(20),
+                                            deliveryArea = selectedArea,
+                                            addressNote = addressNote.trim().take(200),
+                                            latitude = latitude,
+                                            longitude = longitude,
+                                            locationAddress = locationAddress.trim().take(300)
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("save_local_customer_info_button")
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (savedInfo.hasSavedDetails) "তথ্য আপডেট করুন" else "তথ্য সংরক্ষণ করুন",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    if (savedInfo.hasSavedDetails) {
+                        TextButton(
+                            onClick = {
+                                name = ""
+                                phone = ""
+                                selectedArea = DeliveryArea.POLLI_BIDYUT
+                                addressNote = ""
+                                latitude = null
+                                longitude = null
+                                locationAddress = ""
+                                formError = null
+                                onClearInfo()
+                            },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("সংরক্ষিত তথ্য মুছুন", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -426,58 +524,167 @@ fun CustomerSignUpCard(
 }
 
 @Composable
-private fun AuthBrandHeader(title: String, subtitle: String, isSignUpMode: Boolean) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        MaterialTheme.colorScheme.surface
-                    )
-                )
-            )
-            .padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 12.dp)
+fun AdminEmailLoginCard(
+    onAdminSignInRequested: () -> Unit,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var isLoading by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)),
+        modifier = modifier.fillMaxWidth()
     ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 2.dp,
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
-            modifier = Modifier.size(60.dp)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_bazar_korun_logo),
-                contentDescription = "বাজার করুন লোগো",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().clip(CircleShape)
-            )
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        AnimatedContent(
-            targetState = isSignUpMode,
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-            label = "authHeaderText"
-        ) { signUp ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = if (signUp) "নতুন অ্যাকাউন্ট" else title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = if (signUp) "নাম ও মোবাইল নাম্বার দিয়ে সহজে সাইন আপ করুন" else subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AdminPanelSettings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "এডমিন প্যানেল (দোকানদার)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "শুধুমাত্র নির্ধারিত এডমিন Gmail দিয়ে প্রবেশ করুন",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
+
+            AuthErrorBanner(loginError)
+
+            OutlinedButton(
+                onClick = {
+                    loginError = null
+                    isLoading = true
+                    onAdminSignInRequested()
+                    onGoogleSignInClicked(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = {
+                            isLoading = false
+                            onAuthSuccess()
+                        },
+                        onAuthError = { msg ->
+                            isLoading = false
+                            loginError = msg
+                            onAuthError(msg)
+                        },
+                        scope = scope,
+                        onAuthCancelled = {
+                            isLoading = false
+                            val msg = "Google এডমিন লগইন সম্পন্ন হয়নি। বাতিল করা হয়েছে অথবা এই APK-এর SHA-1 কী Firebase-এ যুক্ত নেই।"
+                            loginError = msg
+                            onAuthError(msg)
+                        }
+                    )
+                },
+                enabled = !isLoading,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("admin_login_button")
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "এডমিন Gmail দিয়ে লগইন",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun InboxGoogleAccessCard(
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)),
+        modifier = modifier.fillMaxWidth().widthIn(max = 480.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(22.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(56.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.SupportAgent,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+            Text(
+                text = "অ্যাডমিন সাপোর্ট মেসেজ",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "অর্ডার করতে কোনো অ্যাকাউন্ট লাগে না। তবে অ্যাডমিনের সাথে লাইভ চ্যাট, ছবি বা ভয়েস মেসেজ পাঠাতে ১-ট্যাপ Google নিশ্চিত করুন।",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            AuthErrorBanner(errorMsg)
+            GoogleSignInButton(
+                label = "১-ট্যাপ Google দিয়ে মেসেজ চালু করুন",
+                onAuthSuccess = {
+                    errorMsg = null
+                    onAuthSuccess()
+                },
+                onAuthError = { msg ->
+                    errorMsg = msg
+                    onAuthError(msg)
+                }
+            )
         }
     }
 }
@@ -508,47 +715,6 @@ private fun AuthErrorBanner(errorText: String?) {
                     fontWeight = FontWeight.Medium
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun SegmentedAuthTab(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surface.copy(alpha = 0f),
-        label = "segmentContainer"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        label = "segmentContent"
-    )
-
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = containerColor,
-        shadowElevation = if (selected) 2.dp else 0.dp,
-        modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

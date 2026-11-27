@@ -143,14 +143,13 @@ class BazarCatalogTest {
         )
         assertTrue(invalidPhone.isFailure)
 
-        val optionalAddress = com.example.data.model.validateSignUpDraft(
+        val nameAndPhoneOnly = com.example.data.model.validateSignUpDraft(
             name = "রাফি আহমেদ",
-            phone = "01711000000",
-            area = com.example.data.model.DeliveryArea.BOTTOLA,
-            address = ""
+            phone = "01711000000"
         )
-        assertTrue(optionalAddress.isSuccess)
-        assertEquals("", optionalAddress.getOrThrow().addressNote)
+        assertTrue(nameAndPhoneOnly.isSuccess)
+        assertNull(nameAndPhoneOnly.getOrThrow().deliveryArea)
+        assertEquals("", nameAndPhoneOnly.getOrThrow().addressNote)
 
         val valid = com.example.data.model.validateSignUpDraft(
             name = "  রাফি আহমেদ  ",

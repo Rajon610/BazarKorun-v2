@@ -80,6 +80,8 @@ import com.example.R
 import com.example.data.DefaultCatalog
 import com.example.data.auth.attemptAutoSignIn
 import com.example.data.auth.authStateFlow
+import com.example.data.local.LocalCustomerPrefs
+import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.AdminRecord
 import com.example.data.model.CartItem
 import com.example.data.model.Category
@@ -89,9 +91,9 @@ import com.example.data.model.MessageType
 import com.example.data.model.OfferBanner
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
+import com.example.data.model.PendingOrderDraft
 import com.example.data.model.Product
 import com.example.data.model.SenderRole
-import com.example.data.model.SignUpDraft
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.repository.BazarRepository
@@ -122,12 +124,25 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
     }
 
     var pendingAdminLogin by remember { mutableStateOf(false) }
-    var pendingSignUpDraft by remember { mutableStateOf<SignUpDraft?>(null) }
+    var pendingOrderDraft by remember { mutableStateOf<PendingOrderDraft?>(null) }
+    var savedCustomerInfo by remember(context) { mutableStateOf(LocalCustomerPrefs.load(context)) }
+
+    val saveLocalCustomerInfo: (SavedCustomerInfo) -> Unit = { info ->
+        LocalCustomerPrefs.save(context, info)
+        savedCustomerInfo = info
+    }
+    val clearLocalCustomerInfo: () -> Unit = {
+        LocalCustomerPrefs.clear(context)
+        savedCustomerInfo = SavedCustomerInfo()
+    }
 
     if (resolvedAuth == null) {
         GuestBazarShell(
             cartController = cartController,
-            onSignUpSubmit = { pendingSignUpDraft = it },
+            savedCustomerInfo = savedCustomerInfo,
+            onSaveLocalCustomerInfo = saveLocalCustomerInfo,
+            onClearLocalCustomerInfo = clearLocalCustomerInfo,
+            onPendingGuestOrderSubmit = { pendingOrderDraft = it },
             onAdminSignInRequested = { pendingAdminLogin = true }
         )
         return
@@ -152,7 +167,10 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
     if (user == null) {
         GuestBazarShell(
             cartController = cartController,
-            onSignUpSubmit = { pendingSignUpDraft = it },
+            savedCustomerInfo = savedCustomerInfo,
+            onSaveLocalCustomerInfo = saveLocalCustomerInfo,
+            onClearLocalCustomerInfo = clearLocalCustomerInfo,
+            onPendingGuestOrderSubmit = { pendingOrderDraft = it },
             onAdminSignInRequested = { pendingAdminLogin = true }
         )
     } else {
@@ -160,11 +178,14 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
             AuthenticatedBazarShell(
                 user = user,
                 cartController = cartController,
+                savedCustomerInfo = savedCustomerInfo,
+                onSaveLocalCustomerInfo = saveLocalCustomerInfo,
+                onClearLocalCustomerInfo = clearLocalCustomerInfo,
                 pendingAdminLogin = pendingAdminLogin,
-                pendingSignUpDraft = pendingSignUpDraft,
+                pendingOrderDraft = pendingOrderDraft,
                 onClearPendingAdminLogin = { pendingAdminLogin = false },
-                onClearPendingSignUpDraft = { pendingSignUpDraft = null },
-                onSignUpSubmit = { pendingSignUpDraft = it },
+                onClearPendingOrderDraft = { pendingOrderDraft = null },
+                onPendingGuestOrderSubmit = { pendingOrderDraft = it },
                 onAdminSignInRequested = { pendingAdminLogin = true }
             )
         }
@@ -174,7 +195,10 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
 @Composable
 private fun GuestBazarShell(
     cartController: CartController,
-    onSignUpSubmit: (SignUpDraft) -> Unit,
+    savedCustomerInfo: SavedCustomerInfo,
+    onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
+    onClearLocalCustomerInfo: () -> Unit,
+    onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
     onAdminSignInRequested: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -191,6 +215,7 @@ private fun GuestBazarShell(
         userEmail = "",
         userPhone = "",
         defaultName = "",
+        savedCustomerInfo = savedCustomerInfo,
         userProfile = null,
         myOrders = emptyList(),
         myThread = null,
@@ -241,7 +266,9 @@ private fun GuestBazarShell(
         onMarkCustomerThreadRead = {},
         onDismissAlertBanner = {},
         onDismissCustomerAlertBanner = {},
-        onSignUpSubmit = onSignUpSubmit,
+        onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
+        onClearLocalCustomerInfo = onClearLocalCustomerInfo,
+        onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
         onAdminSignInRequested = onAdminSignInRequested
     )
 }
@@ -250,11 +277,14 @@ private fun GuestBazarShell(
 private fun AuthenticatedBazarShell(
     user: FirebaseUser,
     cartController: CartController,
+    savedCustomerInfo: SavedCustomerInfo,
+    onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
+    onClearLocalCustomerInfo: () -> Unit,
     pendingAdminLogin: Boolean,
-    pendingSignUpDraft: SignUpDraft?,
+    pendingOrderDraft: PendingOrderDraft?,
     onClearPendingAdminLogin: () -> Unit,
-    onClearPendingSignUpDraft: () -> Unit,
-    onSignUpSubmit: (SignUpDraft) -> Unit,
+    onClearPendingOrderDraft: () -> Unit,
+    onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
     onAdminSignInRequested: () -> Unit
 ) {
     val context = LocalContext.current
@@ -300,18 +330,24 @@ private fun AuthenticatedBazarShell(
     val isAdminMode by viewModel.isAdminMode.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(user.uid, pendingSignUpDraft) {
-        val draft = pendingSignUpDraft
+    LaunchedEffect(user.uid, pendingOrderDraft) {
+        val draft = pendingOrderDraft
         if (draft != null) {
-            viewModel.saveProfile(
-                name = draft.name,
-                phone = draft.phone,
-                area = draft.deliveryArea,
-                addressNote = draft.addressNote
+            viewModel.placeOrder(
+                customerName = draft.customerName,
+                customerPhone = draft.customerPhone,
+                deliveryArea = draft.deliveryArea,
+                addressNote = draft.addressNote,
+                latitude = draft.latitude,
+                longitude = draft.longitude,
+                locationAddress = draft.locationAddress,
+                onSuccess = {}
             )
-            onClearPendingSignUpDraft()
+            onClearPendingOrderDraft()
         } else {
-            viewModel.ensureUserProfileOnLogin(user.phoneNumber ?: "")
+            viewModel.ensureUserProfileOnLogin(
+                savedCustomerInfo.phone.ifBlank { user.phoneNumber ?: "" }
+            )
         }
     }
     LaunchedEffect(pendingAdminLogin, isAdminResolved, isAdmin) {
@@ -375,6 +411,7 @@ private fun AuthenticatedBazarShell(
         userEmail = user.email ?: "",
         userPhone = user.phoneNumber ?: "",
         defaultName = user.displayName ?: "",
+        savedCustomerInfo = savedCustomerInfo,
         userProfile = userProfile,
         myOrders = myOrders,
         myThread = myThread,
@@ -469,7 +506,9 @@ private fun AuthenticatedBazarShell(
         onMarkCustomerThreadRead = { viewModel.markCustomerThreadRead() },
         onDismissAlertBanner = { viewModel.dismissAlertBanner() },
         onDismissCustomerAlertBanner = { viewModel.dismissCustomerAlertBanner() },
-        onSignUpSubmit = onSignUpSubmit,
+        onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
+        onClearLocalCustomerInfo = onClearLocalCustomerInfo,
+        onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
         onAdminSignInRequested = onAdminSignInRequested
     )
 }
@@ -485,6 +524,7 @@ private fun BazarScaffoldShell(
     userEmail: String,
     userPhone: String,
     defaultName: String,
+    savedCustomerInfo: SavedCustomerInfo,
     userProfile: UserProfile?,
     myOrders: List<Order>,
     myThread: ChatThread?,
@@ -534,7 +574,9 @@ private fun BazarScaffoldShell(
     onMarkCustomerThreadRead: () -> Unit,
     onDismissAlertBanner: () -> Unit,
     onDismissCustomerAlertBanner: () -> Unit,
-    onSignUpSubmit: (SignUpDraft) -> Unit,
+    onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
+    onClearLocalCustomerInfo: () -> Unit,
+    onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
     onAdminSignInRequested: () -> Unit
 ) {
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
@@ -667,6 +709,7 @@ private fun BazarScaffoldShell(
                     AppTab.CART -> CartCheckoutScreen(
                         cartItems = cartItems,
                         isAuthenticated = isAuthenticated,
+                        savedCustomerInfo = savedCustomerInfo,
                         userProfile = userProfile,
                         defaultName = defaultName,
                         myOrders = myOrders,
@@ -674,10 +717,11 @@ private fun BazarScaffoldShell(
                         onIncrement = onIncrementCart,
                         onDecrement = onDecrementCart,
                         onRemove = onRemoveCart,
+                        onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
                         onPlaceOrder = onPlaceOrder,
+                        onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
                         onCancelOrder = onCancelOrder,
-                        onSignUpSubmit = onSignUpSubmit,
-                        onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
+                        onAuthSuccess = { onShowMessage("সফলভাবে যাচাই হয়েছে") },
                         onAuthError = onShowMessage,
                         onShowMessage = onShowMessage
                     )
@@ -687,7 +731,6 @@ private fun BazarScaffoldShell(
                         messages = activeMessages,
                         onSendMessage = onSendCustomerMessage,
                         onMarkRead = onMarkCustomerThreadRead,
-                        onSignUpSubmit = onSignUpSubmit,
                         onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
                         onAuthError = onShowMessage,
                         onShowMessage = onShowMessage
@@ -698,17 +741,20 @@ private fun BazarScaffoldShell(
                         userEmail = userEmail,
                         userPhone = userPhone,
                         defaultName = defaultName,
+                        savedCustomerInfo = savedCustomerInfo,
                         userProfile = userProfile,
                         isAdmin = isAdmin,
                         isAdminMode = isAdminMode,
                         isBusy = isBusy,
                         onToggleAdminMode = onToggleAdminMode,
+                        onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
+                        onClearLocalCustomerInfo = onClearLocalCustomerInfo,
                         onSaveProfile = onSaveProfile,
                         onOpenMessages = { currentTab = AppTab.MESSAGES },
-                        onSignUpSubmit = onSignUpSubmit,
                         onAdminSignInRequested = onAdminSignInRequested,
                         onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
-                        onAuthError = onShowMessage
+                        onAuthError = onShowMessage,
+                        onShowMessage = onShowMessage
                     )
                 }
             }

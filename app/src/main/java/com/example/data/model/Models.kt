@@ -232,30 +232,42 @@ data class AdminRecord(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+data class PendingOrderDraft(
+    val customerName: String,
+    val customerPhone: String,
+    val deliveryArea: DeliveryArea,
+    val addressNote: String,
+    val latitude: Double?,
+    val longitude: Double?,
+    val locationAddress: String
+)
+
 data class SignUpDraft(
     val name: String,
     val phone: String,
-    val deliveryArea: DeliveryArea,
-    val addressNote: String
+    val deliveryArea: DeliveryArea? = null,
+    val addressNote: String = ""
 )
+
+fun normalizeCustomerPhoneDigits(phone: String): String = buildString(phone.length) {
+    for (ch in phone.trim()) {
+        when (ch) {
+            in '০'..'৯' -> append(('0'.code + (ch.code - '০'.code)).toChar())
+            ' ', '-' -> Unit
+            else -> append(ch)
+        }
+    }
+}
 
 fun validateSignUpDraft(
     name: String,
     phone: String,
-    area: DeliveryArea,
-    address: String
+    area: DeliveryArea? = null,
+    address: String = ""
 ): Result<SignUpDraft> {
     val cleanName = name.trim()
     val cleanAddress = address.trim()
-    val cleanPhone = buildString(phone.length) {
-        for (ch in phone.trim()) {
-            when (ch) {
-                in '০'..'৯' -> append(('0'.code + (ch.code - '০'.code)).toChar())
-                ' ', '-' -> Unit
-                else -> append(ch)
-            }
-        }
-    }
+    val cleanPhone = normalizeCustomerPhoneDigits(phone)
     if (cleanName.isEmpty()) {
         return Result.failure(IllegalArgumentException("সাইন আপ করতে আপনার পূর্ণ নাম লিখুন"))
     }

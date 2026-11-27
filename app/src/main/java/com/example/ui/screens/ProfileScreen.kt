@@ -74,14 +74,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.BuildConfig
-import com.example.data.auth.GoogleSignInButton
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.signOutUser
+import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.DeliveryArea
-import com.example.data.model.SignUpDraft
 import com.example.data.model.UserProfile
 import com.example.data.repository.BazarRepository
-import com.example.ui.components.CustomerSignUpCard
+import com.example.ui.components.AdminEmailLoginCard
+import com.example.ui.components.SavedCustomerProfileCard
 
 private val BangladeshGreen = Color(0xFF006A4E)
 private val BangladeshRed = Color(0xFFF42A41)
@@ -103,17 +103,20 @@ fun ProfileScreen(
     userEmail: String,
     userPhone: String,
     defaultName: String,
+    savedCustomerInfo: SavedCustomerInfo,
     userProfile: UserProfile?,
     isAdmin: Boolean,
     isAdminMode: Boolean,
     isBusy: Boolean,
     onToggleAdminMode: (Boolean) -> Unit,
+    onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
+    onClearLocalCustomerInfo: () -> Unit,
     onSaveProfile: (name: String, phone: String, area: DeliveryArea, address: String) -> Unit,
     onOpenMessages: () -> Unit,
-    onSignUpSubmit: (SignUpDraft) -> Unit,
     onAdminSignInRequested: () -> Unit,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -130,7 +133,10 @@ fun ProfileScreen(
             credentialManager = credentialManager,
             onAuthSuccess = onAuthSuccess,
             onAuthError = onAuthError,
-            scope = scope
+            scope = scope,
+            onAuthCancelled = {
+                onAuthError("Google এডমিন লগইন সম্পন্ন হয়নি। বাতিল করা হয়েছে অথবা এই APK-এর SHA-1 কী Firebase-এ যুক্ত নেই।")
+            }
         )
     }
 
@@ -149,12 +155,12 @@ fun ProfileScreen(
             ) {
                 Column {
                     Text(
-                        text = if (isAuthenticated) "আমার প্রোফাইল" else "অ্যাকাউন্ট",
+                        text = "আমার প্রোফাইল",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (isAuthenticated) "তথ্য ও ডেলিভারি ঠিকানা" else "লগইন বা নতুন অ্যাকাউন্ট খুলুন",
+                        text = "ডেলিভারি তথ্য সংরক্ষণ ও অর্ডার সেটিংস",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -193,13 +199,27 @@ fun ProfileScreen(
 
         if (!isAuthenticated) {
             item {
-                CustomerSignUpCard(
-                    title = "আপনার অ্যাকাউন্ট",
-                    subtitle = "অর্ডার ও ডেলিভারি ট্র্যাক করতে সাইন ইন করুন",
-                    onSignUpSubmit = onSignUpSubmit,
+                SavedCustomerProfileCard(
+                    savedInfo = savedCustomerInfo,
+                    isBusy = isBusy,
+                    onSaveInfo = { info ->
+                        onSaveLocalCustomerInfo(info)
+                        onShowMessage("আপনার ডেলিভারি তথ্য সংরক্ষণ হয়েছে")
+                    },
+                    onClearInfo = {
+                        onClearLocalCustomerInfo()
+                        onShowMessage("সংরক্ষিত তথ্য মুছে ফেলা হয়েছে")
+                    },
+                    onShowMessage = onShowMessage,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            item {
+                AdminEmailLoginCard(
+                    onAdminSignInRequested = onAdminSignInRequested,
                     onAuthSuccess = onAuthSuccess,
                     onAuthError = onAuthError,
-                    onAdminLoginClick = { activeModal = SettingsModal.SECURITY_ADMIN },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -349,6 +369,37 @@ fun ProfileScreen(
             }
 
             item {
+                val effectiveSaved = if (savedCustomerInfo.hasSavedDetails) {
+                    savedCustomerInfo
+                } else {
+                    SavedCustomerInfo(
+                        name = userProfile?.name?.ifBlank { defaultName } ?: defaultName,
+                        phone = userProfile?.phone?.ifBlank { userPhone } ?: userPhone,
+                        deliveryArea = if (userProfile?.deliveryArea.isNullOrBlank()) {
+                            DeliveryArea.POLLI_BIDYUT
+                        } else {
+                            DeliveryArea.fromTitle(userProfile.deliveryArea)
+                        },
+                        addressNote = userProfile?.addressNote.orEmpty()
+                    )
+                }
+                SavedCustomerProfileCard(
+                    savedInfo = effectiveSaved,
+                    isBusy = isBusy,
+                    onSaveInfo = { info ->
+                        onSaveLocalCustomerInfo(info)
+                        onSaveProfile(info.name, info.phone, info.deliveryArea, info.addressNote)
+                    },
+                    onClearInfo = {
+                        onClearLocalCustomerInfo()
+                        onShowMessage("সংরক্ষিত তথ্য মুছে ফেলা হয়েছে")
+                    },
+                    onShowMessage = onShowMessage,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
@@ -438,20 +489,20 @@ fun ProfileScreen(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         SettingsListRow(
-                            title = "Account Information (অ্যাকাউন্ট তথ্য)",
-                            subtitle = if (isAuthenticated) {
-                                userProfile?.phone?.takeIf { it.isNotBlank() }?.let { "নাম ও মোবাইল: $it" }
-                                    ?: "নাম ও মোবাইল নাম্বার সেট করুন"
-                            } else {
-                                "লগইন করে নাম ও মোবাইল নাম্বার যোগ করুন"
-                            },
+                            title = "Account Information (আমার তথ্য)",
+                            subtitle = savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() }
+                                .takeIf { it.isNotBlank() }
+                                ?.let { "নাম ও মোবাইল: $it" }
+                                ?: "নাম ও মোবাইল নাম্বার সংরক্ষণ করুন",
                             testTag = "settings_account_info",
                             onClick = { showMenuSheet = false; activeModal = SettingsModal.ACCOUNT_INFO }
                         )
                         SettingsRowDivider()
                         SettingsListRow(
                             title = "Address Book (ঠিকানা বই)",
-                            subtitle = if (isAuthenticated && !userProfile?.deliveryArea.isNullOrBlank()) {
+                            subtitle = if (savedCustomerInfo.hasSavedDetails) {
+                                "${savedCustomerInfo.deliveryArea.title} • ${savedCustomerInfo.addressNote.ifBlank { "ঠিকানা সংরক্ষিত" }}"
+                            } else if (isAuthenticated && !userProfile?.deliveryArea.isNullOrBlank()) {
                                 "${userProfile?.deliveryArea} • ${userProfile?.addressNote?.ifBlank { "ঠিকানা যোগ করুন" }}"
                             } else {
                                 "পল্লী বিদ্যুৎ, কবরস্থান রোড, আর ই বি রোড, বটতলা"
@@ -526,33 +577,58 @@ fun ProfileScreen(
 
     when (activeModal) {
         SettingsModal.ACCOUNT_INFO -> AccountInfoDialog(
-            isAuthenticated = isAuthenticated,
+            savedCustomerInfo = savedCustomerInfo,
             defaultName = defaultName,
             userProfile = userProfile,
             isBusy = isBusy,
             onSave = { name, phone ->
-                val area = if (userProfile?.deliveryArea.isNullOrBlank()) DeliveryArea.POLLI_BIDYUT
+                val area = if (savedCustomerInfo.hasSavedDetails) savedCustomerInfo.deliveryArea
+                else if (userProfile?.deliveryArea.isNullOrBlank()) DeliveryArea.POLLI_BIDYUT
                 else DeliveryArea.fromTitle(userProfile?.deliveryArea.orEmpty())
-                onSaveProfile(name, phone, area, userProfile?.addressNote.orEmpty())
+                val address = savedCustomerInfo.addressNote.ifBlank { userProfile?.addressNote.orEmpty() }
+                onSaveLocalCustomerInfo(
+                    savedCustomerInfo.copy(
+                        name = name,
+                        phone = phone,
+                        deliveryArea = area,
+                        addressNote = address
+                    )
+                )
+                if (isAuthenticated) {
+                    onSaveProfile(name, phone, area, address)
+                } else {
+                    onShowMessage("আপনার নাম ও মোবাইল নাম্বার সংরক্ষণ হয়েছে")
+                }
                 activeModal = null
             },
-            onAuthSuccess = { onAuthSuccess(); activeModal = null },
-            onAuthError = onAuthError,
             onDismiss = { activeModal = null }
         )
 
         SettingsModal.ADDRESS_BOOK -> AddressBookDialog(
-            isAuthenticated = isAuthenticated,
+            savedCustomerInfo = savedCustomerInfo,
             defaultName = defaultName,
             userProfile = userProfile,
             isBusy = isBusy,
             onSave = { area, address ->
-                val name = userProfile?.name?.ifBlank { defaultName } ?: defaultName.ifBlank { "কাস্টমার" }
-                onSaveProfile(name, userProfile?.phone.orEmpty(), area, address)
+                val name = savedCustomerInfo.name.ifBlank {
+                    userProfile?.name?.ifBlank { defaultName } ?: defaultName.ifBlank { "কাস্টমার" }
+                }
+                val phone = savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() }
+                onSaveLocalCustomerInfo(
+                    savedCustomerInfo.copy(
+                        name = name,
+                        phone = phone,
+                        deliveryArea = area,
+                        addressNote = address
+                    )
+                )
+                if (isAuthenticated) {
+                    onSaveProfile(name, phone, area, address)
+                } else {
+                    onShowMessage("আপনার ডেলিভারি ঠিকানা সংরক্ষণ হয়েছে")
+                }
                 activeModal = null
             },
-            onAuthSuccess = { onAuthSuccess(); activeModal = null },
-            onAuthError = onAuthError,
             onDismiss = { activeModal = null }
         )
 
@@ -654,66 +730,61 @@ private fun BangladeshCircleFlag() {
 
 @Composable
 private fun AccountInfoDialog(
-    isAuthenticated: Boolean,
+    savedCustomerInfo: SavedCustomerInfo,
     defaultName: String,
     userProfile: UserProfile?,
     isBusy: Boolean,
     onSave: (String, String) -> Unit,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var name by remember(userProfile?.name, defaultName) {
-        mutableStateOf(userProfile?.name?.ifBlank { defaultName } ?: defaultName)
+    var name by remember(savedCustomerInfo.name, userProfile?.name, defaultName) {
+        mutableStateOf(
+            savedCustomerInfo.name.ifBlank {
+                userProfile?.name?.ifBlank { defaultName } ?: defaultName
+            }
+        )
     }
-    var phone by remember(userProfile?.phone) { mutableStateOf(userProfile?.phone.orEmpty()) }
-    LaunchedEffect(userProfile) {
-        if (userProfile != null) {
-            if (name.isBlank()) name = userProfile.name
-            if (phone.isBlank()) phone = userProfile.phone
-        }
+    var phone by remember(savedCustomerInfo.phone, userProfile?.phone) {
+        mutableStateOf(savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() })
+    }
+    LaunchedEffect(userProfile, savedCustomerInfo) {
+        if (name.isBlank()) name = savedCustomerInfo.name.ifBlank { userProfile?.name.orEmpty() }
+        if (phone.isBlank()) phone = savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("অ্যাকাউন্ট তথ্য", fontWeight = FontWeight.Bold) },
+        title = { Text("আমার তথ্য", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!isAuthenticated) {
-                    Text("প্রোফাইল সংরক্ষণ করতে প্রথমে লগইন করুন।")
-                    GoogleSignInButton(onAuthSuccess = onAuthSuccess, onAuthError = onAuthError)
-                } else {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("পূর্ণ নাম") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        label = { Text("মোবাইল নাম্বার") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("পূর্ণ নাম *") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("মোবাইল নাম্বার") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
-            if (isAuthenticated) {
-                Button(
-                    onClick = { onSave(name.trim(), phone.trim()) },
-                    enabled = !isBusy && name.trim().isNotEmpty(),
-                    modifier = Modifier.testTag("save_profile_button")
-                ) {
-                    Icon(Icons.Rounded.Save, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("সংরক্ষণ")
-                }
+            Button(
+                onClick = { onSave(name.trim(), phone.trim()) },
+                enabled = !isBusy && name.trim().isNotEmpty(),
+                modifier = Modifier.testTag("save_profile_button")
+            ) {
+                Icon(Icons.Rounded.Save, contentDescription = null)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("সংরক্ষণ")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("বন্ধ করুন") } }
@@ -723,22 +794,25 @@ private fun AccountInfoDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddressBookDialog(
-    isAuthenticated: Boolean,
+    savedCustomerInfo: SavedCustomerInfo,
     defaultName: String,
     userProfile: UserProfile?,
     isBusy: Boolean,
     onSave: (DeliveryArea, String) -> Unit,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var area by remember(userProfile?.deliveryArea) {
+    var area by remember(savedCustomerInfo.deliveryArea, userProfile?.deliveryArea) {
         mutableStateOf(
-            if (userProfile?.deliveryArea.isNullOrBlank()) DeliveryArea.POLLI_BIDYUT
-            else DeliveryArea.fromTitle(userProfile?.deliveryArea.orEmpty())
+            when {
+                savedCustomerInfo.hasSavedDetails -> savedCustomerInfo.deliveryArea
+                !userProfile?.deliveryArea.isNullOrBlank() -> DeliveryArea.fromTitle(userProfile.deliveryArea)
+                else -> DeliveryArea.POLLI_BIDYUT
+            }
         )
     }
-    var address by remember(userProfile?.addressNote) { mutableStateOf(userProfile?.addressNote.orEmpty()) }
+    var address by remember(savedCustomerInfo.addressNote, userProfile?.addressNote) {
+        mutableStateOf(savedCustomerInfo.addressNote.ifBlank { userProfile?.addressNote.orEmpty() })
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -750,7 +824,7 @@ private fun AddressBookDialog(
                     DeliveryArea.entries.forEach { entry ->
                         FilterChip(
                             selected = area == entry,
-                            onClick = { if (isAuthenticated) area = entry },
+                            onClick = { area = entry },
                             label = { Text(entry.title) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -759,28 +833,21 @@ private fun AddressBookDialog(
                         )
                     }
                 }
-                if (isAuthenticated) {
-                    OutlinedTextField(
-                        value = address,
-                        onValueChange = { address = it },
-                        label = { Text("বাড়ি / রাস্তার বিস্তারিত ঠিকানা") },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    Text("আপনার ঠিকানা সংরক্ষণ করতে লগইন করুন (${defaultName.ifBlank { "অতিথি" }})।", style = MaterialTheme.typography.bodySmall)
-                    GoogleSignInButton(onAuthSuccess = onAuthSuccess, onAuthError = onAuthError)
-                }
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("বাড়ি / রাস্তার বিস্তারিত ঠিকানা") },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
-            if (isAuthenticated) {
-                Button(
-                    onClick = { onSave(area, address.trim()) },
-                    enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text("ঠিকানা সংরক্ষণ") }
-            }
+            Button(
+                onClick = { onSave(area, address.trim()) },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) { Text("ঠিকানা সংরক্ষণ") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("বন্ধ করুন") } }
     )

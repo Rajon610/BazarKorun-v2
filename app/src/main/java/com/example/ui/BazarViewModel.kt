@@ -437,10 +437,10 @@ class BazarViewModel(
         }
     }
 
-    fun saveProfile(name: String, phone: String, area: DeliveryArea, addressNote: String) {
+    fun saveProfile(name: String, phone: String, area: DeliveryArea?, addressNote: String) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.saveUserProfile(name, phone, area.title, addressNote)
+            val res = repository.saveUserProfile(name, phone, area?.title.orEmpty(), addressNote)
             _isBusy.value = false
             res.onSuccess { emitSnackbar("প্রোফাইল সফলভাবে সংরক্ষণ হয়েছে") }
                 .onFailure { emitSnackbar(it.localizedMessage ?: "প্রোফাইল সংরক্ষণ ব্যর্থ হয়েছে") }
