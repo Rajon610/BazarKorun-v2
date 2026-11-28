@@ -3,6 +3,7 @@ name: Build Android APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -45,6 +46,22 @@ jobs:
           fi
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
+      - name: Restore release keystore if configured
+        id: release_key
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > my-upload-key.jks
+            echo "has_release=true" >> "$GITHUB_OUTPUT"
+            echo "Release upload keystore restored."
+          else
+            echo "has_release=false" >> "$GITHUB_OUTPUT"
+            echo "Release keystore secrets not set; building debug APK."
+          fi
+
       - name: Restore google-services.json if configured
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -85,11 +102,27 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build debug APK
+      - name: Build Debug APK
+        if: steps.release_key.outputs.has_release != 'true'
         run: ./gradlew assembleDebug --no-configuration-cache --no-build-cache --stacktrace
 
-      - name: Upload APK artifact
+      - name: Build Signed Release APK
+        if: steps.release_key.outputs.has_release == 'true'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-configuration-cache --no-build-cache --stacktrace
+
+      - name: Upload Debug APK artifact
+        if: steps.release_key.outputs.has_release != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Release APK artifact
+        if: steps.release_key.outputs.has_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk

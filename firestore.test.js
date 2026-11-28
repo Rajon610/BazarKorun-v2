@@ -584,3 +584,107 @@ test("Admin can mark orders/customers seen, edit/delete customers, save offer pr
   await assertSucceeds(adminDb.collection("users").doc(ALICE_UID).delete());
 });
 
+test("Customers can place Prepayment Send Money orders and Admin can save prepaymentNumber and appDownloadUrl", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    adminDb.collection("appSettings").doc("store").set({
+      shopOpen: true,
+      announcementText: "ফ্রি ডেলিভারি চলছে!",
+      prepaymentNumber: "01784636496",
+      enableCod: true,
+      enableBkash: true,
+      bkashNumber: "01784636496",
+      enableNagad: true,
+      nagadNumber: "01784636496",
+      enableRocket: true,
+      rocketNumber: "01784636496",
+      appDownloadUrl: "https://github.com/bazar-korun/app/releases/latest/download/app-debug.apk",
+      themePreset: "ocean_blue",
+      darkThemeMode: "light",
+      primaryColorHex: "#0284C7",
+      secondaryColorHex: "#F59E0B",
+      backgroundColorHex: "#F0F9FF",
+      surfaceColorHex: "#FFFFFF",
+      headerStartColorHex: "#075985",
+      headerEndColorHex: "#0284C7",
+      brandTitle: "বাজার করুন",
+      brandSubtitle: "টাটকা সবজি • ফ্রি হোম ডেলিভারি",
+      freeDeliveryBadgeText: "ফ্রি ডেলিভারি",
+      showSearchBar: true,
+      searchPlaceholder: "সবজি খুঁজুন...",
+      showOfferBanners: true,
+      showNoticeBanner: true,
+      noticeTitle: "দোকানের নোটিশ",
+      allCategoriesChipLabel: "সব সবজি",
+      shopClosedMessage: "দোকান বন্ধ আছে",
+      homeProductsTitle: "সকল সবজি",
+      cartTitle: "আমার কার্ট",
+      latestVersionCode: 2,
+      latestVersionName: "1.1",
+      updateReleaseNotes: "নতুন থিম ও পেমেন্ট আপডেট",
+      forceUpdate: false,
+      updatedAt: pastDate(5000),
+    })
+  );
+
+  // Non-admin cannot modify theme or payment settings
+  await assertFails(
+    aliceDb.collection("appSettings").doc("store").update({
+      bkashNumber: "01900000000",
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("orders").doc("ord_prepay").set({
+      userId: ALICE_UID,
+      customerName: "সালমা আক্তার",
+      customerPhone: "01712345678",
+      deliveryArea: "",
+      addressNote: "বাড়ি ৪৫, মেইন রোড",
+      paymentMethod: "প্রিপেমেন্ট - বিকাশ (সেন্ড মানি)",
+      paymentType: "PREPAYMENT",
+      paymentWallet: "বিকাশ",
+      paymentNumber: "01784636496",
+      paymentSenderPhone: "01712345678",
+      paymentTransactionId: "TRX9876543",
+      deliveryChargeText: "ফ্রি ডেলিভারি",
+      totalAmount: 240,
+      itemsSummary: "আলু (2 kg) - ৳110",
+      items: [{ productId: "prod_potato", name: "আলু", quantityText: "2 kg", subtotal: 110 }],
+      status: "PENDING",
+      createdAt: pastDate(2000),
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Invalid payment method rejected
+  await assertFails(
+    aliceDb.collection("orders").doc("ord_bad_pay").set({
+      userId: ALICE_UID,
+      customerName: "সালমা আক্তার",
+      customerPhone: "01712345678",
+      deliveryArea: "",
+      addressNote: "বাড়ি ৪৫",
+      paymentMethod: "অজানা পেমেন্ট",
+      deliveryChargeText: "ফ্রি ডেলিভারি",
+      totalAmount: 240,
+      itemsSummary: "আলু (2 kg) - ৳110",
+      items: [{ productId: "prod_potato", name: "আলু", quantityText: "2 kg", subtotal: 110 }],
+      status: "PENDING",
+      createdAt: pastDate(2000),
+      updatedAt: pastDate(2000),
+    })
+  );
+});
+
+
+

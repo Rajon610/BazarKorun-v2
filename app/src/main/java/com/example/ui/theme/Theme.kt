@@ -8,7 +8,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AppThemePreset
+import com.example.data.model.StoreSettings
 
 private val LightColors = lightColorScheme(
     primary = EmeraldPrimary,
@@ -59,13 +63,106 @@ val BazarShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+fun parseHexColorOrNull(raw: String): Color? {
+    val clean = raw.trim().removePrefix("#")
+    if (clean.length != 6 && clean.length != 8) return null
+    val parsed = clean.toLongOrNull(16) ?: return null
+    val argb = if (clean.length == 6) (0xFF000000L or parsed) else parsed
+    return Color(argb.toInt())
+}
+
 @Composable
 fun BazarKorunTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    storeSettings: StoreSettings? = null,
     content: @Composable () -> Unit
 ) {
+    val colorScheme = if (storeSettings == null) {
+        if (darkTheme) DarkColors else LightColors
+    } else {
+        val preset = AppThemePreset.fromKey(storeSettings.themePreset)
+        val useDark = when (storeSettings.darkThemeMode.lowercase()) {
+            "dark" -> true
+            "light" -> false
+            else -> darkTheme
+        }
+        val primary = parseHexColorOrNull(storeSettings.primaryColorHex)
+            ?: parseHexColorOrNull(preset.primaryHex)
+            ?: if (useDark) DarkMintPrimary else EmeraldPrimary
+        val secondary = parseHexColorOrNull(storeSettings.secondaryColorHex)
+            ?: parseHexColorOrNull(preset.secondaryHex)
+            ?: if (useDark) Color(0xFFFB923C) else MangoAccent
+
+        val defaultLightBg = parseHexColorOrNull(preset.backgroundLightHex) ?: MintSurface
+        val defaultLightSurface = parseHexColorOrNull(preset.surfaceLightHex) ?: PureWhite
+        val customBg = parseHexColorOrNull(storeSettings.backgroundColorHex)
+        val customSurface = parseHexColorOrNull(storeSettings.surfaceColorHex)
+
+        val resolvedBg = when {
+            useDark && customBg != null && customBg.luminance() < 0.35f -> customBg
+            useDark -> if (preset == AppThemePreset.MIDNIGHT_GOLD) BinanceObsidian else DarkSurface
+            customBg != null && customBg.luminance() >= 0.35f -> customBg
+            else -> defaultLightBg
+        }
+        val resolvedSurface = when {
+            useDark && customSurface != null && customSurface.luminance() < 0.35f -> customSurface
+            useDark -> if (preset == AppThemePreset.MIDNIGHT_GOLD) BinanceCharcoal else DarkSurfaceElevated
+            customSurface != null && customSurface.luminance() >= 0.35f -> customSurface
+            else -> defaultLightSurface
+        }
+
+        val onPrimary = if (primary.luminance() > 0.5f) Color(0xFF0B0E11) else PureWhite
+        val onSecondary = if (secondary.luminance() > 0.5f) Color(0xFF0B0E11) else PureWhite
+        val onBg = if (resolvedBg.luminance() > 0.45f) SlateInk else BinanceTextPrimary
+        val onSurface = if (resolvedSurface.luminance() > 0.45f) SlateInk else BinanceTextPrimary
+
+        if (useDark) {
+            darkColorScheme(
+                primary = primary,
+                onPrimary = onPrimary,
+                primaryContainer = lerp(resolvedSurface, primary, 0.28f),
+                onPrimaryContainer = BinanceTextPrimary,
+                secondary = secondary,
+                onSecondary = onSecondary,
+                secondaryContainer = lerp(resolvedSurface, secondary, 0.28f),
+                onSecondaryContainer = BinanceTextPrimary,
+                background = resolvedBg,
+                onBackground = onBg,
+                surface = resolvedSurface,
+                onSurface = onSurface,
+                surfaceVariant = lerp(resolvedSurface, primary, 0.14f),
+                onSurfaceVariant = BinanceTextMuted,
+                outline = lerp(resolvedSurface, Color.White, 0.18f),
+                error = Color(0xFFF87171),
+                errorContainer = Color(0xFF7F1D1D),
+                onErrorContainer = Color(0xFFFEE2E2)
+            )
+        } else {
+            lightColorScheme(
+                primary = primary,
+                onPrimary = onPrimary,
+                primaryContainer = lerp(PureWhite, primary, 0.16f),
+                onPrimaryContainer = lerp(SlateInk, primary, 0.45f),
+                secondary = secondary,
+                onSecondary = onSecondary,
+                secondaryContainer = lerp(PureWhite, secondary, 0.16f),
+                onSecondaryContainer = lerp(SlateInk, secondary, 0.45f),
+                background = resolvedBg,
+                onBackground = onBg,
+                surface = resolvedSurface,
+                onSurface = onSurface,
+                surfaceVariant = lerp(resolvedBg, primary, 0.08f),
+                onSurfaceVariant = SlateMuted,
+                outline = lerp(resolvedBg, SlateInk, 0.15f),
+                error = ErrorCrimson,
+                errorContainer = ErrorSoft,
+                onErrorContainer = ErrorCrimson
+            )
+        }
+    }
+
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = colorScheme,
         typography = BazarTypography,
         shapes = BazarShapes,
         content = content

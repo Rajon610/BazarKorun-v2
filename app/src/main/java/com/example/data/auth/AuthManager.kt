@@ -176,13 +176,18 @@ fun onGoogleSignInClicked(
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
             val msg = e.localizedMessage.orEmpty()
-            val friendly = if (msg.contains("not configured", ignoreCase = true) ||
-                msg.contains("provider", ignoreCase = true) ||
-                msg.contains("unsupported", ignoreCase = true)
-            ) {
-                "১-ট্যাপ Google সেবা এই ফোনে প্রস্তুত নয়—নিচের 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনটি চাপুন।"
-            } else {
-                msg.ifBlank { "লগইন সম্পন্ন হয়নি, নিচের ব্রাউজার লগইন চেষ্টা করুন" }
+            val friendly = when {
+                msg.contains("certificate hash", ignoreCase = true) ||
+                    msg.contains("17093") ||
+                    msg.contains("INVALID_CERT_HASH", ignoreCase = true) -> {
+                    "এই APK-এর SHA-1 কী Firebase Console-এ যুক্ত নেই। নিচের জেনারেটেড SHA-1 কপি করে Firebase-এ Save করুন অথবা ব্রাউজার দিয়ে লগইন করুন।"
+                }
+                msg.contains("not configured", ignoreCase = true) ||
+                    msg.contains("provider", ignoreCase = true) ||
+                    msg.contains("unsupported", ignoreCase = true) -> {
+                    "১-ট্যাপ Google সেবা এই ফোনে প্রস্তুত নয়—নিচের 'ব্রাউজার দিয়ে Merchant লগইন' বাটনটি চাপুন।"
+                }
+                else -> msg.ifBlank { "লগইন সম্পন্ন হয়নি, নিচের ব্রাউজার লগইন চেষ্টা করুন" }
             }
             onAuthError(friendly)
         }
@@ -260,26 +265,50 @@ suspend fun resumePendingGoogleOAuthIfAny(auth: FirebaseAuth) {
     }
 }
 
+data class ApkFingerprints(
+    val packageName: String,
+    val sha1: String,
+    val sha256: String
+)
+
 @Suppress("DEPRECATION")
-fun getInstalledApkSha1(context: Context): String? {
+fun getInstalledApkFingerprints(context: Context): ApkFingerprints? {
     return try {
         val pm = context.packageManager
         val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
             val signingInfo = info.signingInfo ?: return null
-            if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners else signingInfo.signingCertificateHistory
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.apkContentsSigners?.takeIf { it.isNotEmpty() }
+                    ?: signingInfo.signingCertificateHistory
+            }
         } else {
             val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
             info.signatures
         }
         val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return null
-        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
-        digest.joinToString(":") { "%02X".format(it) }
+        val sha1 = MessageDigest.getInstance("SHA-1").digest(certBytes)
+            .joinToString(":") { "%02X".format(it) }
+        val sha256 = MessageDigest.getInstance("SHA-256").digest(certBytes)
+            .joinToString(":") { "%02X".format(it) }
+        ApkFingerprints(
+            packageName = context.packageName,
+            sha1 = sha1,
+            sha256 = sha256
+        )
     } catch (e: Exception) {
-        Log.w("Auth", "Failed to read installed APK SHA-1: ${e.message}")
+        Log.w("Auth", "Failed to read installed APK fingerprints: ${e.message}")
         null
     }
 }
+
+fun getInstalledApkSha1(context: Context): String? =
+    getInstalledApkFingerprints(context)?.sha1
+
+fun getInstalledApkSha256(context: Context): String? =
+    getInstalledApkFingerprints(context)?.sha256
 
 fun convertBengaliDigitsToAscii(raw: String): String {
     val sb = StringBuilder(raw.length)

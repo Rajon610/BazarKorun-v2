@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -32,15 +35,24 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +62,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,15 +84,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
+import com.example.data.DefaultCatalog
 import com.example.data.model.AdminRecord
+import com.example.data.model.AppThemePreset
 import com.example.data.model.OfferBanner
+import com.example.data.model.PrepaymentWallet
 import com.example.data.model.Product
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.repository.BazarRepository
+import com.example.ui.components.ApkShaFingerprintCard
 import com.example.ui.components.drawableResForKey
+import com.example.ui.theme.parseHexColorOrNull
 import com.example.util.MediaHelper
+import com.example.util.QrCodeGenerator
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -91,7 +111,7 @@ fun AdminControlsTab(
     users: List<UserProfile>,
     adminRecords: List<AdminRecord>,
     isBusy: Boolean,
-    onSaveStoreSettings: (shopOpen: Boolean, announcementText: String) -> Unit,
+    onSaveStoreSettings: (StoreSettings) -> Unit,
     onSaveBanner: (
         existingBannerId: String?,
         title: String,
@@ -111,14 +131,33 @@ fun AdminControlsTab(
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var shopOpen by remember(storeSettings.shopOpen) { mutableStateOf(storeSettings.shopOpen) }
-    var announcement by remember(storeSettings.announcementText) {
-        mutableStateOf(storeSettings.announcementText)
+    var draft by remember(storeSettings) {
+        mutableStateOf(
+            storeSettings.copy(
+                prepaymentNumber = storeSettings.prepaymentNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
+                bkashNumber = storeSettings.bkashNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
+                nagadNumber = storeSettings.nagadNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
+                rocketNumber = storeSettings.rocketNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
+                appDownloadUrl = storeSettings.appDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL }
+            )
+        )
     }
     LaunchedEffect(storeSettings) {
-        shopOpen = storeSettings.shopOpen
-        announcement = storeSettings.announcementText
+        draft = storeSettings.copy(
+            prepaymentNumber = storeSettings.prepaymentNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
+            bkashNumber = storeSettings.bkashNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
+            nagadNumber = storeSettings.nagadNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
+            rocketNumber = storeSettings.rocketNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
+            appDownloadUrl = storeSettings.appDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL }
+        )
     }
+
+    var githubRepoInput by remember { mutableStateOf("") }
+    var githubApkFileInput by remember { mutableStateOf("app-debug.apk") }
+    var expandPaymentSection by remember { mutableStateOf(true) }
+    var expandThemeSection by remember { mutableStateOf(true) }
+    var expandUiTextSection by remember { mutableStateOf(false) }
+    var expandUpdateSection by remember { mutableStateOf(false) }
 
     var editingBanner by remember { mutableStateOf<OfferBanner?>(null) }
     var showBannerEditor by remember { mutableStateOf(false) }
@@ -128,7 +167,7 @@ fun AdminControlsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier.fillMaxSize()
     ) {
-        // 1. Live Store Open/Closed + Storefront Notice Control
+        // 1. Live Storefront, Notice, GitHub Release QR, Payment Wallets & Dynamic Theme/UI Control
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -148,17 +187,18 @@ fun AdminControlsTab(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Storefront Control Center",
+                                text = "ডাইনামিক স্টোর, থিম ও কন্ট্রোল",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "লাইভ নোটিশ ও দোকানের খোলা/বন্ধ অবস্থা এখান থেকে নিয়ন্ত্রণ করুন",
+                                text = "অ্যাপ আপডেট ছাড়াই থিম, রঙ, টেক্সট, পেমেন্ট নাম্বার ও GitHub রিলিজ QR পরিবর্তন করুন",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -166,10 +206,10 @@ fun AdminControlsTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (shopOpen) "দোকান এখন খোলা আছে" else "দোকান সাময়িকভাবে বন্ধ",
+                                text = if (draft.shopOpen) "দোকান এখন খোলা আছে" else "দোকান সাময়িকভাবে বন্ধ",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (shopOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                color = if (draft.shopOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                             )
                             Text(
                                 text = "বন্ধ করলে গ্রাহকের হোম ও প্রোফাইলে বন্ধ বার্তা দেখাবে",
@@ -178,53 +218,681 @@ fun AdminControlsTab(
                             )
                         }
                         Switch(
-                            checked = shopOpen,
+                            checked = draft.shopOpen,
                             onCheckedChange = { next ->
-                                shopOpen = next
-                                onSaveStoreSettings(next, announcement)
+                                val updated = draft.copy(shopOpen = next)
+                                draft = updated
+                                onSaveStoreSettings(updated)
                             },
                             modifier = Modifier.testTag("admin_shop_open_switch")
                         )
                     }
+
                     OutlinedTextField(
-                        value = announcement,
-                        onValueChange = { announcement = it },
-                        label = { Text("গ্রাহক নোটিশ বার্তা (হোম মাঝখানে ও 'আমি' প্রোফাইল বাটনে দেখায়)") },
+                        value = draft.announcementText,
+                        onValueChange = { draft = draft.copy(announcementText = it) },
+                        label = { Text("গ্রাহক নোটিশ বার্তা") },
                         leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    // GitHub Release Direct Download Link & Live QR Preview
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(12.dp)
                         ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.QrCode2,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "GitHub Release ডিরেক্ট APK লিংক ও QR কোড",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Text(
-                                text = "গ্রাহক প্রিভিউ (${if (shopOpen) "খোলা" else "বন্ধ"})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = announcement.ifBlank { "কোনো নোটিশ লেখা নেই" },
+                                text = "প্লে স্টোরে না থাকায় GitHub Release-এর ডিরেক্ট .apk লিংক দিলে স্ক্যান করেই ডাউনলোড করা যাবে।",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            OutlinedTextField(
+                                value = draft.appDownloadUrl,
+                                onValueChange = { draft = draft.copy(appDownloadUrl = it) },
+                                label = { Text("GitHub Release ডিরেক্ট ডাউনলোড লিংক") },
+                                leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_github_release_url_input")
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = githubRepoInput,
+                                    onValueChange = { githubRepoInput = it },
+                                    label = { Text("owner/repo") },
+                                    placeholder = { Text("mdrajon/bazarkorun") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1.3f)
+                                )
+                                OutlinedTextField(
+                                    value = githubApkFileInput,
+                                    onValueChange = { githubApkFileInput = it },
+                                    label = { Text("APK নাম") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val built = DefaultCatalog.buildGitHubReleaseDirectUrl(
+                                            ownerAndRepo = githubRepoInput,
+                                            apkFileName = githubApkFileInput
+                                        )
+                                        draft = draft.copy(appDownloadUrl = built)
+                                        onShowMessage("GitHub Release লিংক তৈরি হয়েছে")
+                                    },
+                                    enabled = githubRepoInput.contains("/"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("admin_build_github_url_button")
+                                ) {
+                                    Text("ডিরেক্ট লিংক তৈরি")
+                                }
+                                val previewBitmap = remember(draft.appDownloadUrl) {
+                                    QrCodeGenerator.generateQrBitmap(
+                                        draft.appDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL },
+                                        240
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                                    modifier = Modifier.size(64.dp)
+                                ) {
+                                    Image(
+                                        bitmap = previewBitmap.asImageBitmap(),
+                                        contentDescription = "GitHub রিলিজ QR প্রিভিউ",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
-                    Button(
-                        onClick = { onSaveStoreSettings(shopOpen, announcement) },
-                        enabled = !isBusy,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+
+                    // Payment Methods & Numbers Section
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("নোটিশ ও দোকান স্ট্যাটাস আপডেট করুন")
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Payments,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "পেমেন্ট মেথড ও নির্ধারিত নাম্বার",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandPaymentSection = !expandPaymentSection }) {
+                                    Icon(
+                                        imageVector = if (expandPaymentSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "পেমেন্ট অপশন"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandPaymentSection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("ক্যাশ অন ডেলিভারি (বাই ডিফল্ট)", style = MaterialTheme.typography.bodyMedium)
+                                        Switch(
+                                            checked = draft.enableCod,
+                                            onCheckedChange = { draft = draft.copy(enableCod = it) }
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Switch(
+                                            checked = draft.enableBkash,
+                                            onCheckedChange = { draft = draft.copy(enableBkash = it) }
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.bkashNumber,
+                                            onValueChange = { draft = draft.copy(bkashNumber = it) },
+                                            label = { Text("বিকাশ নাম্বার") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Switch(
+                                            checked = draft.enableNagad,
+                                            onCheckedChange = { draft = draft.copy(enableNagad = it) }
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.nagadNumber,
+                                            onValueChange = { draft = draft.copy(nagadNumber = it) },
+                                            label = { Text("নগদ নাম্বার") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Switch(
+                                            checked = draft.enableRocket,
+                                            onCheckedChange = { draft = draft.copy(enableRocket = it) }
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.rocketNumber,
+                                            onValueChange = { draft = draft.copy(rocketNumber = it) },
+                                            label = { Text("রকেট নাম্বার") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Dynamic Theme & Colors Control Section
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Palette,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "থিম ও পেজের রঙ কন্ট্রোল",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandThemeSection = !expandThemeSection }) {
+                                    Icon(
+                                        imageVector = if (expandThemeSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "থিম কন্ট্রোল"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandThemeSection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "রেডিমেড থিম বেছে নিন অথবা নিচে নিজের পছন্দমতো Hex রঙ দিন:",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        AppThemePreset.entries.forEach { preset ->
+                                            val swatchColor = parseHexColorOrNull(preset.primaryHex) ?: MaterialTheme.colorScheme.primary
+                                            FilterChip(
+                                                selected = draft.themePreset == preset.key,
+                                                onClick = {
+                                                    draft = draft.copy(
+                                                        themePreset = preset.key,
+                                                        darkThemeMode = preset.defaultDarkMode,
+                                                        primaryColorHex = preset.primaryHex,
+                                                        secondaryColorHex = preset.secondaryHex,
+                                                        backgroundColorHex = preset.backgroundLightHex,
+                                                        surfaceColorHex = preset.surfaceLightHex,
+                                                        headerStartColorHex = preset.headerStartHex,
+                                                        headerEndColorHex = preset.headerEndHex
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .clip(CircleShape)
+                                                            .background(swatchColor)
+                                                    )
+                                                },
+                                                label = { Text(preset.labelBn) },
+                                                modifier = Modifier.testTag("theme_preset_${preset.key}")
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = "মোড (Light / Dark):",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("system" to "সিস্টেম", "light" to "লাইট", "dark" to "ডার্ক").forEach { (key, label) ->
+                                            FilterChip(
+                                                selected = draft.darkThemeMode == key,
+                                                onClick = { draft = draft.copy(darkThemeMode = key) },
+                                                label = { Text(label) }
+                                            )
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        HexColorField(
+                                            value = draft.primaryColorHex,
+                                            label = "প্রাইমারি রঙ",
+                                            onValueChange = {
+                                                draft = draft.copy(themePreset = AppThemePreset.CUSTOM.key, primaryColorHex = it)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        HexColorField(
+                                            value = draft.secondaryColorHex,
+                                            label = "অ্যাকসেন্ট রঙ",
+                                            onValueChange = {
+                                                draft = draft.copy(themePreset = AppThemePreset.CUSTOM.key, secondaryColorHex = it)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        HexColorField(
+                                            value = draft.backgroundColorHex,
+                                            label = "পেজ ব্যাকগ্রাউন্ড",
+                                            onValueChange = {
+                                                draft = draft.copy(themePreset = AppThemePreset.CUSTOM.key, backgroundColorHex = it)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        HexColorField(
+                                            value = draft.surfaceColorHex,
+                                            label = "কার্ডের রঙ",
+                                            onValueChange = {
+                                                draft = draft.copy(themePreset = AppThemePreset.CUSTOM.key, surfaceColorHex = it)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        HexColorField(
+                                            value = draft.headerStartColorHex,
+                                            label = "হেডার শুরু রঙ",
+                                            onValueChange = {
+                                                draft = draft.copy(themePreset = AppThemePreset.CUSTOM.key, headerStartColorHex = it)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        HexColorField(
+                                            value = draft.headerEndColorHex,
+                                            label = "হেডার শেষ রঙ",
+                                            onValueChange = {
+                                                draft = draft.copy(themePreset = AppThemePreset.CUSTOM.key, headerEndColorHex = it)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Dynamic UI Elements, Search Bar & Text Control Section
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "হেডার, সার্চ বার, ব্যানার ও লেখা এডিট",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandUiTextSection = !expandUiTextSection }) {
+                                    Icon(
+                                        imageVector = if (expandUiTextSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "UI লেখা এডিট"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandUiTextSection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = draft.brandTitle,
+                                        onValueChange = { draft = draft.copy(brandTitle = it) },
+                                        label = { Text("টপ হেডার শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.brandSubtitle,
+                                        onValueChange = { draft = draft.copy(brandSubtitle = it) },
+                                        label = { Text("টপ হেডার সাবটাইটেল") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.freeDeliveryBadgeText,
+                                        onValueChange = { draft = draft.copy(freeDeliveryBadgeText = it) },
+                                        label = { Text("ডেলিভারি ব্যাজ লেখা") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("হোমে সার্চ বার দেখান", style = MaterialTheme.typography.bodyMedium)
+                                        Switch(
+                                            checked = draft.showSearchBar,
+                                            onCheckedChange = { draft = draft.copy(showSearchBar = it) }
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = draft.searchPlaceholder,
+                                        onValueChange = { draft = draft.copy(searchPlaceholder = it) },
+                                        label = { Text("সার্চ বারের ভেতরের লেখা (Placeholder)") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("হোম অফার ব্যানার দেখান", style = MaterialTheme.typography.bodyMedium)
+                                        Switch(
+                                            checked = draft.showOfferBanners,
+                                            onCheckedChange = { draft = draft.copy(showOfferBanners = it) }
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("হোম মাঝখানের নোটিশ বাটন দেখান", style = MaterialTheme.typography.bodyMedium)
+                                        Switch(
+                                            checked = draft.showNoticeBanner,
+                                            onCheckedChange = { draft = draft.copy(showNoticeBanner = it) }
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = draft.noticeTitle,
+                                        onValueChange = { draft = draft.copy(noticeTitle = it) },
+                                        label = { Text("নোটিশ বাটনের শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.allCategoriesChipLabel,
+                                        onValueChange = { draft = draft.copy(allCategoriesChipLabel = it) },
+                                        label = { Text("'সব সবজি' ফিল্টার বাটনের লেখা") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.homeProductsTitle,
+                                        onValueChange = { draft = draft.copy(homeProductsTitle = it) },
+                                        label = { Text("হোম পণ্যের উপরের শিরোনাম (ঐচ্ছিক)") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.shopClosedMessage,
+                                        onValueChange = { draft = draft.copy(shopClosedMessage = it) },
+                                        label = { Text("দোকান বন্ধ থাকলে দেখানোর বার্তা") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.cartTitle,
+                                        onValueChange = { draft = draft.copy(cartTitle = it) },
+                                        label = { Text("কার্ট পেজের শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // In-App Update Push Control Section
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "ইন-অ্যাপ আপডেট কন্ট্রোল (নতুন ভার্সন)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandUpdateSection = !expandUpdateSection }) {
+                                    Icon(
+                                        imageVector = if (expandUpdateSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "আপডেট কন্ট্রোল"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandUpdateSection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "নতুন APK GitHub Release-এ দিলে এখানে ভার্সন কোড বাড়ালে সব কাস্টমার অ্যাপের ভেতর থেকেই ট্যাপ করে আপডেট করতে পারবে। (বর্তমান APK: v${BuildConfig.VERSION_NAME} • Code ${BuildConfig.VERSION_CODE})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = draft.latestVersionCode.toString(),
+                                            onValueChange = { raw ->
+                                                val parsed = raw.filter { it.isDigit() }.toLongOrNull() ?: 1L
+                                                draft = draft.copy(latestVersionCode = parsed.coerceAtLeast(1L))
+                                            },
+                                            label = { Text("ভার্সন কোড") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("admin_latest_version_code_input")
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.latestVersionName,
+                                            onValueChange = { draft = draft.copy(latestVersionName = it) },
+                                            label = { Text("ভার্সন নাম (যেমন: 1.1)") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("admin_latest_version_name_input")
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val nextCode = maxOf(draft.latestVersionCode, BuildConfig.VERSION_CODE.toLong()) + 1L
+                                            draft = draft.copy(
+                                                latestVersionCode = nextCode,
+                                                latestVersionName = "1.$nextCode"
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("admin_bump_version_button")
+                                    ) {
+                                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("+১ নতুন আপডেট ভার্সন সেট করুন")
+                                    }
+                                    OutlinedTextField(
+                                        value = draft.updateReleaseNotes,
+                                        onValueChange = { draft = draft.copy(updateReleaseNotes = it) },
+                                        label = { Text("আপডেটে নতুন যা যুক্ত হয়েছে (নোট)") },
+                                        placeholder = { Text("যেমন: নতুন ডিজাইন ও দ্রুত অর্ডার সুবিধা যুক্ত হয়েছে") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("বাধ্যতামূলক আপডেট (Force Update)", style = MaterialTheme.typography.bodyMedium)
+                                        Switch(
+                                            checked = draft.forceUpdate,
+                                            onCheckedChange = { draft = draft.copy(forceUpdate = it) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val reset = DefaultCatalog.defaultStoreSettings.copy(
+                                    announcementText = draft.announcementText,
+                                    appDownloadUrl = draft.appDownloadUrl
+                                )
+                                draft = reset
+                                onSaveStoreSettings(reset)
+                            },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("ডিফল্ট থিম")
+                        }
+                        Button(
+                            onClick = { onSaveStoreSettings(draft) },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("admin_save_all_store_settings_button")
+                        ) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("সেভ ও লাইভ পাবলিশ")
+                        }
                     }
                 }
             }
@@ -429,6 +1097,10 @@ fun AdminControlsTab(
                     }
                 }
             }
+        }
+
+        item {
+            ApkShaFingerprintCard(onCopiedMessage = onShowMessage)
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -670,3 +1342,33 @@ private fun BannerEditorSheet(
         }
     }
 }
+
+@Composable
+private fun HexColorField(
+    value: String,
+    label: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val previewColor = parseHexColorOrNull(value) ?: MaterialTheme.colorScheme.surfaceVariant
+    OutlinedTextField(
+        value = value,
+        onValueChange = { next ->
+            val trimmed = next.take(9)
+            onValueChange(trimmed)
+        },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = {
+            Surface(
+                shape = CircleShape,
+                color = previewColor,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                modifier = Modifier.size(20.dp)
+            ) {}
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+    )
+}
+

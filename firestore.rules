@@ -96,7 +96,12 @@ service cloud.firestore {
              (!('latitude' in data) || ((data.latitude is float || data.latitude is int) && data.latitude >= -90 && data.latitude <= 90)) &&
              (!('longitude' in data) || ((data.longitude is float || data.longitude is int) && data.longitude >= -180 && data.longitude <= 180)) &&
              (!('locationAddress' in data) || (data.locationAddress is string && data.locationAddress.size() <= 300)) &&
-             data.paymentMethod == 'ক্যাশ অন ডেলিভারি' &&
+             data.paymentMethod in ['ক্যাশ অন ডেলিভারি', 'প্রিপেমেন্ট - বিকাশ (সেন্ড মানি)', 'প্রিপেমেন্ট - নগদ (সেন্ড মানি)', 'প্রিপেমেন্ট - রকেট (সেন্ড মানি)'] &&
+             (!('paymentType' in data) || data.paymentType in ['COD', 'PREPAYMENT']) &&
+             (!('paymentWallet' in data) || data.paymentWallet in ['', 'বিকাশ', 'নগদ', 'রকেট']) &&
+             (!('paymentNumber' in data) || (data.paymentNumber is string && data.paymentNumber.size() <= 30)) &&
+             (!('paymentSenderPhone' in data) || (data.paymentSenderPhone is string && data.paymentSenderPhone.size() <= 30)) &&
+             (!('paymentTransactionId' in data) || (data.paymentTransactionId is string && data.paymentTransactionId.size() <= 60)) &&
              data.deliveryChargeText == 'ফ্রি ডেলিভারি' &&
              (data.totalAmount is int || data.totalAmount is float) &&
              data.totalAmount > 0 && data.totalAmount <= 500000 &&
@@ -150,7 +155,40 @@ service cloud.firestore {
 
     function isValidStoreSettings(data) {
       return data.shopOpen is bool &&
-             data.announcementText is string && data.announcementText.size() <= 200 &&
+             data.announcementText is string && data.announcementText.size() <= 300 &&
+             (!('prepaymentNumber' in data) || (data.prepaymentNumber is string && data.prepaymentNumber.size() <= 30)) &&
+             (!('enableCod' in data) || data.enableCod is bool) &&
+             (!('enableBkash' in data) || data.enableBkash is bool) &&
+             (!('bkashNumber' in data) || (data.bkashNumber is string && data.bkashNumber.size() <= 30)) &&
+             (!('enableNagad' in data) || data.enableNagad is bool) &&
+             (!('nagadNumber' in data) || (data.nagadNumber is string && data.nagadNumber.size() <= 30)) &&
+             (!('enableRocket' in data) || data.enableRocket is bool) &&
+             (!('rocketNumber' in data) || (data.rocketNumber is string && data.rocketNumber.size() <= 30)) &&
+             (!('appDownloadUrl' in data) || (data.appDownloadUrl is string && data.appDownloadUrl.size() <= 500)) &&
+             (!('themePreset' in data) || (data.themePreset is string && data.themePreset.size() <= 30)) &&
+             (!('darkThemeMode' in data) || data.darkThemeMode in ['system', 'light', 'dark']) &&
+             (!('primaryColorHex' in data) || (data.primaryColorHex is string && data.primaryColorHex.size() <= 12)) &&
+             (!('secondaryColorHex' in data) || (data.secondaryColorHex is string && data.secondaryColorHex.size() <= 12)) &&
+             (!('backgroundColorHex' in data) || (data.backgroundColorHex is string && data.backgroundColorHex.size() <= 12)) &&
+             (!('surfaceColorHex' in data) || (data.surfaceColorHex is string && data.surfaceColorHex.size() <= 12)) &&
+             (!('headerStartColorHex' in data) || (data.headerStartColorHex is string && data.headerStartColorHex.size() <= 12)) &&
+             (!('headerEndColorHex' in data) || (data.headerEndColorHex is string && data.headerEndColorHex.size() <= 12)) &&
+             (!('brandTitle' in data) || (data.brandTitle is string && data.brandTitle.size() <= 60)) &&
+             (!('brandSubtitle' in data) || (data.brandSubtitle is string && data.brandSubtitle.size() <= 100)) &&
+             (!('freeDeliveryBadgeText' in data) || (data.freeDeliveryBadgeText is string && data.freeDeliveryBadgeText.size() <= 40)) &&
+             (!('showSearchBar' in data) || data.showSearchBar is bool) &&
+             (!('searchPlaceholder' in data) || (data.searchPlaceholder is string && data.searchPlaceholder.size() <= 120)) &&
+             (!('showOfferBanners' in data) || data.showOfferBanners is bool) &&
+             (!('showNoticeBanner' in data) || data.showNoticeBanner is bool) &&
+             (!('noticeTitle' in data) || (data.noticeTitle is string && data.noticeTitle.size() <= 80)) &&
+             (!('allCategoriesChipLabel' in data) || (data.allCategoriesChipLabel is string && data.allCategoriesChipLabel.size() <= 40)) &&
+             (!('shopClosedMessage' in data) || (data.shopClosedMessage is string && data.shopClosedMessage.size() <= 200)) &&
+             (!('homeProductsTitle' in data) || (data.homeProductsTitle is string && data.homeProductsTitle.size() <= 60)) &&
+             (!('cartTitle' in data) || (data.cartTitle is string && data.cartTitle.size() <= 60)) &&
+             (!('latestVersionCode' in data) || (data.latestVersionCode is int && data.latestVersionCode >= 1 && data.latestVersionCode <= 1000000)) &&
+             (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 30)) &&
+             (!('updateReleaseNotes' in data) || (data.updateReleaseNotes is string && data.updateReleaseNotes.size() <= 500)) &&
+             (!('forceUpdate' in data) || data.forceUpdate is bool) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -232,7 +270,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().status == 'PENDING' &&
                        incoming().keys().hasAll(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'paymentMethod', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'latitude', 'longitude', 'locationAddress', 'paymentMethod', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'seenByAdmin', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'latitude', 'longitude', 'locationAddress', 'paymentMethod', 'paymentType', 'paymentWallet', 'paymentNumber', 'paymentSenderPhone', 'paymentTransactionId', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'seenByAdmin', 'createdAt', 'updatedAt']);
       allow update: if isSignedIn() &&
                        isValidId(orderId) &&
                        isValidOrder(incoming()) &&
@@ -308,11 +346,37 @@ service cloud.firestore {
                        settingId == 'store' &&
                        isValidStoreSettings(incoming()) &&
                        incoming().keys().hasAll(['shopOpen', 'announcementText', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['shopOpen', 'announcementText', 'updatedAt']);
+                       incoming().keys().hasOnly([
+                         'shopOpen', 'announcementText', 'prepaymentNumber',
+                         'enableCod', 'enableBkash', 'bkashNumber',
+                         'enableNagad', 'nagadNumber', 'enableRocket', 'rocketNumber',
+                         'appDownloadUrl', 'themePreset', 'darkThemeMode',
+                         'primaryColorHex', 'secondaryColorHex', 'backgroundColorHex',
+                         'surfaceColorHex', 'headerStartColorHex', 'headerEndColorHex',
+                         'brandTitle', 'brandSubtitle', 'freeDeliveryBadgeText',
+                         'showSearchBar', 'searchPlaceholder', 'showOfferBanners',
+                         'showNoticeBanner', 'noticeTitle', 'allCategoriesChipLabel',
+                         'shopClosedMessage', 'homeProductsTitle', 'cartTitle',
+                         'latestVersionCode', 'latestVersionName', 'updateReleaseNotes',
+                         'forceUpdate', 'updatedAt'
+                       ]);
       allow update: if isAdmin() &&
                        settingId == 'store' &&
                        isValidStoreSettings(incoming()) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['shopOpen', 'announcementText', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'shopOpen', 'announcementText', 'prepaymentNumber',
+                         'enableCod', 'enableBkash', 'bkashNumber',
+                         'enableNagad', 'nagadNumber', 'enableRocket', 'rocketNumber',
+                         'appDownloadUrl', 'themePreset', 'darkThemeMode',
+                         'primaryColorHex', 'secondaryColorHex', 'backgroundColorHex',
+                         'surfaceColorHex', 'headerStartColorHex', 'headerEndColorHex',
+                         'brandTitle', 'brandSubtitle', 'freeDeliveryBadgeText',
+                         'showSearchBar', 'searchPlaceholder', 'showOfferBanners',
+                         'showNoticeBanner', 'noticeTitle', 'allCategoriesChipLabel',
+                         'shopClosedMessage', 'homeProductsTitle', 'cartTitle',
+                         'latestVersionCode', 'latestVersionName', 'updateReleaseNotes',
+                         'forceUpdate', 'updatedAt'
+                       ]);
       allow delete: if false;
     }
   }

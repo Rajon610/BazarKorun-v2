@@ -291,6 +291,155 @@ class BazarCatalogTest {
         assertTrue(DefaultCatalog.offerBanners.size >= 3)
         assertTrue(DefaultCatalog.offerBanners.all { it.active && it.title.isNotBlank() })
         assertTrue(DefaultCatalog.defaultStoreSettings.shopOpen)
+        assertEquals("01784636496", DefaultCatalog.defaultStoreSettings.prepaymentNumber)
+        assertTrue(DefaultCatalog.defaultStoreSettings.appDownloadUrl.startsWith("https://"))
+    }
+
+    @Test
+    fun `prepayment wallet builds formatted Send Money payment method labels`() {
+        assertEquals("01784636496", com.example.data.model.PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER)
+        assertEquals("ক্যাশ অন ডেলিভারি", com.example.data.model.PrepaymentWallet.COD_PAYMENT_METHOD)
+        assertEquals(
+            "প্রিপেমেন্ট - বিকাশ (সেন্ড মানি)",
+            com.example.data.model.PrepaymentWallet.BKASH.buildPaymentMethodTitle()
+        )
+        assertEquals(
+            "প্রিপেমেন্ট - নগদ (সেন্ড মানি)",
+            com.example.data.model.PrepaymentWallet.NAGAD.buildPaymentMethodTitle()
+        )
+        assertEquals(
+            "প্রিপেমেন্ট - রকেট (সেন্ড মানি)",
+            com.example.data.model.PrepaymentWallet.ROCKET.buildPaymentMethodTitle()
+        )
+    }
+
+    @Test
+    fun `pending order draft stores prepayment wallet sender and transaction id`() {
+        val draft = com.example.data.model.PendingOrderDraft(
+            customerName = "নাদিম হাসান",
+            customerPhone = "01711000000",
+            deliveryArea = null,
+            addressNote = "বটতলা",
+            latitude = null,
+            longitude = null,
+            locationAddress = "",
+            paymentType = "PREPAYMENT",
+            paymentWallet = "নগদ",
+            paymentNumber = "01784636496",
+            paymentSenderPhone = "01812345678",
+            paymentTransactionId = "TRX99887766"
+        )
+        assertEquals("PREPAYMENT", draft.paymentType)
+        assertEquals("নগদ", draft.paymentWallet)
+        assertEquals("01784636496", draft.paymentNumber)
+        assertEquals("01812345678", draft.paymentSenderPhone)
+        assertEquals("TRX99887766", draft.paymentTransactionId)
+    }
+
+    @Test
+    fun `qr code generator builds valid square matrix with three finder patterns`() {
+        val matrix = com.example.util.QrCodeGenerator.encodeQrMatrix(DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL)
+        val n = matrix.size
+        assertTrue(n >= 21)
+        assertEquals(1, n % 4)
+        assertTrue(matrix.all { it.size == n })
+
+        // Verify top-left, top-right, and bottom-left 7x7 finder corners and centers
+        assertTrue(matrix[0][0])
+        assertTrue(matrix[3][3])
+        assertTrue(!matrix[1][1])
+
+        assertTrue(matrix[0][n - 1])
+        assertTrue(matrix[3][n - 4])
+        assertTrue(!matrix[1][n - 2])
+
+        assertTrue(matrix[n - 1][0])
+        assertTrue(matrix[n - 4][3])
+        assertTrue(!matrix[n - 2][1])
+    }
+
+    @Test
+    fun `github release direct download url builder normalizes repo and apk filename`() {
+        assertEquals(
+            "https://github.com/mdrajon/bazarkorun/releases/latest/download/app-debug.apk",
+            DefaultCatalog.buildGitHubReleaseDirectUrl("mdrajon/bazarkorun", "app-debug.apk")
+        )
+        assertEquals(
+            "https://github.com/mdrajon/bazarkorun/releases/latest/download/bazar.apk",
+            DefaultCatalog.buildGitHubReleaseDirectUrl("https://github.com/mdrajon/bazarkorun/", "bazar.apk")
+        )
+        assertEquals(
+            DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL,
+            DefaultCatalog.buildGitHubReleaseDirectUrl("invalidrepo", "app-debug.apk")
+        )
+    }
+
+    @Test
+    fun `store settings resolves per-wallet numbers and enabled toggles cleanly`() {
+        val settings = com.example.data.model.StoreSettings(
+            enableCod = true,
+            enableBkash = true,
+            bkashNumber = "01711111111",
+            enableNagad = false,
+            nagadNumber = "01822222222",
+            enableRocket = true,
+            rocketNumber = ""
+        )
+        assertEquals("01711111111", settings.numberForWallet(com.example.data.model.PrepaymentWallet.BKASH))
+        assertEquals("01822222222", settings.numberForWallet(com.example.data.model.PrepaymentWallet.NAGAD))
+        assertEquals("01784636496", settings.numberForWallet(com.example.data.model.PrepaymentWallet.ROCKET))
+        assertTrue(settings.isWalletEnabled(com.example.data.model.PrepaymentWallet.BKASH))
+        assertTrue(!settings.isWalletEnabled(com.example.data.model.PrepaymentWallet.NAGAD))
+        assertTrue(settings.isWalletEnabled(com.example.data.model.PrepaymentWallet.ROCKET))
+    }
+
+    @Test
+    fun `theme preset lookup and hex color sanitization normalize valid values`() {
+        assertEquals(
+            com.example.data.model.AppThemePreset.MIDNIGHT_GOLD,
+            com.example.data.model.AppThemePreset.fromKey("midnight_gold")
+        )
+        assertEquals(
+            com.example.data.model.AppThemePreset.EMERALD,
+            com.example.data.model.AppThemePreset.fromKey("unknown_preset")
+        )
+        assertEquals("#15803D", com.example.data.model.sanitizeHexColor("15803d", "#000000"))
+        assertEquals("#AABBCCDD", com.example.data.model.sanitizeHexColor(" #aabbccdd ", "#000000"))
+        assertEquals("#000000", com.example.data.model.sanitizeHexColor("not-a-hex", "#000000"))
+    }
+
+    @Test
+    fun `app update version comparison and github repo extraction detect newer releases accurately`() {
+        assertTrue(com.example.data.model.compareSemanticVersions("v1.2.0", "1.0") > 0)
+        assertTrue(com.example.data.model.compareSemanticVersions("1.0.0", "1.0") == 0)
+        assertTrue(com.example.data.model.compareSemanticVersions("1.0", "1.1") < 0)
+
+        val settingsWithHigherCode = com.example.data.model.StoreSettings(
+            latestVersionCode = 2L,
+            latestVersionName = "1.0"
+        )
+        assertTrue(settingsWithHigherCode.hasAppUpdate(currentVersionCode = 1L, currentVersionName = "1.0"))
+
+        val settingsUpToDate = com.example.data.model.StoreSettings(
+            latestVersionCode = 1L,
+            latestVersionName = "1.0"
+        )
+        assertTrue(!settingsUpToDate.hasAppUpdate(currentVersionCode = 1L, currentVersionName = "1.0"))
+
+        assertEquals(
+            "mdrajon/bazarkorun",
+            com.example.util.AppUpdateHelper.extractGitHubOwnerRepo(
+                "https://github.com/mdrajon/bazarkorun/releases/latest/download/app-debug.apk"
+            )
+        )
+        assertNull(
+            com.example.util.AppUpdateHelper.extractGitHubOwnerRepo(
+                DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL
+            )
+        )
     }
 }
+
+
+
 

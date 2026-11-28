@@ -86,8 +86,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.auth.ApkFingerprints
 import com.example.data.auth.GoogleSignInButton
-import com.example.data.auth.getInstalledApkSha1
+import com.example.data.auth.getInstalledApkFingerprints
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.local.SavedCustomerInfo
@@ -892,8 +893,6 @@ fun AdminEmailLoginCard(
     var isLoading by remember { mutableStateOf(false) }
     var isWebOAuthLoading by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
-    var copiedShaNotice by remember { mutableStateOf(false) }
-    val installedSha1 = remember(context) { getInstalledApkSha1(context) }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -937,44 +936,7 @@ fun AdminEmailLoginCard(
 
             AuthErrorBanner(loginError)
 
-            val showShaHelper = !loginError.isNullOrBlank() &&
-                !installedSha1.isNullOrBlank() &&
-                (loginError!!.contains("SHA-1", ignoreCase = true) ||
-                    loginError!!.contains("certificate", ignoreCase = true))
-
-            if (showShaHelper) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(10.dp)
-                    ) {
-                        Text(
-                            text = "এই APK-এর SHA-1: $installedSha1",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                clipboardManager.setText(AnnotatedString(installedSha1!!))
-                                copiedShaNotice = true
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("copy_apk_sha1_button")
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (copiedShaNotice) "SHA-1 কপি হয়েছে!" else "APK-এর SHA-1 কপি করুন")
-                        }
-                    }
-                }
-            }
+            ApkShaFingerprintCard()
 
             Button(
                 onClick = {
@@ -1160,6 +1122,8 @@ fun AdminSwitchAccountCard(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+
+            ApkShaFingerprintCard()
         }
     }
 }
@@ -1263,6 +1227,153 @@ fun InboxGoogleAccessCard(
 }
 
 @Composable
+fun ApkShaFingerprintCard(
+    modifier: Modifier = Modifier,
+    onCopiedMessage: ((String) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    var fingerprints by remember { mutableStateOf<ApkFingerprints?>(getInstalledApkFingerprints(context)) }
+    var statusLabel by remember { mutableStateOf<String?>(null) }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "APK SHA-1 জেনারেটর (Firebase কনফিগ)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Package: ${fingerprints?.packageName ?: context.packageName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = {
+                        fingerprints = getInstalledApkFingerprints(context)
+                        statusLabel = "নতুন করে APK SHA-1 জেনারেট সম্পন্ন হয়েছে"
+                        onCopiedMessage?.invoke("APK SHA-1 রিফ্রেশ হয়েছে")
+                    },
+                    modifier = Modifier.testTag("generate_apk_sha1_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("জেনারেট", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            val fp = fingerprints
+            if (fp != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(10.dp)
+                    ) {
+                        Text(
+                            text = "SHA-1:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = fp.sha1,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "SHA-256:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = fp.sha256,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(fp.sha1))
+                            statusLabel = "SHA-1 কপি হয়েছে! Firebase Console-এ Paste করুন"
+                            onCopiedMessage?.invoke("SHA-1 কপি হয়েছে!")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("copy_apk_sha1_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("SHA-1 কপি", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(fp.sha256))
+                            statusLabel = "SHA-256 কপি হয়েছে!"
+                            onCopiedMessage?.invoke("SHA-256 কপি হয়েছে!")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("copy_apk_sha256_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("SHA-256 কপি", maxLines = 1)
+                    }
+                }
+            } else {
+                Text(
+                    text = "এই ডিভাইসে সাইনিং সার্টিফিকেট পড়া যায়নি",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            if (!statusLabel.isNullOrBlank()) {
+                Text(
+                    text = statusLabel!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AuthErrorBanner(errorText: String?) {
     AnimatedVisibility(visible = !errorText.isNullOrBlank(), enter = fadeIn(), exit = fadeOut()) {
         Surface(
@@ -1291,3 +1402,4 @@ private fun AuthErrorBanner(errorText: String?) {
         }
     }
 }
+

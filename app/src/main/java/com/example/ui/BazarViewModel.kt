@@ -482,6 +482,11 @@ class BazarViewModel(
         latitude: Double? = null,
         longitude: Double? = null,
         locationAddress: String = "",
+        paymentType: String = "COD",
+        paymentWallet: String = "",
+        paymentNumber: String = "",
+        paymentSenderPhone: String = "",
+        paymentTransactionId: String = "",
         onSuccess: () -> Unit
     ) {
         val items = cartController.cartItems.value
@@ -500,12 +505,22 @@ class BazarViewModel(
                 cartItems = items,
                 latitude = latitude,
                 longitude = longitude,
-                locationAddress = locationAddress
+                locationAddress = locationAddress,
+                paymentType = paymentType,
+                paymentWallet = paymentWallet,
+                paymentNumber = paymentNumber,
+                paymentSenderPhone = paymentSenderPhone,
+                paymentTransactionId = paymentTransactionId
             )
             _isBusy.value = false
             res.onSuccess {
                 cartController.clear()
-                emitSnackbar("অর্ডার সফলভাবে সম্পন্ন হয়েছে! ক্যাশ অন ডেলিভারি।")
+                val msg = if (paymentType == "PREPAYMENT") {
+                    "প্রিপেমেন্ট অর্ডার সফলভাবে সম্পন্ন হয়েছে! TrxID যাচাই করে ডেলিভারি পাঠানো হবে।"
+                } else {
+                    "অর্ডার সফলভাবে সম্পন্ন হয়েছে! ক্যাশ অন ডেলিভারি।"
+                }
+                emitSnackbar(msg)
                 onSuccess()
             }.onFailure {
                 emitSnackbar(it.localizedMessage ?: "অর্ডার করা যায়নি")
@@ -717,12 +732,12 @@ class BazarViewModel(
         }
     }
 
-    fun saveStoreSettings(shopOpen: Boolean, announcementText: String) {
+    fun saveStoreSettings(settings: com.example.data.model.StoreSettings) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.saveStoreSettings(shopOpen, announcementText)
+            val res = repository.saveStoreSettings(settings)
             _isBusy.value = false
-            res.onSuccess { emitSnackbar("দোকানের সেটিংস সাথে সাথে কাস্টমার অ্যাপে আপডেট হয়েছে") }
+            res.onSuccess { emitSnackbar("থিম, পেমেন্ট ও UI কন্ট্রোল সাথে সাথে লাইভ আপডেট হয়েছে!") }
                 .onFailure { emitSnackbar(it.localizedMessage ?: "সেটিংস সংরক্ষণ করা যায়নি") }
         }
     }

@@ -32,6 +32,22 @@ enum class OrderStatus(val labelBn: String) {
     }
 }
 
+enum class PrepaymentWallet(val labelBn: String, val brandLabel: String) {
+    BKASH("বিকাশ", "bKash"),
+    NAGAD("নগদ", "Nagad"),
+    ROCKET("রকেট", "Rocket");
+
+    fun buildPaymentMethodTitle(): String = "প্রিপেমেন্ট - $labelBn (সেন্ড মানি)"
+
+    companion object {
+        const val MERCHANT_SEND_MONEY_NUMBER = "01784636496"
+        const val COD_PAYMENT_METHOD = "ক্যাশ অন ডেলিভারি"
+
+        fun fromRaw(raw: String): PrepaymentWallet =
+            entries.firstOrNull { it.name == raw || it.labelBn == raw } ?: BKASH
+    }
+}
+
 enum class MessageType {
     TEXT, IMAGE, VIDEO, AUDIO;
 
@@ -176,7 +192,12 @@ data class Order(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val locationAddress: String = "",
-    val paymentMethod: String = "ক্যাশ অন ডেলিভারি",
+    val paymentMethod: String = PrepaymentWallet.COD_PAYMENT_METHOD,
+    val paymentType: String = "COD",
+    val paymentWallet: String = "",
+    val paymentNumber: String = "",
+    val paymentSenderPhone: String = "",
+    val paymentTransactionId: String = "",
     val deliveryChargeText: String = "ফ্রি ডেলিভারি",
     val totalAmount: Double = 0.0,
     val itemsSummary: String = "",
@@ -236,14 +257,176 @@ data class OfferBanner(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+enum class AppThemePreset(
+    val key: String,
+    val labelBn: String,
+    val primaryHex: String,
+    val secondaryHex: String,
+    val backgroundLightHex: String,
+    val surfaceLightHex: String,
+    val headerStartHex: String,
+    val headerEndHex: String,
+    val defaultDarkMode: String = "system"
+) {
+    EMERALD(
+        key = "emerald",
+        labelBn = "সতেজ সবুজ",
+        primaryHex = "#15803D",
+        secondaryHex = "#EA580C",
+        backgroundLightHex = "#F4F9F5",
+        surfaceLightHex = "#FFFFFF",
+        headerStartHex = "#0B5D2B",
+        headerEndHex = "#16A34A",
+        defaultDarkMode = "system"
+    ),
+    MIDNIGHT_GOLD(
+        key = "midnight_gold",
+        labelBn = "প্রিমিয়াম গোল্ড",
+        primaryHex = "#F0B90B",
+        secondaryHex = "#0ECB81",
+        backgroundLightHex = "#0B0E11",
+        surfaceLightHex = "#181A20",
+        headerStartHex = "#0B0E11",
+        headerEndHex = "#1E2329",
+        defaultDarkMode = "dark"
+    ),
+    OCEAN_BLUE(
+        key = "ocean_blue",
+        labelBn = "নীল সাগর",
+        primaryHex = "#0284C7",
+        secondaryHex = "#F59E0B",
+        backgroundLightHex = "#F0F9FF",
+        surfaceLightHex = "#FFFFFF",
+        headerStartHex = "#075985",
+        headerEndHex = "#0284C7",
+        defaultDarkMode = "light"
+    ),
+    CRIMSON_SPICE(
+        key = "crimson_spice",
+        labelBn = "স্পাইসি লাল",
+        primaryHex = "#DC2626",
+        secondaryHex = "#F59E0B",
+        backgroundLightHex = "#FEF2F2",
+        surfaceLightHex = "#FFFFFF",
+        headerStartHex = "#7F1D1D",
+        headerEndHex = "#DC2626",
+        defaultDarkMode = "light"
+    ),
+    ROYAL_VIOLET(
+        key = "royal_violet",
+        labelBn = "রয়্যাল বেগুনি",
+        primaryHex = "#7C3AED",
+        secondaryHex = "#10B981",
+        backgroundLightHex = "#F5F3FF",
+        surfaceLightHex = "#FFFFFF",
+        headerStartHex = "#4C1D95",
+        headerEndHex = "#7C3AED",
+        defaultDarkMode = "light"
+    ),
+    CUSTOM(
+        key = "custom",
+        labelBn = "কাস্টম রঙ",
+        primaryHex = "#15803D",
+        secondaryHex = "#EA580C",
+        backgroundLightHex = "#F4F9F5",
+        surfaceLightHex = "#FFFFFF",
+        headerStartHex = "#0B5D2B",
+        headerEndHex = "#16A34A",
+        defaultDarkMode = "system"
+    );
+
+    companion object {
+        fun fromKey(raw: String): AppThemePreset =
+            entries.firstOrNull { it.key.equals(raw.trim(), ignoreCase = true) } ?: EMERALD
+    }
+}
+
+fun sanitizeHexColor(raw: String, fallback: String): String {
+    val clean = raw.trim().uppercase()
+    val normalized = if (clean.startsWith("#")) clean else "#$clean"
+    return if (normalized.matches(Regex("^#([0-9A-F]{6}|[0-9A-F]{8})$"))) {
+        normalized
+    } else {
+        fallback
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class StoreSettings(
     @DocumentId val id: String = "store",
     val shopOpen: Boolean = true,
     val announcementText: String = "",
+    val prepaymentNumber: String = PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER,
+    val enableCod: Boolean = true,
+    val enableBkash: Boolean = true,
+    val bkashNumber: String = PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER,
+    val enableNagad: Boolean = true,
+    val nagadNumber: String = PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER,
+    val enableRocket: Boolean = true,
+    val rocketNumber: String = PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER,
+    val appDownloadUrl: String = "",
+    val themePreset: String = AppThemePreset.EMERALD.key,
+    val darkThemeMode: String = "system",
+    val primaryColorHex: String = AppThemePreset.EMERALD.primaryHex,
+    val secondaryColorHex: String = AppThemePreset.EMERALD.secondaryHex,
+    val backgroundColorHex: String = AppThemePreset.EMERALD.backgroundLightHex,
+    val surfaceColorHex: String = AppThemePreset.EMERALD.surfaceLightHex,
+    val headerStartColorHex: String = AppThemePreset.EMERALD.headerStartHex,
+    val headerEndColorHex: String = AppThemePreset.EMERALD.headerEndHex,
+    val brandTitle: String = "বাজার করুন",
+    val brandSubtitle: String = "টাটকা সবজি • ফ্রি হোম ডেলিভারি",
+    val freeDeliveryBadgeText: String = "ফ্রি ডেলিভারি",
+    val showSearchBar: Boolean = true,
+    val searchPlaceholder: String = "সবজির নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)...",
+    val showOfferBanners: Boolean = true,
+    val showNoticeBanner: Boolean = true,
+    val noticeTitle: String = "দোকানের নোটিশ ও ডেলিভারি তথ্য",
+    val allCategoriesChipLabel: String = "সব সবজি",
+    val shopClosedMessage: String = "দোকান সাময়িকভাবে বন্ধ আছে — শীঘ্রই ডেলিভারি শুরু হবে",
+    val homeProductsTitle: String = "",
+    val cartTitle: String = "আমার বাজারের কার্ট",
+    val latestVersionCode: Long = 1L,
+    val latestVersionName: String = "1.0",
+    val updateReleaseNotes: String = "",
+    val forceUpdate: Boolean = false,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun numberForWallet(wallet: PrepaymentWallet): String = when (wallet) {
+        PrepaymentWallet.BKASH -> bkashNumber.ifBlank { prepaymentNumber }
+        PrepaymentWallet.NAGAD -> nagadNumber.ifBlank { prepaymentNumber }
+        PrepaymentWallet.ROCKET -> rocketNumber.ifBlank { prepaymentNumber }
+    }.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER }
+
+    fun isWalletEnabled(wallet: PrepaymentWallet): Boolean = when (wallet) {
+        PrepaymentWallet.BKASH -> enableBkash
+        PrepaymentWallet.NAGAD -> enableNagad
+        PrepaymentWallet.ROCKET -> enableRocket
+    }
+
+    fun hasAppUpdate(currentVersionCode: Long, currentVersionName: String = ""): Boolean {
+        if (latestVersionCode > currentVersionCode) return true
+        val cleanRemoteName = latestVersionName.trim().removePrefix("v").removePrefix("V")
+        val cleanLocalName = currentVersionName.trim().removePrefix("v").removePrefix("V")
+        return cleanRemoteName.isNotBlank() &&
+            cleanLocalName.isNotBlank() &&
+            compareSemanticVersions(cleanRemoteName, cleanLocalName) > 0
+    }
+}
+
+fun compareSemanticVersions(remote: String, local: String): Int {
+    val remoteParts = remote.trim().removePrefix("v").removePrefix("V")
+        .substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+    val localParts = local.trim().removePrefix("v").removePrefix("V")
+        .substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+    val maxLen = maxOf(remoteParts.size, localParts.size)
+    for (i in 0 until maxLen) {
+        val r = remoteParts.getOrElse(i) { 0 }
+        val l = localParts.getOrElse(i) { 0 }
+        if (r != l) return r.compareTo(l)
+    }
+    return 0
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -261,7 +444,12 @@ data class PendingOrderDraft(
     val addressNote: String,
     val latitude: Double?,
     val longitude: Double?,
-    val locationAddress: String
+    val locationAddress: String,
+    val paymentType: String = "COD",
+    val paymentWallet: String = "",
+    val paymentNumber: String = "",
+    val paymentSenderPhone: String = "",
+    val paymentTransactionId: String = ""
 )
 
 data class SignUpDraft(

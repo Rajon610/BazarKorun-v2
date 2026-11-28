@@ -7,9 +7,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,9 +25,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
@@ -38,6 +43,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,8 +65,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -71,6 +80,8 @@ import com.example.data.model.DeliveryArea
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.model.PendingOrderDraft
+import com.example.data.model.PrepaymentWallet
+import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.formatTaka
 import com.example.data.model.normalizeCustomerPhoneDigits
@@ -79,12 +90,14 @@ import com.example.util.CapturedLocation
 import com.example.util.LocationHelper
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CartCheckoutScreen(
     cartItems: List<CartItem>,
     isAuthenticated: Boolean,
     savedCustomerInfo: SavedCustomerInfo,
     userProfile: UserProfile?,
+    storeSettings: StoreSettings = StoreSettings(),
     defaultName: String,
     myOrders: List<Order>,
     isBusy: Boolean,
@@ -99,7 +112,12 @@ fun CartCheckoutScreen(
         address: String,
         latitude: Double?,
         longitude: Double?,
-        locationAddress: String
+        locationAddress: String,
+        paymentType: String,
+        paymentWallet: String,
+        paymentNumber: String,
+        paymentSenderPhone: String,
+        paymentTransactionId: String
     ) -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
     onCancelOrder: (String) -> Unit,
@@ -109,6 +127,7 @@ fun CartCheckoutScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -136,10 +155,33 @@ fun CartCheckoutScreen(
             } else null
         )
     }
+    val enabledWallets = remember(storeSettings) {
+        PrepaymentWallet.entries.filter { storeSettings.isWalletEnabled(it) }
+    }
+    var isPrepayment by remember { mutableStateOf(!storeSettings.enableCod && enabledWallets.isNotEmpty()) }
+    var selectedWallet by remember {
+        mutableStateOf(enabledWallets.firstOrNull() ?: PrepaymentWallet.BKASH)
+    }
+    LaunchedEffect(storeSettings.enableCod, enabledWallets) {
+        if (isPrepayment && enabledWallets.isNotEmpty() && selectedWallet !in enabledWallets) {
+            selectedWallet = enabledWallets.first()
+        } else if (isPrepayment && enabledWallets.isEmpty() && storeSettings.enableCod) {
+            isPrepayment = false
+        } else if (!isPrepayment && !storeSettings.enableCod && enabledWallets.isNotEmpty()) {
+            isPrepayment = true
+            selectedWallet = enabledWallets.first()
+        }
+    }
+    var senderPhone by remember(savedCustomerInfo.phone) {
+        mutableStateOf(savedCustomerInfo.phone)
+    }
+    var transactionId by remember { mutableStateOf("") }
     var isFetchingLocation by remember { mutableStateOf(false) }
     var isVerifyingSubmit by remember { mutableStateOf(false) }
     var locationError by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
+
+    val sendMoneyNumber = storeSettings.numberForWallet(selectedWallet)
 
     val captureAndAutoSaveLocation: () -> Unit = {
         scope.launch {
@@ -248,7 +290,7 @@ fun CartCheckoutScreen(
     ) {
         item {
             Text(
-                text = "আমার বাজারের কার্ট",
+                text = storeSettings.cartTitle.ifBlank { "আমার বাজারের কার্ট" },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -414,7 +456,7 @@ fun CartCheckoutScreen(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "ফ্রি ডেলিভারি",
+                                    text = storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     fontWeight = FontWeight.Bold,
@@ -438,7 +480,11 @@ fun CartCheckoutScreen(
                                 Text("পেমেন্ট পদ্ধতি", style = MaterialTheme.typography.bodyLarge)
                             }
                             Text(
-                                text = "ক্যাশ অন ডেলিভারি",
+                                text = if (isPrepayment) {
+                                    "${selectedWallet.buildPaymentMethodTitle()} ($sendMoneyNumber)"
+                                } else {
+                                    PrepaymentWallet.COD_PAYMENT_METHOD
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontWeight = FontWeight.Bold
@@ -679,6 +725,236 @@ fun CartCheckoutScreen(
                             }
                         }
 
+                        // Payment Method Selection: COD (Default) + bKash / Nagad / Rocket Prepayment with dedicated numbers
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(14.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AccountBalanceWallet,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "পেমেন্ট পদ্ধতি নির্বাচন করুন",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "ডিফল্ট ক্যাশ অন ডেলিভারি অথবা বিকাশ / নগদ / রকেট বেছে নিন",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (storeSettings.enableCod) {
+                                        val codSelected = !isPrepayment
+                                        Surface(
+                                            onClick = {
+                                                isPrepayment = false
+                                                formError = null
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (codSelected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surface
+                                            },
+                                            border = BorderStroke(
+                                                if (codSelected) 1.5.dp else 1.dp,
+                                                if (codSelected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("payment_cod_chip")
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "ক্যাশ অন ডেলিভারি (বাই ডিফল্ট)",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (codSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Text(
+                                                        text = "সবজি হাতে পেয়ে ডেলিভারিম্যানের কাছে টাকা পরিশোধ করুন",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                if (codSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (enabledWallets.isNotEmpty()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            enabledWallets.forEach { wallet ->
+                                                val walletSelected = isPrepayment && selectedWallet == wallet
+                                                val walletNumber = storeSettings.numberForWallet(wallet)
+                                                Surface(
+                                                    onClick = {
+                                                        isPrepayment = true
+                                                        selectedWallet = wallet
+                                                        formError = null
+                                                    },
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = if (walletSelected) {
+                                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surface
+                                                    },
+                                                    border = BorderStroke(
+                                                        if (walletSelected) 1.5.dp else 1.dp,
+                                                        if (walletSelected) MaterialTheme.colorScheme.secondary
+                                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                                    ),
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("wallet_chip_${wallet.name.lowercase()}")
+                                                ) {
+                                                    Column(
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "${wallet.labelBn} (${wallet.brandLabel})",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (walletSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(
+                                                            text = walletNumber,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (isPrepayment && enabledWallets.isNotEmpty()) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.padding(12.dp)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = "${selectedWallet.labelBn} সেন্ড মানি (Send Money) নাম্বার",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Text(
+                                                            text = sendMoneyNumber,
+                                                            style = MaterialTheme.typography.titleLarge,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                        )
+                                                        Text(
+                                                            text = "${selectedWallet.labelBn} Personal • Send Money",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                                        )
+                                                    }
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            clipboardManager.setText(AnnotatedString(sendMoneyNumber))
+                                                            onShowMessage("সেন্ড মানি নাম্বার কপি হয়েছে: $sendMoneyNumber")
+                                                        },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        modifier = Modifier.testTag("copy_send_money_number_button")
+                                                    ) {
+                                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text("কপি")
+                                                    }
+                                                }
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                                                Text(
+                                                    text = "আপনার ${selectedWallet.labelBn} অ্যাপ থেকে $sendMoneyNumber নাম্বারে মোট ${formatTaka(totalAmount)} সেন্ড মানি (Send Money) করে নিচে প্রেরক নাম্বার ও TrxID দিন।",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                        }
+
+                                        OutlinedTextField(
+                                            value = senderPhone,
+                                            onValueChange = { senderPhone = it; formError = null },
+                                            label = { Text("যে নাম্বার থেকে টাকা পাঠিয়েছেন") },
+                                            placeholder = { Text("প্রেরকের মোবাইল নাম্বার (ঐচ্ছিক)") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("prepay_sender_phone_input")
+                                        )
+                                        OutlinedTextField(
+                                            value = transactionId,
+                                            onValueChange = { transactionId = it; formError = null },
+                                            label = { Text("Transaction ID (TrxID) *") },
+                                            placeholder = { Text("টাকা পাঠানোর পর পাওয়া TrxID লিখুন") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("prepay_trx_id_input")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (formError != null) {
                             Text(
                                 text = formError!!,
@@ -691,12 +967,23 @@ fun CartCheckoutScreen(
                             onClick = {
                                 val cleanName = name.trim()
                                 val cleanPhone = normalizeCustomerPhoneDigits(phone)
+                                val cleanSender = normalizeCustomerPhoneDigits(senderPhone)
+                                val cleanTrx = transactionId.trim()
                                 when {
                                     cleanName.isEmpty() -> formError = "আপনার নাম লিখুন"
                                     cleanPhone.length < 5 -> formError = "সঠিক মোবাইল নাম্বার লিখুন"
+                                    isPrepayment && cleanTrx.length < 4 -> {
+                                        formError = "${selectedWallet.labelBn}-এ সেন্ড মানি করে সঠিক Transaction ID (TrxID) লিখুন"
+                                    }
                                     else -> {
                                         formError = null
                                         val cleanAddress = addressNote.trim()
+                                        val payType = if (isPrepayment) "PREPAYMENT" else "COD"
+                                        val payWallet = if (isPrepayment) selectedWallet.labelBn else ""
+                                        val payNum = if (isPrepayment) sendMoneyNumber else ""
+                                        val paySender = if (isPrepayment) cleanSender else ""
+                                        val payTrx = if (isPrepayment) cleanTrx else ""
+
                                         onSaveLocalCustomerInfo(
                                             SavedCustomerInfo(
                                                 name = cleanName.take(60),
@@ -716,7 +1003,12 @@ fun CartCheckoutScreen(
                                                 cleanAddress,
                                                 capturedLocation?.latitude,
                                                 capturedLocation?.longitude,
-                                                capturedLocation?.addressText.orEmpty()
+                                                capturedLocation?.addressText.orEmpty(),
+                                                payType,
+                                                payWallet,
+                                                payNum,
+                                                paySender,
+                                                payTrx
                                             )
                                         } else {
                                             isVerifyingSubmit = true
@@ -728,7 +1020,12 @@ fun CartCheckoutScreen(
                                                     addressNote = cleanAddress,
                                                     latitude = capturedLocation?.latitude,
                                                     longitude = capturedLocation?.longitude,
-                                                    locationAddress = capturedLocation?.addressText.orEmpty()
+                                                    locationAddress = capturedLocation?.addressText.orEmpty(),
+                                                    paymentType = payType,
+                                                    paymentWallet = payWallet,
+                                                    paymentNumber = payNum,
+                                                    paymentSenderPhone = paySender,
+                                                    paymentTransactionId = payTrx
                                                 )
                                             )
                                             onGoogleSignInClicked(
@@ -773,7 +1070,11 @@ fun CartCheckoutScreen(
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "অর্ডার কনফার্ম করুন (${formatTaka(totalAmount)})",
+                                    text = if (isPrepayment) {
+                                        "প্রিপেমেন্ট অর্ডার কনফার্ম (${formatTaka(totalAmount)})"
+                                    } else {
+                                        "অর্ডার কনফার্ম করুন (${formatTaka(totalAmount)})"
+                                    },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -859,6 +1160,14 @@ fun CartCheckoutScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        if (order.paymentType == "PREPAYMENT" && order.paymentTransactionId.isNotBlank()) {
+                            Text(
+                                text = "TrxID: ${order.paymentTransactionId}${if (order.paymentSenderPhone.isNotBlank()) " • প্রেরক: ${order.paymentSenderPhone}" else ""}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         if (order.latitude != null && order.longitude != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(

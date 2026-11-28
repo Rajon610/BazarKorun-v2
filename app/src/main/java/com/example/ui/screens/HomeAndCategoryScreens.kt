@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -116,6 +117,7 @@ import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.VegetableProductCard
 import com.example.ui.components.categoryIconFor
 import com.example.ui.components.drawableResForKey
+import com.example.util.AppUpdateInfo
 import com.example.util.MediaHelper
 import kotlinx.coroutines.delay
 
@@ -127,6 +129,8 @@ fun HomeScreen(
     storeSettings: StoreSettings,
     cartItems: List<CartItem>,
     selectedCategoryId: String?,
+    updateInfo: AppUpdateInfo? = null,
+    onUpdateAppClick: () -> Unit = {},
     onSelectCategory: (String?) -> Unit,
     onProductClick: (Product) -> Unit,
     onAddProduct: (Product) -> Unit,
@@ -141,7 +145,7 @@ fun HomeScreen(
         cartItems.associate { it.product.id to it.quantity }
     }
 
-    val trimmedQuery = searchQuery.trim()
+    val trimmedQuery = if (storeSettings.showSearchBar) searchQuery.trim() else ""
     val filteredProducts = remember(products, selectedCategoryId, trimmedQuery) {
         products.filter { prod ->
             val matchesCat = selectedCategoryId == null || prod.categoryId == selectedCategoryId
@@ -153,50 +157,58 @@ fun HomeScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Pinned top search bar
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            tonalElevation = 1.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("সবজির নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)...") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "সবজি খুঁজুন",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { searchQuery = "" },
-                            modifier = Modifier.testTag("home_search_clear")
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "সার্চ মুছুন")
+        // Pinned top search bar (remotely toggleable & customizable from Admin Controls)
+        if (storeSettings.showSearchBar) {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            storeSettings.searchPlaceholder.ifBlank {
+                                "সবজির নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)..."
+                            }
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "সবজি খুঁজুন",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.testTag("home_search_clear")
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "সার্চ মুছুন")
+                            }
                         }
-                    }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = { keyboardController?.hide() }
-                ),
-                shape = RoundedCornerShape(18.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("home_search_input")
-            )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { keyboardController?.hide() }
+                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("home_search_input")
+                )
+            }
         }
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -213,6 +225,70 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
+                if (updateInfo?.isUpdateAvailable == true) {
+                    item(span = { GridItemSpan(columns) }) {
+                        Surface(
+                            onClick = onUpdateAppClick,
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 52.dp)
+                                .testTag("home_in_app_update_banner")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = "অ্যাপ আপডেট",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "নতুন অ্যাপ আপডেট (v${updateInfo.latestVersionName})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = updateInfo.releaseNotes.ifBlank {
+                                                "ট্যাপ করে সরাসরি নতুন ভার্সন ডাউনলোড ও আপডেট করুন"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = "আপডেট",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (!storeSettings.shopOpen) {
                     item(span = { GridItemSpan(columns) }) {
                         Surface(
@@ -232,7 +308,9 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "দোকান সাময়িকভাবে বন্ধ আছে — শীঘ্রই ডেলিভারি শুরু হবে",
+                                    text = storeSettings.shopClosedMessage.ifBlank {
+                                        "দোকান সাময়িকভাবে বন্ধ আছে — শীঘ্রই ডেলিভারি শুরু হবে"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     fontWeight = FontWeight.SemiBold
@@ -242,7 +320,7 @@ fun HomeScreen(
                     }
                 }
 
-                if (trimmedQuery.isBlank()) {
+                if (trimmedQuery.isBlank() && storeSettings.showOfferBanners) {
                     item(span = { GridItemSpan(columns) }) {
                         HeroBannerSlideshow(
                             banners = banners,
@@ -256,7 +334,7 @@ fun HomeScreen(
                             }
                         )
                     }
-                } else {
+                } else if (trimmedQuery.isNotBlank()) {
                     item(span = { GridItemSpan(columns) }) {
                         Text(
                             text = "\"$trimmedQuery\" — ${filteredProducts.size} টি সবজি পাওয়া গেছে",
@@ -276,7 +354,7 @@ fun HomeScreen(
                         FilterChip(
                             selected = selectedCategoryId == null,
                             onClick = { onSelectCategory(null) },
-                            label = { Text("সব সবজি") },
+                            label = { Text(storeSettings.allCategoriesChipLabel.ifBlank { "সব সবজি" }) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary
@@ -309,7 +387,7 @@ fun HomeScreen(
                 }
             }
 
-            if (storeSettings.announcementText.isNotBlank() && trimmedQuery.isBlank()) {
+            if (storeSettings.showNoticeBanner && storeSettings.announcementText.isNotBlank() && trimmedQuery.isBlank()) {
                 item(span = { GridItemSpan(columns) }) {
                     Surface(
                         onClick = { showNoticeDialog = true },
@@ -347,7 +425,7 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = "দোকানের নোটিশ ও ডেলিভারি তথ্য",
+                                        text = storeSettings.noticeTitle.ifBlank { "দোকানের নোটিশ ও ডেলিভারি তথ্য" },
                                         style = MaterialTheme.typography.labelLarge,
                                         color = Color(0xFFF0B90B),
                                         fontWeight = FontWeight.Bold
@@ -376,6 +454,18 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+            }
+
+            if (storeSettings.homeProductsTitle.isNotBlank()) {
+                item(span = { GridItemSpan(columns) }) {
+                    Text(
+                        text = storeSettings.homeProductsTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
                 }
             }
 
@@ -447,7 +537,7 @@ fun HomeScreen(
             },
             title = {
                 Text(
-                    text = "দোকানের নোটিশ ও ঘোষণা",
+                    text = storeSettings.noticeTitle.ifBlank { "দোকানের নোটিশ ও ঘোষণা" },
                     fontWeight = FontWeight.Bold
                 )
             },

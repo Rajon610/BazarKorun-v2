@@ -166,7 +166,7 @@ fun AdminPanelScreen(
     onSetThreadSeen: (String, Boolean) -> Unit,
     onDeleteMessage: (String, String) -> Unit,
     onSendAdminMessage: (String, String, String, MessageType, String, String?, String?, String?) -> Unit,
-    onSaveStoreSettings: (Boolean, String) -> Unit,
+    onSaveStoreSettings: (StoreSettings) -> Unit,
     onSaveBanner: (
         String?, String, String, String, String, String?, String?, String, Boolean, Long, () -> Unit
     ) -> Unit,
@@ -969,6 +969,34 @@ private fun AdminOrdersTab(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (order.paymentType == "PREPAYMENT") {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "পেমেন্ট: ${order.paymentMethod}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (order.paymentType == "PREPAYMENT") {
+                                    Text(
+                                        text = "TrxID: ${order.paymentTransactionId.ifBlank { "দেওয়া হয়নি" }}${if (order.paymentSenderPhone.isNotBlank()) " • প্রেরক: ${order.paymentSenderPhone}" else ""}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
 
                         Text(
                             text = "স্ট্যাটাস পরিবর্তন করুন:",

@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -24,30 +28,38 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,25 +71,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.credentials.CredentialManager
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.DefaultCatalog
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.auth.signOutUser
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.DeliveryArea
+import com.example.data.model.PrepaymentWallet
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
+import com.example.ui.components.ApkShaFingerprintCard
 import com.example.ui.components.SavedCustomerProfileCard
 import com.example.ui.theme.BinanceCardAlt
 import com.example.ui.theme.BinanceCharcoal
@@ -88,10 +109,13 @@ import com.example.ui.theme.BinanceObsidian
 import com.example.ui.theme.BinanceTextMuted
 import com.example.ui.theme.BinanceTextPrimary
 import com.example.ui.theme.ErrorCrimson
+import com.example.util.AppUpdateInfo
+import com.example.util.QrCodeGenerator
 
 private enum class SettingsModal {
     ACCOUNT_INFO,
     ADDRESS_BOOK,
+    INVITE,
     MERCHANT_CONSOLE,
     POLICIES,
     HELP,
@@ -111,7 +135,10 @@ fun ProfileScreen(
     isAdmin: Boolean,
     isAdminMode: Boolean,
     isBusy: Boolean,
+    updateInfo: AppUpdateInfo? = null,
+    onCheckForUpdate: () -> Unit = {},
     onToggleAdminMode: (Boolean) -> Unit,
+    onOpenAdminControls: () -> Unit = {},
     onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onClearLocalCustomerInfo: () -> Unit,
     onSaveProfile: (name: String, phone: String, area: DeliveryArea?, address: String) -> Unit,
@@ -131,28 +158,15 @@ fun ProfileScreen(
     var showNoticeDialog by remember { mutableStateOf(false) }
     var activeModal by remember { mutableStateOf<SettingsModal?>(null) }
 
-    val triggerAdminGoogleLogin: () -> Unit = {
-        onAdminSignInRequested()
-        onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onAuthError = onAuthError,
-            scope = scope,
-            onAuthCancelled = {
-                onAuthError("১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। ব্রাউজার দিয়ে সহজ লগইন ব্যবহার করুন।")
-            }
-        )
+    val resolvedDownloadUrl = storeSettings.appDownloadUrl.ifBlank {
+        DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL
     }
-
-    val triggerAdminWebOAuthLogin: () -> Unit = {
-        onAdminSignInRequested()
-        onGoogleWebOAuthClicked(
-            context = context,
-            onAuthSuccess = onAuthSuccess,
-            onAuthError = onAuthError,
-            scope = scope
-        )
+    val walletSummaryLines = buildList {
+        if (storeSettings.enableBkash) add("বিকাশ: ${storeSettings.numberForWallet(PrepaymentWallet.BKASH)}")
+        if (storeSettings.enableNagad) add("নগদ: ${storeSettings.numberForWallet(PrepaymentWallet.NAGAD)}")
+        if (storeSettings.enableRocket) add("রকেট: ${storeSettings.numberForWallet(PrepaymentWallet.ROCKET)}")
+    }.joinToString(" • ").ifBlank {
+        PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER
     }
 
     val displayName = savedCustomerInfo.name.ifBlank {
@@ -367,6 +381,128 @@ fun ProfileScreen(
                                 )
                             }
                         }
+
+                        // Invite Friends & QR Code CTA button inside Profile ('আমি')
+                        Surface(
+                            onClick = { activeModal = SettingsModal.INVITE },
+                            shape = RoundedCornerShape(16.dp),
+                            color = BinanceEmerald.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, BinanceEmerald.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("profile_invite_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = BinanceEmerald.copy(alpha = 0.2f),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.QrCode2,
+                                            contentDescription = "অ্যাপ ইনভাইট QR কোড",
+                                            tint = BinanceEmerald,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = BinanceTextPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "QR কোড স্ক্যান বা শেয়ার লিঙ্ক দিয়ে অ্যাপ ডাউনলোড",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BinanceEmerald,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = BinanceEmerald
+                                )
+                            }
+                        }
+
+                        // Check & Install In-App Update CTA button inside Profile ('আমি')
+                        Surface(
+                            onClick = onCheckForUpdate,
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (updateInfo?.isUpdateAvailable == true) {
+                                BinanceGold.copy(alpha = 0.16f)
+                            } else {
+                                BinanceCardAlt
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (updateInfo?.isUpdateAvailable == true) BinanceGold.copy(alpha = 0.65f)
+                                else BinanceDivider
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("profile_check_update_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = BinanceGold.copy(alpha = 0.18f),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SystemUpdate,
+                                            contentDescription = "অ্যাপ আপডেট",
+                                            tint = BinanceGold,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (updateInfo?.isUpdateAvailable == true) {
+                                            "নতুন আপডেট পাওয়া গেছে (v${updateInfo.latestVersionName})"
+                                        } else {
+                                            "অ্যাপ আপডেট চেক করুন"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = BinanceTextPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (updateInfo?.isUpdateAvailable == true) {
+                                            "ট্যাপ করে অ্যাপের ভেতর থেকেই সরাসরি আপডেট করুন"
+                                        } else {
+                                            "বর্তমান ভার্সন: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (updateInfo?.isUpdateAvailable == true) BinanceGold else BinanceTextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = BinanceGold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -525,7 +661,7 @@ fun ProfileScreen(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "বাজার করুন • ফ্রি হোম ডেলিভারি (ক্যাশ অন ডেলিভারি)",
+                        text = "বাজার করুন • ফ্রি হোম ডেলিভারি (ক্যাশ অন ডেলিভারি ও প্রিপেমেন্ট)",
                         style = MaterialTheme.typography.labelSmall,
                         color = BinanceTextMuted.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center
@@ -595,96 +731,173 @@ fun ProfileScreen(
         )
     }
 
+    // Full-screen persistent Menu Dialog: stays open until explicit Back press or Back arrow tap
     if (showMenuSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showMenuSheet = false },
-            sheetState = sheetState,
-            containerColor = BinanceCharcoal,
-            contentColor = BinanceTextPrimary
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 28.dp)
-            ) {
-                Text(
-                    text = "মেনু ও সেটিংস",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = BinanceGold,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = BinanceCardAlt,
-                    border = BorderStroke(1.dp, BinanceDivider),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsListRow(
-                            title = "আমার তথ্য",
-                            subtitle = savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() }
-                                .takeIf { it.isNotBlank() }
-                                ?.let { "নাম ও মোবাইল: $it" }
-                                ?: "নাম ও মোবাইল নাম্বার সংরক্ষণ করুন",
-                            testTag = "settings_account_info",
-                            onClick = { showMenuSheet = false; activeModal = SettingsModal.ACCOUNT_INFO }
-                        )
-                        SettingsRowDivider()
-                        SettingsListRow(
-                            title = "Address Book (ঠিকানা বই)",
-                            subtitle = savedCustomerInfo.addressNote.ifBlank {
-                                userProfile?.addressNote.orEmpty()
-                            }.ifBlank { "বাড়ি / রাস্তার ঠিকানা যোগ করুন" },
-                            testTag = "settings_address_book",
-                            onClick = { showMenuSheet = false; activeModal = SettingsModal.ADDRESS_BOOK }
-                        )
-                    }
+        Dialog(
+            onDismissRequest = {
+                if (activeModal == null) {
+                    showMenuSheet = false
                 }
-
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = BinanceCardAlt,
-                    border = BorderStroke(1.dp, BinanceDivider),
-                    modifier = Modifier.fillMaxWidth()
+            },
+            properties = DialogProperties(
+                dismissOnBackPress = true,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            BackHandler(enabled = activeModal == null) {
+                showMenuSheet = false
+            }
+            Surface(
+                color = BinanceObsidian,
+                contentColor = BinanceTextPrimary,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("profile_menu_dialog")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsListRow(
-                            title = "Policies (নীতিমালা)",
-                            subtitle = "ফ্রি ডেলিভারি ও ক্যাশ অন ডেলিভারি শর্তাবলি",
-                            testTag = "settings_policies",
-                            onClick = { showMenuSheet = false; activeModal = SettingsModal.POLICIES }
-                        )
-                        SettingsRowDivider()
-                        SettingsListRow(
-                            title = "Help (সহায়তা)",
-                            subtitle = "অর্ডার ও ডেলিভারি সহায়তা",
-                            testTag = "settings_help",
-                            onClick = { showMenuSheet = false; activeModal = SettingsModal.HELP }
-                        )
-                        SettingsRowDivider()
-                        SettingsListRow(
-                            title = "Feedback (মতামত)",
-                            subtitle = "আপনার মতামত জানান",
-                            testTag = "settings_feedback",
-                            onClick = { showMenuSheet = false; activeModal = SettingsModal.FEEDBACK }
-                        )
-                        SettingsRowDivider()
-                        SettingsListRow(
-                            title = "Merchant Console",
-                            subtitle = if (isAdmin) {
-                                if (isAdminMode) "Active • Tap to manage mode" else "Verified • Tap to open"
-                            } else {
-                                "Authorized store operations"
-                            },
-                            testTag = "settings_security",
-                            onClick = { showMenuSheet = false; activeModal = SettingsModal.MERCHANT_CONSOLE }
-                        )
+                    Surface(
+                        color = BinanceCharcoal,
+                        border = BorderStroke(0.5.dp, BinanceDivider),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
+                        ) {
+                            IconButton(
+                                onClick = { showMenuSheet = false },
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag("profile_menu_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "ফিরে যান",
+                                    tint = BinanceGold
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "মেনু ও সেটিংস",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = BinanceGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "ব্যাকে না গেলে এই মেনু স্বয়ংক্রিয়ভাবে বন্ধ হবে না",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BinanceTextMuted
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = BinanceCardAlt,
+                            border = BorderStroke(1.dp, BinanceDivider),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SettingsListRow(
+                                    title = "আমার তথ্য",
+                                    subtitle = savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() }
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { "নাম ও মোবাইল: $it" }
+                                        ?: "নাম ও মোবাইল নাম্বার সংরক্ষণ করুন",
+                                    testTag = "settings_account_info",
+                                    onClick = { activeModal = SettingsModal.ACCOUNT_INFO }
+                                )
+                                SettingsRowDivider()
+                                SettingsListRow(
+                                    title = "Address Book (ঠিকানা বই)",
+                                    subtitle = savedCustomerInfo.addressNote.ifBlank {
+                                        userProfile?.addressNote.orEmpty()
+                                    }.ifBlank { "বাড়ি / রাস্তার ঠিকানা যোগ করুন" },
+                                    testTag = "settings_address_book",
+                                    onClick = { activeModal = SettingsModal.ADDRESS_BOOK }
+                                )
+                                SettingsRowDivider()
+                                SettingsListRow(
+                                    title = "ইনভাইট ও শেয়ার (QR কোড)",
+                                    subtitle = "অ্যাপ ডাউনলোড লিঙ্ক শেয়ার ও QR কোড স্ক্যান করুন",
+                                    testTag = "settings_invite",
+                                    leadingContent = {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = BinanceEmerald.copy(alpha = 0.16f),
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.QrCode2,
+                                                    contentDescription = null,
+                                                    tint = BinanceEmerald,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onClick = { activeModal = SettingsModal.INVITE }
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = BinanceCardAlt,
+                            border = BorderStroke(1.dp, BinanceDivider),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SettingsListRow(
+                                    title = "Policies (নীতিমালা)",
+                                    subtitle = "ফ্রি ডেলিভারি, COD ও প্রিপেমেন্ট শর্তাবলি",
+                                    testTag = "settings_policies",
+                                    onClick = { activeModal = SettingsModal.POLICIES }
+                                )
+                                SettingsRowDivider()
+                                SettingsListRow(
+                                    title = "Help (সহায়তা)",
+                                    subtitle = "অর্ডার ও ডেলিভারি সহায়তা",
+                                    testTag = "settings_help",
+                                    onClick = { activeModal = SettingsModal.HELP }
+                                )
+                                SettingsRowDivider()
+                                SettingsListRow(
+                                    title = "Feedback (মতামত)",
+                                    subtitle = "আপনার মতামত জানান",
+                                    testTag = "settings_feedback",
+                                    onClick = { activeModal = SettingsModal.FEEDBACK }
+                                )
+                                SettingsRowDivider()
+                                SettingsListRow(
+                                    title = "Merchant Console (এডমিন ও SHA-1)",
+                                    subtitle = if (isAdmin) {
+                                        if (isAdminMode) "Active • ট্যাপ করে পরিবর্তন করুন" else "Verified • এডমিন প্যানেল ও SHA-1"
+                                    } else {
+                                        "এডমিন লগইন ও APK SHA-1 জেনারেটর"
+                                    },
+                                    testTag = "settings_security",
+                                    onClick = { activeModal = SettingsModal.MERCHANT_CONSOLE }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -744,24 +957,44 @@ fun ProfileScreen(
             onDismiss = { activeModal = null }
         )
 
+        SettingsModal.INVITE -> InviteAppDialog(
+            downloadUrl = resolvedDownloadUrl,
+            onDismiss = { activeModal = null },
+            onShowMessage = onShowMessage
+        )
+
         SettingsModal.MERCHANT_CONSOLE -> MerchantConsoleDialog(
             isAuthenticated = isAuthenticated,
             userEmail = userEmail,
             isAdmin = isAdmin,
             isAdminMode = isAdminMode,
-            onAdminSignIn = { activeModal = null; triggerAdminGoogleLogin() },
-            onAdminWebOAuthSignIn = { activeModal = null; triggerAdminWebOAuthLogin() },
-            onSwitchGoogleAccount = {
-                activeModal = null
-                onSwitchAdminAccount(false)
+            onAdminSignInRequested = onAdminSignInRequested,
+            onSwitchGoogleAccount = { useWebOAuth ->
+                onSwitchAdminAccount(useWebOAuth)
             },
-            onToggleAdminMode = { onToggleAdminMode(it); activeModal = null },
+            onToggleAdminMode = {
+                onToggleAdminMode(it)
+                activeModal = null
+                showMenuSheet = false
+            },
+            onOpenAdminControls = {
+                onOpenAdminControls()
+                activeModal = null
+                showMenuSheet = false
+            },
+            onAuthSuccess = {
+                onAuthSuccess()
+                activeModal = null
+                showMenuSheet = false
+            },
+            onAuthError = onAuthError,
+            onShowMessage = onShowMessage,
             onDismiss = { activeModal = null }
         )
 
         SettingsModal.POLICIES -> InfoDialog(
-            title = "নীতিমালা ও ডেলিভারি তথ্য",
-            body = "• ডেলিভারি চার্জ সম্পূর্ণ ফ্রি ডেলিভারি।\n• পেমেন্ট পদ্ধতি: ক্যাশ অন ডেলিভারি।\n• প্রতিটি সবজির নির্ধারিত ন্যূনতম পরিমাণ মেনে সহজেই অর্ডার করা যায়।",
+            title = "নীতিমালা ও পেমেন্ট তথ্য",
+            body = "• ডেলিভারি চার্জ সম্পূর্ণ ${storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" }}।\n• ক্যাশ অন ডেলিভারি (বাই ডিফল্ট): পণ্য হাতে পেয়ে নগদ টাকা পরিশোধ করুন।\n• প্রিপেমেন্ট (সেন্ড মানি): $walletSummaryLines নাম্বারে সেন্ড মানি করে TrxID দিয়ে অর্ডার করুন।",
             onDismiss = { activeModal = null }
         )
 
@@ -769,7 +1002,11 @@ fun ProfileScreen(
             title = "সহায়তা (Help)",
             body = "অর্ডার, ডেলিভারি সময় বা পণ্যের মান সম্পর্কে জানতে সরাসরি মেসেজ পাঠাতে পারেন।",
             actionLabel = "মেসেজ পাঠান",
-            onAction = { activeModal = null; onOpenMessages() },
+            onAction = {
+                activeModal = null
+                showMenuSheet = false
+                onOpenMessages()
+            },
             onDismiss = { activeModal = null }
         )
 
@@ -777,7 +1014,11 @@ fun ProfileScreen(
             title = "মতামত (Feedback)",
             body = "আমাদের সবজির মান বা সেবা নিয়ে আপনার যেকোনো মতামত বা পরামর্শ মেসেজ ট্যাবে পাঠান।",
             actionLabel = "মতামত লিখুন",
-            onAction = { activeModal = null; onOpenMessages() },
+            onAction = {
+                activeModal = null
+                showMenuSheet = false
+                onOpenMessages()
+            },
             onDismiss = { activeModal = null }
         )
 
@@ -957,48 +1198,311 @@ private fun AddressBookDialog(
 }
 
 @Composable
+private fun InviteAppDialog(
+    downloadUrl: String,
+    onDismiss: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val resolvedUrl = downloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL }
+    val qrBitmap = remember(resolvedUrl) { QrCodeGenerator.generateQrBitmap(resolvedUrl, 640) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.QrCode2,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text("ইনভাইট ও অ্যাপ শেয়ার", fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "GitHub Release ডিরেক্ট APK ডাউনলোড",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+
+                Text(
+                    text = "প্লে স্টোরে না থাকায় নিচের QR কোড স্ক্যান করলে বা ডাউনলোড বাটনে চাপ দিলে GitHub Release থেকে সরাসরি APK ডাউনলোড হবে।",
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.5.dp, BinanceGold.copy(alpha = 0.7f)),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.size(216.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp)
+                    ) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "GitHub রিলিজ APK ডাউনলোড QR কোড",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("invite_qr_image")
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = resolvedUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            clipboardManager.setText(AnnotatedString(resolvedUrl))
+                            onShowMessage("GitHub ডিরেক্ট ডাউনলোড লিঙ্ক কপি হয়েছে!")
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("invite_copy_link_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("লিঙ্ক কপি", maxLines = 1)
+                    }
+
+                    Button(
+                        onClick = {
+                            val shareText = "টাটকা সবজি ও ফ্রি হোম ডেলিভারি পেতে \"বাজার করুন\" অ্যাপটি সরাসরি ডাউনলোড করুন (GitHub Release APK):\n$resolvedUrl"
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "বাজার করুন অ্যাপ ডাউনলোড করুন")
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "অ্যাপ ইনভাইট শেয়ার করুন"))
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("invite_share_button")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("শেয়ার করুন", maxLines = 1)
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(resolvedUrl)))
+                        }.onFailure {
+                            onShowMessage("ব্রাউজার খোলা যায়নি, লিঙ্ক কপি করে ডাউনলোড করুন")
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("invite_direct_download_button")
+                ) {
+                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("ডিরেক্ট APK ডাউনলোড খুলুন")
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "APK ইনস্টল করার সময় Play Protect সতর্কতা দেখালে 'Got it' না চেপে 'Install anyway'-তে ট্যাপ করুন।",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("বন্ধ করুন")
+            }
+        }
+    )
+}
+
+@Composable
 private fun MerchantConsoleDialog(
     isAuthenticated: Boolean,
     userEmail: String,
     isAdmin: Boolean,
     isAdminMode: Boolean,
-    onAdminSignIn: () -> Unit,
-    onAdminWebOAuthSignIn: () -> Unit,
-    onSwitchGoogleAccount: () -> Unit,
+    onAdminSignInRequested: () -> Unit,
+    onSwitchGoogleAccount: (Boolean) -> Unit,
     onToggleAdminMode: (Boolean) -> Unit,
+    onOpenAdminControls: () -> Unit,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var isOneTapBusy by remember { mutableStateOf(false) }
+    var isWebBusy by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Merchant Console", fontWeight = FontWeight.Bold) },
+        title = { Text("Merchant Console ও SHA-1", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 if (userEmail.isNotBlank()) {
                     Text(
                         text = "Signed in: $userEmail",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+
+                if (!loginError.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = loginError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
                 if (!isAuthenticated) {
                     Button(
-                        onClick = onAdminWebOAuthSignIn,
+                        onClick = {
+                            loginError = null
+                            isWebBusy = true
+                            onAdminSignInRequested()
+                            onGoogleWebOAuthClicked(
+                                context = context,
+                                onAuthSuccess = {
+                                    isWebBusy = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isWebBusy = false
+                                    loginError = msg
+                                    onAuthError(msg)
+                                },
+                                scope = scope
+                            )
+                        },
+                        enabled = !isOneTapBusy && !isWebBusy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("merchant_web_oauth_button")
                     ) {
-                        Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("ব্রাউজার দিয়ে Merchant লগইন")
+                        if (isWebBusy) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("ব্রাউজার দিয়ে Merchant লগইন")
+                        }
                     }
                     OutlinedButton(
-                        onClick = onAdminSignIn,
+                        onClick = {
+                            loginError = null
+                            isOneTapBusy = true
+                            onAdminSignInRequested()
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = {
+                                    isOneTapBusy = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isOneTapBusy = false
+                                    loginError = msg
+                                    onAuthError(msg)
+                                },
+                                scope = scope,
+                                onAuthCancelled = {
+                                    isOneTapBusy = false
+                                    val msg = "১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। নিচের ব্রাউজার লগইন ব্যবহার করুন অথবা SHA-1 কপি করে Firebase-এ বসান।"
+                                    loginError = msg
+                                    onAuthError(msg)
+                                }
+                            )
+                        },
+                        enabled = !isOneTapBusy && !isWebBusy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("merchant_one_tap_button")
                     ) {
-                        Text("১-ট্যাপ Google লগইন")
+                        if (isOneTapBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("১-ট্যাপ Google লগইন")
+                        }
                     }
                 } else if (isAdmin) {
                     Button(
@@ -1008,19 +1512,45 @@ private fun MerchantConsoleDialog(
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("merchant_toggle_mode_button")
                     ) {
-                        Text(if (isAdminMode) "Switch to Storefront" else "Open Merchant Console")
+                        Text(if (isAdminMode) "কাস্টমার ভিউতে ফিরুন" else "এডমিন প্যানেল খুলুন")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAdminControls,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("merchant_open_theme_controls_button")
+                    ) {
+                        Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("থিম, পেমেন্ট ও UI কন্ট্রোল")
                     }
                 } else {
+                    Button(
+                        onClick = { onSwitchGoogleAccount(true) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("merchant_switch_web_button")
+                    ) {
+                        Text("ব্রাউজার দিয়ে Merchant Gmail লগইন")
+                    }
                     OutlinedButton(
-                        onClick = onSwitchGoogleAccount,
+                        onClick = { onSwitchGoogleAccount(false) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("merchant_switch_account_button")
                     ) {
-                        Text("Authorized Merchant Gmail লগইন")
+                        Text("১-ট্যাপ Authorized Gmail পরিবর্তন")
                     }
                 }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                ApkShaFingerprintCard(
+                    onCopiedMessage = onShowMessage
+                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("বন্ধ করুন") } }

@@ -47,8 +47,11 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -58,6 +61,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +91,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.DefaultCatalog
 import com.example.data.auth.attemptAutoSignIn
@@ -120,9 +125,13 @@ import com.example.ui.screens.CustomerInboxScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ProductDetailSheet
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.theme.BazarKorunTheme
 import com.example.ui.theme.BinanceEmerald
 import com.example.ui.theme.BinanceGold
 import com.example.ui.theme.BinanceObsidian
+import com.example.ui.theme.parseHexColorOrNull
+import com.example.util.AppUpdateHelper
+import com.example.util.AppUpdateInfo
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -326,7 +335,7 @@ private fun GuestBazarShell(
             cartController.setProductQuantity(prod, qty)
             scope.launch { snackbarHostState.showSnackbar("${prod.name} কার্টে আপডেট হয়েছে") }
         },
-        onPlaceOrder = { _, _, _, _, _, _, _ -> },
+        onPlaceOrder = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
         onCancelOrder = {},
         onSaveProfile = { _, _, _, _ -> },
         onToggleAdminMode = {},
@@ -348,7 +357,7 @@ private fun GuestBazarShell(
         onDeleteMessage = { _, _ -> },
         onSendCustomerMessage = { _, _, _, _, _ -> },
         onSendAdminMessage = { _, _, _, _, _, _, _, _ -> },
-        onSaveStoreSettings = { _, _ -> },
+        onSaveStoreSettings = { _ -> },
         onSaveBanner = { _, _, _, _, _, _, _, _, _, _, _ -> },
         onDeleteBanner = {},
         onGrantAdminAccess = { _, _ -> },
@@ -360,7 +369,8 @@ private fun GuestBazarShell(
         onClearLocalCustomerInfo = onClearLocalCustomerInfo,
         onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
         onAdminSignInRequested = onAdminSignInRequested,
-        onSwitchAdminAccount = onSwitchAdminAccount
+        onSwitchAdminAccount = onSwitchAdminAccount,
+        onOpenAdminControls = {}
     )
 }
 
@@ -433,6 +443,11 @@ private fun AuthenticatedBazarShell(
                 latitude = draft.latitude,
                 longitude = draft.longitude,
                 locationAddress = draft.locationAddress,
+                paymentType = draft.paymentType,
+                paymentWallet = draft.paymentWallet,
+                paymentNumber = draft.paymentNumber,
+                paymentSenderPhone = draft.paymentSenderPhone,
+                paymentTransactionId = draft.paymentTransactionId,
                 onSuccess = {}
             )
             onClearPendingOrderDraft()
@@ -532,7 +547,7 @@ private fun AuthenticatedBazarShell(
             cartController.setProductQuantity(prod, qty)
             scope.launch { snackbarHostState.showSnackbar("${prod.name} কার্টে আপডেট হয়েছে") }
         },
-        onPlaceOrder = { name, phone, area, addr, lat, lng, locAddr ->
+        onPlaceOrder = { name, phone, area, addr, lat, lng, locAddr, payType, payWallet, payNumber, senderPhone, trxId ->
             viewModel.placeOrder(
                 customerName = name,
                 customerPhone = phone,
@@ -541,6 +556,11 @@ private fun AuthenticatedBazarShell(
                 latitude = lat,
                 longitude = lng,
                 locationAddress = locAddr,
+                paymentType = payType,
+                paymentWallet = payWallet,
+                paymentNumber = payNumber,
+                paymentSenderPhone = senderPhone,
+                paymentTransactionId = trxId,
                 onSuccess = {}
             )
         },
@@ -617,7 +637,9 @@ private fun AuthenticatedBazarShell(
                 mediaName = mediaName
             )
         },
-        onSaveStoreSettings = { open, notice -> viewModel.saveStoreSettings(open, notice) },
+        onSaveStoreSettings = { settings ->
+            viewModel.saveStoreSettings(settings)
+        },
         onSaveBanner = { id, t, s, b, img, b64, pId, acc, act, ord, done ->
             viewModel.saveBanner(id, t, s, b, img, b64, pId, acc, act, ord, done)
         },
@@ -631,7 +653,11 @@ private fun AuthenticatedBazarShell(
         onClearLocalCustomerInfo = onClearLocalCustomerInfo,
         onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
         onAdminSignInRequested = onAdminSignInRequested,
-        onSwitchAdminAccount = onSwitchAdminAccount
+        onSwitchAdminAccount = onSwitchAdminAccount,
+        onOpenAdminControls = {
+            viewModel.setAdminMode(true)
+            adminSubTab = AdminSubTab.CONTROLS
+        }
     )
 }
 
@@ -669,7 +695,7 @@ private fun BazarScaffoldShell(
     onRemoveCart: (String) -> Unit,
     onAddCartProduct: (Product) -> Unit,
     onSetCartQuantity: (Product, Int) -> Unit,
-    onPlaceOrder: (String, String, com.example.data.model.DeliveryArea?, String, Double?, Double?, String) -> Unit,
+    onPlaceOrder: (String, String, com.example.data.model.DeliveryArea?, String, Double?, Double?, String, String, String, String, String, String) -> Unit,
     onCancelOrder: (String) -> Unit,
     onSaveProfile: (String, String, com.example.data.model.DeliveryArea?, String) -> Unit,
     onToggleAdminMode: (Boolean) -> Unit,
@@ -694,7 +720,7 @@ private fun BazarScaffoldShell(
     onDeleteMessage: (String, String) -> Unit,
     onSendCustomerMessage: (MessageType, String, String?, String?, String?) -> Unit,
     onSendAdminMessage: (String, String, String, MessageType, String, String?, String?, String?) -> Unit,
-    onSaveStoreSettings: (Boolean, String) -> Unit,
+    onSaveStoreSettings: (StoreSettings) -> Unit,
     onSaveBanner: (
         String?, String, String, String, String, String?, String?, String, Boolean, Long, () -> Unit
     ) -> Unit,
@@ -708,11 +734,37 @@ private fun BazarScaffoldShell(
     onClearLocalCustomerInfo: () -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
     onAdminSignInRequested: () -> Unit,
-    onSwitchAdminAccount: (Boolean) -> Unit
+    onSwitchAdminAccount: (Boolean) -> Unit,
+    onOpenAdminControls: () -> Unit
 ) {
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
     var detailProduct by remember { mutableStateOf<Product?>(null) }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var githubUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var updatePromptDismissed by remember { mutableStateOf(false) }
+    var forceShowUpdateDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(storeSettings.appDownloadUrl) {
+        githubUpdateInfo = AppUpdateHelper.checkGitHubReleaseUpdate(
+            downloadUrl = storeSettings.appDownloadUrl,
+            currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+            currentVersionName = BuildConfig.VERSION_NAME
+        )
+    }
+
+    val storeUpdateInfo = remember(storeSettings) {
+        AppUpdateHelper.resolveFromStoreSettings(
+            storeSettings = storeSettings,
+            currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+            currentVersionName = BuildConfig.VERSION_NAME
+        )
+    }
+    val activeUpdateInfo = remember(storeUpdateInfo, githubUpdateInfo) {
+        AppUpdateHelper.mergeUpdateInfo(storeUpdateInfo, githubUpdateInfo)
+    }
 
     if (currentTab != AppTab.HOME && !isAdminMode) {
         BackHandler { currentTab = AppTab.HOME }
@@ -724,17 +776,19 @@ private fun BazarScaffoldShell(
     val adminUnreadTotal = remember(adminThreads) { adminThreads.sumOf { it.unreadByAdmin }.toInt() }
     val customerUnread = (myThread?.unreadByCustomer ?: 0L).toInt()
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.navigationBars,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            FullWidthBrandHeader(
-                isAdmin = isAdmin,
-                isAdminMode = isAdminMode,
-                adminUnreadTotal = adminUnreadTotal,
-                onToggleAdminMode = { onToggleAdminMode(!isAdminMode) }
-            )
-        },
+    BazarKorunTheme(storeSettings = storeSettings) {
+        Scaffold(
+            contentWindowInsets = WindowInsets.navigationBars,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                FullWidthBrandHeader(
+                    storeSettings = storeSettings,
+                    isAdmin = isAdmin,
+                    isAdminMode = isAdminMode,
+                    adminUnreadTotal = adminUnreadTotal,
+                    onToggleAdminMode = { onToggleAdminMode(!isAdminMode) }
+                )
+            },
         bottomBar = {
             if (!isAdminMode) {
                 NavigationBar {
@@ -829,6 +883,12 @@ private fun BazarScaffoldShell(
                         storeSettings = storeSettings,
                         cartItems = cartItems,
                         selectedCategoryId = selectedCategoryId,
+                        updateInfo = activeUpdateInfo,
+                        onUpdateAppClick = {
+                            if (!AppUpdateHelper.openUpdateDownload(context, activeUpdateInfo.downloadUrl)) {
+                                forceShowUpdateDialog = true
+                            }
+                        },
                         onSelectCategory = { selectedCategoryId = it },
                         onProductClick = { detailProduct = it },
                         onAddProduct = onAddCartProduct,
@@ -850,6 +910,7 @@ private fun BazarScaffoldShell(
                         isAuthenticated = isAuthenticated,
                         savedCustomerInfo = savedCustomerInfo,
                         userProfile = userProfile,
+                        storeSettings = storeSettings,
                         defaultName = defaultName,
                         myOrders = myOrders,
                         isBusy = isBusy,
@@ -886,7 +947,25 @@ private fun BazarScaffoldShell(
                         isAdmin = isAdmin,
                         isAdminMode = isAdminMode,
                         isBusy = isBusy,
+                        updateInfo = activeUpdateInfo,
+                        onCheckForUpdate = {
+                            scope.launch {
+                                val remoteGitHub = AppUpdateHelper.checkGitHubReleaseUpdate(
+                                    downloadUrl = storeSettings.appDownloadUrl,
+                                    currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                                    currentVersionName = BuildConfig.VERSION_NAME
+                                )
+                                githubUpdateInfo = remoteGitHub
+                                val merged = AppUpdateHelper.mergeUpdateInfo(storeUpdateInfo, remoteGitHub)
+                                if (merged.isUpdateAvailable) {
+                                    forceShowUpdateDialog = true
+                                } else {
+                                    onShowMessage("আপনার অ্যাপটি সর্বশেষ ভার্সনে (v${BuildConfig.VERSION_NAME}) আছে")
+                                }
+                            }
+                        },
                         onToggleAdminMode = onToggleAdminMode,
+                        onOpenAdminControls = onOpenAdminControls,
                         onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
                         onClearLocalCustomerInfo = onClearLocalCustomerInfo,
                         onSaveProfile = onSaveProfile,
@@ -944,19 +1023,119 @@ private fun BazarScaffoldShell(
             }
         )
     }
+
+    val shouldShowUpdateDialog = !isAdminMode && activeUpdateInfo.isUpdateAvailable &&
+        (forceShowUpdateDialog || activeUpdateInfo.isForceUpdate || !updatePromptDismissed)
+
+    if (shouldShowUpdateDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!activeUpdateInfo.isForceUpdate) {
+                    updatePromptDismissed = true
+                    forceShowUpdateDialog = false
+                }
+            },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = "নতুন অ্যাপ আপডেট পাওয়া গেছে!",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "বর্তমান: v${BuildConfig.VERSION_NAME}  →  নতুন: v${activeUpdateInfo.latestVersionName}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    if (activeUpdateInfo.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = activeUpdateInfo.releaseNotes,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    } else {
+                        Text(
+                            text = "নতুন ফিচার, দ্রুত গতি ও আরও উন্নত অভিজ্ঞতা পেতে এক্ষুণি আপডেট করুন।",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "ইনস্টলের সময় Play Protect সতর্কতা দেখালে 'Got it' না দিয়ে উপরের 'Install anyway'-তে ট্যাপ করুন।",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val opened = AppUpdateHelper.openUpdateDownload(context, activeUpdateInfo.downloadUrl)
+                        if (!opened) {
+                            onShowMessage("আপডেট লিঙ্ক খোলা যায়নি")
+                        }
+                        if (!activeUpdateInfo.isForceUpdate) {
+                            updatePromptDismissed = true
+                            forceShowUpdateDialog = false
+                        }
+                    },
+                    modifier = Modifier.testTag("in_app_update_confirm_button")
+                ) {
+                    Text("এখনই আপডেট করুন")
+                }
+            },
+            dismissButton = {
+                if (!activeUpdateInfo.isForceUpdate) {
+                    TextButton(
+                        onClick = {
+                            updatePromptDismissed = true
+                            forceShowUpdateDialog = false
+                        },
+                        modifier = Modifier.testTag("in_app_update_later_button")
+                    ) {
+                        Text("পরে করব")
+                    }
+                }
+            }
+        )
+    }
+    }
 }
 
 @Composable
 private fun FullWidthBrandHeader(
+    storeSettings: StoreSettings,
     isAdmin: Boolean,
     isAdminMode: Boolean,
     adminUnreadTotal: Int,
     onToggleAdminMode: () -> Unit
 ) {
+    val headerStart = parseHexColorOrNull(storeSettings.headerStartColorHex) ?: Color(0xFF0B5D2B)
+    val headerEnd = parseHexColorOrNull(storeSettings.headerEndColorHex) ?: Color(0xFF16A34A)
     val gradient = if (isAdminMode) {
         Brush.horizontalGradient(listOf(Color(0xFF0F3D2E), Color(0xFF14532D), Color(0xFF1E3A8A)))
     } else {
-        Brush.horizontalGradient(listOf(Color(0xFF0B5D2B), Color(0xFF15803D), Color(0xFF16A34A)))
+        Brush.horizontalGradient(listOf(headerStart, headerEnd))
     }
 
     Surface(
@@ -1014,7 +1193,7 @@ private fun FullWidthBrandHeader(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isAdminMode) "এডমিন প্যানেল" else "বাজার করুন",
+                        text = if (isAdminMode) "এডমিন প্যানেল" else storeSettings.brandTitle.ifBlank { "বাজার করুন" },
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -1022,7 +1201,11 @@ private fun FullWidthBrandHeader(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isAdminMode) "লাইভ ম্যানেজমেন্ট ও অটো সিঙ্ক" else "টাটকা সবজি • ফ্রি হোম ডেলিভারি",
+                        text = if (isAdminMode) {
+                            "লাইভ ম্যানেজমেন্ট ও অটো সিঙ্ক"
+                        } else {
+                            storeSettings.brandSubtitle.ifBlank { "টাটকা সবজি • ফ্রি হোম ডেলিভারি" }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFDCFCE7),
                         maxLines = 1,
@@ -1056,7 +1239,7 @@ private fun FullWidthBrandHeader(
                             Icon(
                                 imageVector = if (isAdminMode) Icons.Rounded.Storefront else Icons.Rounded.AdminPanelSettings,
                                 contentDescription = "প্যানেল পরিবর্তন",
-                                tint = Color(0xFF0B5D2B),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1064,7 +1247,7 @@ private fun FullWidthBrandHeader(
                         Text(
                             text = if (isAdminMode) "কাস্টমার ভিউ" else "Console",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF0B5D2B),
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -1087,7 +1270,7 @@ private fun FullWidthBrandHeader(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "ফ্রি ডেলিভারি",
+                            text = storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" },
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             fontWeight = FontWeight.SemiBold

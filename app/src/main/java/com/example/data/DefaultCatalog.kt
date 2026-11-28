@@ -6,9 +6,32 @@ import com.example.data.model.Product
 import com.example.data.model.StoreSettings
 
 object DefaultCatalog {
+    const val DEFAULT_APP_DOWNLOAD_URL =
+        "https://github.com/bazar-korun/app/releases/latest/download/app-debug.apk"
+
+    fun buildGitHubReleaseDirectUrl(ownerAndRepo: String, apkFileName: String = "app-debug.apk"): String {
+        val cleanedRepo = ownerAndRepo
+            .trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .trim('/')
+            .substringBefore("/releases")
+        val cleanApk = apkFileName.trim().ifEmpty { "app-debug.apk" }
+        return if (cleanedRepo.contains("/")) {
+            "https://github.com/$cleanedRepo/releases/latest/download/$cleanApk"
+        } else {
+            DEFAULT_APP_DOWNLOAD_URL
+        }
+    }
+
     val defaultStoreSettings = StoreSettings(
         shopOpen = true,
-        announcementText = "পল্লী বিদ্যুৎ, কবরস্থান রোড, আর ই বি রোড ও বটতলায় সম্পূর্ণ ফ্রি ডেলিভারি চলছে!"
+        announcementText = "পল্লী বিদ্যুৎ, কবরস্থান রোড, আর ই বি রোড ও বটতলায় সম্পূর্ণ ফ্রি ডেলিভারি চলছে!",
+        prepaymentNumber = "01784636496",
+        bkashNumber = "01784636496",
+        nagadNumber = "01784636496",
+        rocketNumber = "01784636496",
+        appDownloadUrl = DEFAULT_APP_DOWNLOAD_URL
     )
 
     val offerBanners = listOf(

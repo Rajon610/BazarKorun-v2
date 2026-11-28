@@ -15,6 +15,7 @@ import com.example.data.model.MessageType
 import com.example.data.model.OfferBanner
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
+import com.example.data.model.PrepaymentWallet
 import com.example.data.model.Product
 import com.example.data.model.SenderRole
 import com.example.data.model.StoreSettings
@@ -516,11 +517,41 @@ class BazarRepository(
             }
             if (!existingSettings.exists()) {
                 val settingsRef = db.collection("appSettings").document("store")
+                val defaults = DefaultCatalog.defaultStoreSettings
                 batch.set(
                     settingsRef,
                     mapOf(
-                        "shopOpen" to DefaultCatalog.defaultStoreSettings.shopOpen,
-                        "announcementText" to DefaultCatalog.defaultStoreSettings.announcementText,
+                        "shopOpen" to defaults.shopOpen,
+                        "announcementText" to defaults.announcementText,
+                        "prepaymentNumber" to defaults.prepaymentNumber,
+                        "enableCod" to defaults.enableCod,
+                        "enableBkash" to defaults.enableBkash,
+                        "bkashNumber" to defaults.bkashNumber,
+                        "enableNagad" to defaults.enableNagad,
+                        "nagadNumber" to defaults.nagadNumber,
+                        "enableRocket" to defaults.enableRocket,
+                        "rocketNumber" to defaults.rocketNumber,
+                        "appDownloadUrl" to defaults.appDownloadUrl,
+                        "themePreset" to defaults.themePreset,
+                        "darkThemeMode" to defaults.darkThemeMode,
+                        "primaryColorHex" to defaults.primaryColorHex,
+                        "secondaryColorHex" to defaults.secondaryColorHex,
+                        "backgroundColorHex" to defaults.backgroundColorHex,
+                        "surfaceColorHex" to defaults.surfaceColorHex,
+                        "headerStartColorHex" to defaults.headerStartColorHex,
+                        "headerEndColorHex" to defaults.headerEndColorHex,
+                        "brandTitle" to defaults.brandTitle,
+                        "brandSubtitle" to defaults.brandSubtitle,
+                        "freeDeliveryBadgeText" to defaults.freeDeliveryBadgeText,
+                        "showSearchBar" to defaults.showSearchBar,
+                        "searchPlaceholder" to defaults.searchPlaceholder,
+                        "showOfferBanners" to defaults.showOfferBanners,
+                        "showNoticeBanner" to defaults.showNoticeBanner,
+                        "noticeTitle" to defaults.noticeTitle,
+                        "allCategoriesChipLabel" to defaults.allCategoriesChipLabel,
+                        "shopClosedMessage" to defaults.shopClosedMessage,
+                        "homeProductsTitle" to defaults.homeProductsTitle,
+                        "cartTitle" to defaults.cartTitle,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -719,7 +750,12 @@ class BazarRepository(
         cartItems: List<CartItem>,
         latitude: Double? = null,
         longitude: Double? = null,
-        locationAddress: String = ""
+        locationAddress: String = "",
+        paymentType: String = "COD",
+        paymentWallet: String = "",
+        paymentNumber: String = "",
+        paymentSenderPhone: String = "",
+        paymentTransactionId: String = ""
     ): Result<Unit> {
         var docPath = "orders"
         return try {
@@ -729,6 +765,19 @@ class BazarRepository(
             require(cleanName.isNotEmpty()) { "আপনার নাম লিখুন" }
             require(cleanPhone.length >= 5) { "সঠিক মোবাইল নাম্বার দিন" }
             require(cartItems.isNotEmpty()) { "কার্টে কোনো সবজি নেই" }
+
+            val isPrepay = paymentType == "PREPAYMENT"
+            val resolvedWallet = if (isPrepay) PrepaymentWallet.fromRaw(paymentWallet) else null
+            val cleanMerchantNumber = if (isPrepay) {
+                paymentNumber.trim().take(30).ifEmpty { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER }
+            } else ""
+            val cleanSenderPhone = if (isPrepay) paymentSenderPhone.trim().take(30) else ""
+            val cleanTrxId = if (isPrepay) paymentTransactionId.trim().take(60) else ""
+            if (isPrepay) {
+                require(cleanTrxId.length >= 4) { "সঠিক Transaction ID (TrxID) লিখুন" }
+            }
+            val resolvedPaymentMethod = resolvedWallet?.buildPaymentMethodTitle()
+                ?: PrepaymentWallet.COD_PAYMENT_METHOD
 
             val total = cartItems.sumOf { it.subtotal }.toDouble()
             val summary = cartItems.joinToString(", ") {
@@ -759,7 +808,12 @@ class BazarRepository(
                 "latitude" to validLat,
                 "longitude" to validLng,
                 "locationAddress" to cleanLocAddress,
-                "paymentMethod" to "ক্যাশ অন ডেলিভারি",
+                "paymentMethod" to resolvedPaymentMethod,
+                "paymentType" to if (isPrepay) "PREPAYMENT" else "COD",
+                "paymentWallet" to (resolvedWallet?.labelBn ?: ""),
+                "paymentNumber" to cleanMerchantNumber,
+                "paymentSenderPhone" to cleanSenderPhone,
+                "paymentTransactionId" to cleanTrxId,
                 "deliveryChargeText" to "ফ্রি ডেলিভারি",
                 "totalAmount" to total,
                 "itemsSummary" to summary,
@@ -1136,29 +1190,61 @@ class BazarRepository(
         }
     }
 
-    suspend fun saveStoreSettings(shopOpen: Boolean, announcementText: String): Result<Unit> {
+    suspend fun saveStoreSettings(settings: StoreSettings): Result<Unit> {
         val docRef = db.collection("appSettings").document("store")
         val docPath = docRef.path
         return try {
             requireUserId()
-            val cleanNotice = announcementText.trim().take(200)
+            val preset = com.example.data.model.AppThemePreset.fromKey(settings.themePreset)
+            val fallbackNumber = settings.prepaymentNumber.trim().take(30)
+                .ifEmpty { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER }
+            val darkMode = settings.darkThemeMode.trim().lowercase()
+                .takeIf { it in listOf("system", "light", "dark") } ?: "system"
+            val payload = mapOf(
+                "shopOpen" to settings.shopOpen,
+                "announcementText" to settings.announcementText.trim().take(300),
+                "prepaymentNumber" to fallbackNumber,
+                "enableCod" to settings.enableCod,
+                "enableBkash" to settings.enableBkash,
+                "bkashNumber" to settings.bkashNumber.trim().take(30).ifEmpty { fallbackNumber },
+                "enableNagad" to settings.enableNagad,
+                "nagadNumber" to settings.nagadNumber.trim().take(30).ifEmpty { fallbackNumber },
+                "enableRocket" to settings.enableRocket,
+                "rocketNumber" to settings.rocketNumber.trim().take(30).ifEmpty { fallbackNumber },
+                "appDownloadUrl" to settings.appDownloadUrl.trim().take(500),
+                "themePreset" to preset.key,
+                "darkThemeMode" to darkMode,
+                "primaryColorHex" to com.example.data.model.sanitizeHexColor(settings.primaryColorHex, preset.primaryHex),
+                "secondaryColorHex" to com.example.data.model.sanitizeHexColor(settings.secondaryColorHex, preset.secondaryHex),
+                "backgroundColorHex" to com.example.data.model.sanitizeHexColor(settings.backgroundColorHex, preset.backgroundLightHex),
+                "surfaceColorHex" to com.example.data.model.sanitizeHexColor(settings.surfaceColorHex, preset.surfaceLightHex),
+                "headerStartColorHex" to com.example.data.model.sanitizeHexColor(settings.headerStartColorHex, preset.headerStartHex),
+                "headerEndColorHex" to com.example.data.model.sanitizeHexColor(settings.headerEndColorHex, preset.headerEndHex),
+                "brandTitle" to settings.brandTitle.trim().take(60).ifEmpty { "বাজার করুন" },
+                "brandSubtitle" to settings.brandSubtitle.trim().take(100),
+                "freeDeliveryBadgeText" to settings.freeDeliveryBadgeText.trim().take(40).ifEmpty { "ফ্রি ডেলিভারি" },
+                "showSearchBar" to settings.showSearchBar,
+                "searchPlaceholder" to settings.searchPlaceholder.trim().take(120)
+                    .ifEmpty { "সবজির নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)..." },
+                "showOfferBanners" to settings.showOfferBanners,
+                "showNoticeBanner" to settings.showNoticeBanner,
+                "noticeTitle" to settings.noticeTitle.trim().take(80).ifEmpty { "দোকানের নোটিশ ও ডেলিভারি তথ্য" },
+                "allCategoriesChipLabel" to settings.allCategoriesChipLabel.trim().take(40).ifEmpty { "সব সবজি" },
+                "shopClosedMessage" to settings.shopClosedMessage.trim().take(200)
+                    .ifEmpty { "দোকান সাময়িকভাবে বন্ধ আছে — শীঘ্রই ডেলিভারি শুরু হবে" },
+                "homeProductsTitle" to settings.homeProductsTitle.trim().take(60),
+                "cartTitle" to settings.cartTitle.trim().take(60).ifEmpty { "আমার বাজারের কার্ট" },
+                "latestVersionCode" to settings.latestVersionCode.coerceIn(1L, 1000000L),
+                "latestVersionName" to settings.latestVersionName.trim().take(30).ifEmpty { "1.0" },
+                "updateReleaseNotes" to settings.updateReleaseNotes.trim().take(500),
+                "forceUpdate" to settings.forceUpdate,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
             val existing = docRef.get().await()
             if (existing.exists()) {
-                docRef.update(
-                    mapOf(
-                        "shopOpen" to shopOpen,
-                        "announcementText" to cleanNotice,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                docRef.update(payload).await()
             } else {
-                docRef.set(
-                    mapOf(
-                        "shopOpen" to shopOpen,
-                        "announcementText" to cleanNotice,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                docRef.set(payload).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
