@@ -102,7 +102,8 @@ service cloud.firestore {
              (!('paymentNumber' in data) || (data.paymentNumber is string && data.paymentNumber.size() <= 30)) &&
              (!('paymentSenderPhone' in data) || (data.paymentSenderPhone is string && data.paymentSenderPhone.size() <= 30)) &&
              (!('paymentTransactionId' in data) || (data.paymentTransactionId is string && data.paymentTransactionId.size() <= 60)) &&
-             data.deliveryChargeText == 'ফ্রি ডেলিভারি' &&
+             data.deliveryChargeText is string && data.deliveryChargeText.size() >= 1 && data.deliveryChargeText.size() <= 60 &&
+             (!('deliveryFeeAmount' in data) || ((data.deliveryFeeAmount is int || data.deliveryFeeAmount is float) && data.deliveryFeeAmount >= 0 && data.deliveryFeeAmount <= 50000)) &&
              (data.totalAmount is int || data.totalAmount is float) &&
              data.totalAmount > 0 && data.totalAmount <= 500000 &&
              data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 1500 &&
@@ -203,6 +204,10 @@ service cloud.firestore {
              (!('showProfileNoticeBtn' in data) || data.showProfileNoticeBtn is bool) &&
              (!('showProfileInviteBtn' in data) || data.showProfileInviteBtn is bool) &&
              (!('showProfileUpdateBtn' in data) || data.showProfileUpdateBtn is bool) &&
+             (!('deliveryFeeBdt' in data) || ((data.deliveryFeeBdt is int || data.deliveryFeeBdt is float) && data.deliveryFeeBdt >= 0 && data.deliveryFeeBdt <= 50000)) &&
+             (!('freeDeliveryMinOrderBdt' in data) || ((data.freeDeliveryMinOrderBdt is int || data.freeDeliveryMinOrderBdt is float) && data.freeDeliveryMinOrderBdt >= 0 && data.freeDeliveryMinOrderBdt <= 500000)) &&
+             (!('minOrderAmountBdt' in data) || ((data.minOrderAmountBdt is int || data.minOrderAmountBdt is float) && data.minOrderAmountBdt >= 0 && data.minOrderAmountBdt <= 500000)) &&
+             (!('sduiLayoutJson' in data) || (data.sduiLayoutJson is string && data.sduiLayoutJson.size() <= 8000)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -284,7 +289,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().status == 'PENDING' &&
                        incoming().keys().hasAll(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'paymentMethod', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'latitude', 'longitude', 'locationAddress', 'paymentMethod', 'paymentType', 'paymentWallet', 'paymentNumber', 'paymentSenderPhone', 'paymentTransactionId', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'seenByAdmin', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'latitude', 'longitude', 'locationAddress', 'paymentMethod', 'paymentType', 'paymentWallet', 'paymentNumber', 'paymentSenderPhone', 'paymentTransactionId', 'deliveryChargeText', 'deliveryFeeAmount', 'totalAmount', 'itemsSummary', 'items', 'status', 'seenByAdmin', 'createdAt', 'updatedAt']);
       allow update: if isSignedIn() &&
                        isValidId(orderId) &&
                        isValidOrder(incoming()) &&
@@ -378,7 +383,9 @@ service cloud.firestore {
                          'profileNoticeBtnLabel', 'profileInviteBtnLabel',
                          'profileDeliveryCardTitle', 'profileDeliveryCardSubtitle',
                          'showProfileNoticeBtn', 'showProfileInviteBtn',
-                         'showProfileUpdateBtn', 'updatedAt'
+                         'showProfileUpdateBtn', 'deliveryFeeBdt',
+                         'freeDeliveryMinOrderBdt', 'minOrderAmountBdt',
+                         'sduiLayoutJson', 'updatedAt'
                        ]);
       allow update: if isAdmin() &&
                        settingId == 'store' &&
@@ -401,7 +408,9 @@ service cloud.firestore {
                          'profileNoticeBtnLabel', 'profileInviteBtnLabel',
                          'profileDeliveryCardTitle', 'profileDeliveryCardSubtitle',
                          'showProfileNoticeBtn', 'showProfileInviteBtn',
-                         'showProfileUpdateBtn', 'updatedAt'
+                         'showProfileUpdateBtn', 'deliveryFeeBdt',
+                         'freeDeliveryMinOrderBdt', 'minOrderAmountBdt',
+                         'sduiLayoutJson', 'updatedAt'
                        ]);
       allow delete: if false;
     }

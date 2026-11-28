@@ -101,6 +101,7 @@ import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.auth.resumePendingGoogleOAuthIfAny
 import com.example.data.auth.signOutUser
 import com.example.data.local.LocalCustomerPrefs
+import com.example.data.local.LocalStoreConfigCache
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.AdminRecord
 import com.example.data.model.CartItem
@@ -160,6 +161,9 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
     }
     var pendingOrderDraft by remember { mutableStateOf<PendingOrderDraft?>(null) }
     var savedCustomerInfo by remember(context) { mutableStateOf(LocalCustomerPrefs.load(context)) }
+    var cachedStoreSettings by remember(context) {
+        mutableStateOf(LocalStoreConfigCache.loadStoreSettings(context))
+    }
 
     val saveLocalCustomerInfo: (SavedCustomerInfo) -> Unit = { info ->
         LocalCustomerPrefs.save(context, info)
@@ -207,6 +211,7 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
         if (resolvedAuth == null) {
             GuestBazarShell(
                 cartController = cartController,
+                storeSettings = cachedStoreSettings,
                 savedCustomerInfo = savedCustomerInfo,
                 onSaveLocalCustomerInfo = saveLocalCustomerInfo,
                 onClearLocalCustomerInfo = clearLocalCustomerInfo,
@@ -237,6 +242,7 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
             if (user == null) {
                 GuestBazarShell(
                     cartController = cartController,
+                    storeSettings = cachedStoreSettings,
                     savedCustomerInfo = savedCustomerInfo,
                     onSaveLocalCustomerInfo = saveLocalCustomerInfo,
                     onClearLocalCustomerInfo = clearLocalCustomerInfo,
@@ -251,6 +257,8 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
                     AuthenticatedBazarShell(
                         user = user,
                         cartController = cartController,
+                        initialStoreSettings = cachedStoreSettings,
+                        onStoreSettingsCached = { cachedStoreSettings = it },
                         savedCustomerInfo = savedCustomerInfo,
                         onSaveLocalCustomerInfo = saveLocalCustomerInfo,
                         onClearLocalCustomerInfo = clearLocalCustomerInfo,
@@ -276,6 +284,7 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
 @Composable
 private fun GuestBazarShell(
     cartController: CartController,
+    storeSettings: StoreSettings,
     savedCustomerInfo: SavedCustomerInfo,
     onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onClearLocalCustomerInfo: () -> Unit,
@@ -300,7 +309,7 @@ private fun GuestBazarShell(
         categories = DefaultCatalog.categories,
         products = DefaultCatalog.products,
         banners = DefaultCatalog.offerBanners,
-        storeSettings = DefaultCatalog.defaultStoreSettings,
+        storeSettings = storeSettings,
         cartItems = cartItems,
         isAuthenticated = false,
         userEmail = "",
@@ -378,6 +387,8 @@ private fun GuestBazarShell(
 private fun AuthenticatedBazarShell(
     user: FirebaseUser,
     cartController: CartController,
+    initialStoreSettings: StoreSettings,
+    onStoreSettingsCached: (StoreSettings) -> Unit,
     savedCustomerInfo: SavedCustomerInfo,
     onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onClearLocalCustomerInfo: () -> Unit,
@@ -403,7 +414,8 @@ private fun AuthenticatedBazarShell(
                     userEmail = user.email ?: "",
                     userDisplayName = user.displayName ?: "",
                     isEmailVerified = user.isEmailVerified,
-                    cartController = cartController
+                    cartController = cartController,
+                    initialStoreSettings = initialStoreSettings
                 )
             }
         }
@@ -414,6 +426,7 @@ private fun AuthenticatedBazarShell(
     ) { }
 
     LaunchedEffect(user.uid) {
+        viewModel.syncStoreConfigCache(context.applicationContext, onStoreSettingsCached)
         viewModel.observeAdminNotifications(context.applicationContext)
         viewModel.observeCustomerNotifications(context.applicationContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -495,7 +508,7 @@ private fun AuthenticatedBazarShell(
     val categories = (categoriesState as? UiState.Success)?.data ?: DefaultCatalog.categories
     val products = (productsState as? UiState.Success)?.data ?: DefaultCatalog.products
     val banners = (bannersState as? UiState.Success)?.data ?: DefaultCatalog.offerBanners
-    val storeSettings = (storeSettingsState as? UiState.Success)?.data ?: DefaultCatalog.defaultStoreSettings
+    val storeSettings = (storeSettingsState as? UiState.Success)?.data ?: initialStoreSettings
     val userProfile = (profileState as? UiState.Success)?.data
     val myOrders = (myOrdersState as? UiState.Success)?.data ?: emptyList()
     val myThread = (myThreadState as? UiState.Success)?.data

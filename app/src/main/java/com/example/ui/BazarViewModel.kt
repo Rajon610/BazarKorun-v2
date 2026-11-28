@@ -20,6 +20,7 @@ import com.example.data.model.SenderRole
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.local.LocalCustomerPrefs
+import com.example.data.local.LocalStoreConfigCache
 import com.example.data.repository.BazarRepository
 import com.example.util.AdminAlertJobService
 import com.example.util.NotificationHelper
@@ -37,9 +38,12 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -149,7 +153,8 @@ class BazarViewModel(
     val userEmail: String,
     val userDisplayName: String,
     val isEmailVerified: Boolean,
-    val cartController: CartController
+    val cartController: CartController,
+    private val initialStoreSettings: StoreSettings = DefaultCatalog.defaultStoreSettings
 ) : ViewModel() {
 
     private val _isAdmin = MutableStateFlow(false)
@@ -183,6 +188,9 @@ class BazarViewModel(
     private var initialCustomerThreadLoaded = false
     private var lastCustomerReplyTs = 0L
 
+    @Volatile
+    private var latestStoreSettings: StoreSettings = initialStoreSettings
+
     val categoriesState: StateFlow<UiState<List<Category>>> = repository.observeCategories()
         .toUiState { it.ifEmpty { DefaultCatalog.categories } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
@@ -196,8 +204,30 @@ class BazarViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val storeSettingsState: StateFlow<UiState<StoreSettings>> = repository.observeStoreSettings()
-        .toUiState { it }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+        .onEach { latestStoreSettings = it }
+        .map<StoreSettings, UiState<StoreSettings>> { UiState.Success(it) }
+        .onStart { emit(UiState.Success(latestStoreSettings)) }
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "StoreSettings stream fallback to local cache", error)
+            emit(UiState.Success(latestStoreSettings))
+        }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            UiState.Success(initialStoreSettings)
+        )
+
+    fun syncStoreConfigCache(appContext: Context, onSettingsUpdated: (StoreSettings) -> Unit = {}) {
+        viewModelScope.launch {
+            storeSettingsState.collect { state ->
+                if (state is UiState.Success) {
+                    LocalStoreConfigCache.saveStoreSettings(appContext, state.data)
+                    onSettingsUpdated(state.data)
+                }
+            }
+        }
+    }
 
     val userProfileState: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
         .toUiState { it }
@@ -494,6 +524,14 @@ class BazarViewModel(
             emitSnackbar("কার্ট খালি! আগে সবজি যোগ করুন")
             return
         }
+        val activeSettings = latestStoreSettings
+        val itemsSubtotal = items.sumOf { it.subtotal }.toDouble()
+        if (activeSettings.minOrderAmountBdt > 0.0 && itemsSubtotal < activeSettings.minOrderAmountBdt) {
+            emitSnackbar("সর্বনিম্ন ৳${activeSettings.minOrderAmountBdt.roundToInt()} টাকার সবজি অর্ডার করতে হবে")
+            return
+        }
+        val deliveryFee = activeSettings.calculateDeliveryFee(itemsSubtotal)
+        val deliveryChargeText = activeSettings.resolveDeliveryChargeText(itemsSubtotal)
         viewModelScope.launch {
             _isBusy.value = true
             repository.saveUserProfile(customerName, customerPhone, deliveryArea?.title.orEmpty(), addressNote)
@@ -510,7 +548,9 @@ class BazarViewModel(
                 paymentWallet = paymentWallet,
                 paymentNumber = paymentNumber,
                 paymentSenderPhone = paymentSenderPhone,
-                paymentTransactionId = paymentTransactionId
+                paymentTransactionId = paymentTransactionId,
+                deliveryFee = deliveryFee,
+                deliveryChargeText = deliveryChargeText
             )
             _isBusy.value = false
             res.onSuccess {
@@ -737,8 +777,12 @@ class BazarViewModel(
             _isBusy.value = true
             val res = repository.saveStoreSettings(settings)
             _isBusy.value = false
-            res.onSuccess { emitSnackbar("থিম, পেমেন্ট ও UI কন্ট্রোল সাথে সাথে লাইভ আপডেট হয়েছে!") }
-                .onFailure { emitSnackbar(it.localizedMessage ?: "সেটিংস সংরক্ষণ করা যায়নি") }
+            res.onSuccess {
+                latestStoreSettings = settings
+                emitSnackbar("থিম, SDUI লেআউট, ডেলিভারি নিয়ম ও কন্ট্রোল সাথে সাথে লাইভ আপডেট হয়েছে!")
+            }.onFailure {
+                emitSnackbar(it.localizedMessage ?: "সেটিংস সংরক্ষণ করা যায়নি")
+            }
         }
     }
 

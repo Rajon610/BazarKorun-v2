@@ -199,6 +199,7 @@ data class Order(
     val paymentSenderPhone: String = "",
     val paymentTransactionId: String = "",
     val deliveryChargeText: String = "ফ্রি ডেলিভারি",
+    val deliveryFeeAmount: Double = 0.0,
     val totalAmount: Double = 0.0,
     val itemsSummary: String = "",
     val items: List<Map<String, Any>> = emptyList(),
@@ -404,6 +405,10 @@ data class StoreSettings(
     val showProfileNoticeBtn: Boolean = true,
     val showProfileInviteBtn: Boolean = true,
     val showProfileUpdateBtn: Boolean = true,
+    val deliveryFeeBdt: Double = 0.0,
+    val freeDeliveryMinOrderBdt: Double = 0.0,
+    val minOrderAmountBdt: Double = 0.0,
+    val sduiLayoutJson: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun numberForWallet(wallet: PrepaymentWallet): String = when (wallet) {
@@ -416,6 +421,48 @@ data class StoreSettings(
         PrepaymentWallet.BKASH -> enableBkash
         PrepaymentWallet.NAGAD -> enableNagad
         PrepaymentWallet.ROCKET -> enableRocket
+    }
+
+    fun calculateDeliveryFee(itemsSubtotal: Double): Double {
+        if (deliveryFeeBdt <= 0.0) return 0.0
+        if (freeDeliveryMinOrderBdt > 0.0 && itemsSubtotal >= freeDeliveryMinOrderBdt) return 0.0
+        return deliveryFeeBdt
+    }
+
+    fun resolveDeliveryChargeText(itemsSubtotal: Double): String {
+        val fee = calculateDeliveryFee(itemsSubtotal)
+        return if (fee <= 0.0) {
+            freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" }
+        } else {
+            "৳${fee.roundToInt()} ডেলিভারি চার্জ"
+        }
+    }
+
+    fun deliveryRuleBannerText(itemsSubtotal: Double): String? {
+        if (deliveryFeeBdt <= 0.0) return null
+        return if (freeDeliveryMinOrderBdt > 0.0) {
+            if (itemsSubtotal < freeDeliveryMinOrderBdt) {
+                val remaining = (freeDeliveryMinOrderBdt - itemsSubtotal).roundToInt().coerceAtLeast(1)
+                "আরও ৳$remaining টাকার সবজি যোগ করলে ফ্রি ডেলিভারি পাবেন!"
+            } else {
+                "অভিনন্দন! আপনার অর্ডারে সম্পূর্ণ ফ্রি ডেলিভারি প্রযোজ্য হয়েছে।"
+            }
+        } else {
+            "ডেলিভারি চার্জ ৳${deliveryFeeBdt.roundToInt()}"
+        }
+    }
+
+    fun freeDeliveryProgress(itemsSubtotal: Double): Float {
+        if (deliveryFeeBdt <= 0.0 || freeDeliveryMinOrderBdt <= 0.0) return 1f
+        return (itemsSubtotal / freeDeliveryMinOrderBdt).toFloat().coerceIn(0f, 1f)
+    }
+
+    fun adminDeliveryRuleSummary(): String {
+        val feeStr = if (deliveryFeeBdt <= 0.0) "সব সময় ফ্রি ডেলিভারি"
+        else if (freeDeliveryMinOrderBdt > 0.0) "ডেলিভারি চার্জ ৳${deliveryFeeBdt.roundToInt()} (৳${freeDeliveryMinOrderBdt.roundToInt()}+ অর্ডারে ফ্রি)"
+        else "প্রতি অর্ডারে ডেলিভারি চার্জ ৳${deliveryFeeBdt.roundToInt()}"
+        val minStr = if (minOrderAmountBdt > 0.0) " • সর্বনিম্ন অর্ডার ৳${minOrderAmountBdt.roundToInt()}" else ""
+        return "$feeStr$minStr"
     }
 
     fun hasAppUpdate(currentVersionCode: Long, currentVersionName: String = ""): Boolean {

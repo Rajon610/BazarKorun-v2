@@ -700,5 +700,82 @@ test("Customers can place Prepayment Send Money orders and Admin can save prepay
   );
 });
 
+test("Admin can save SDUI JSON layout and dynamic delivery charge rules; customers place orders with dynamic deliveryFeeAmount", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+
+  const validSduiJson = JSON.stringify([
+    { id: "sec_notice", type: "NOTICE_BANNER", visible: true },
+    {
+      id: "promo_eid",
+      type: "PROMO_CARD",
+      visible: true,
+      title: "ঈদ স্পেশাল ছাড়",
+      subtitle: "৫০০ টাকার উপরে অর্ডারে ফ্রি ডেলিভারি",
+      badgeText: "নতুন অফার",
+      ctaText: "দেখুন",
+      accentHex: "#15803D",
+      actionType: "FILTER_CATEGORY",
+      actionTarget: "cat_leafy"
+    },
+    { id: "sec_products_grid", type: "PRODUCTS_GRID", visible: true }
+  ]);
+
+  await assertSucceeds(
+    adminDb.collection("appSettings").doc("store").set({
+      shopOpen: true,
+      announcementText: "৫০০ টাকার উপরে ফ্রি ডেলিভারি!",
+      deliveryFeeBdt: 30,
+      freeDeliveryMinOrderBdt: 500,
+      minOrderAmountBdt: 100,
+      sduiLayoutJson: validSduiJson,
+      updatedAt: pastDate(5000),
+    })
+  );
+
+  // Non-admin cannot tamper with SDUI layout or delivery fee
+  await assertFails(
+    aliceDb.collection("appSettings").doc("store").update({
+      deliveryFeeBdt: 0,
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Negative delivery fee rejected even for admin
+  await assertFails(
+    adminDb.collection("appSettings").doc("store").update({
+      deliveryFeeBdt: -10,
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Customer order with dynamic delivery fee succeeds
+  await assertSucceeds(
+    aliceDb.collection("orders").doc("ord_dyn_fee").set({
+      userId: ALICE_UID,
+      customerName: "সালমা আক্তার",
+      customerPhone: "01712345678",
+      deliveryArea: "",
+      addressNote: "বাড়ি ৪৫",
+      paymentMethod: "ক্যাশ অন ডেলিভারি",
+      deliveryChargeText: "৳30 ডেলিভারি চার্জ",
+      deliveryFeeAmount: 30,
+      totalAmount: 140,
+      itemsSummary: "আলু (2 kg) - ৳110",
+      items: [{ productId: "prod_potato", name: "আলু", quantityText: "2 kg", subtotal: 110 }],
+      status: "PENDING",
+      createdAt: pastDate(2000),
+      updatedAt: pastDate(2000),
+    })
+  );
+});
+
+
 
 

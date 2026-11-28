@@ -105,7 +105,8 @@
         "paymentNumber": { "type": "string", "description": "Merchant send money mobile number" },
         "paymentSenderPhone": { "type": "string", "description": "Customer sender mobile number" },
         "paymentTransactionId": { "type": "string", "description": "Customer send money TrxID" },
-        "deliveryChargeText": { "type": "string", "enum": ["ফ্রি ডেলিভারি"] },
+        "deliveryChargeText": { "type": "string", "description": "Delivery fee label e.g. ফ্রি ডেলিভারি or ৳30 ডেলিভারি চার্জ" },
+        "deliveryFeeAmount": { "type": "number", "description": "Numeric delivery charge in BDT" },
         "totalAmount": { "type": "number", "description": "Total order price in BDT" },
         "itemsSummary": { "type": "string", "description": "Summary of ordered items" },
         "items": { "type": "array", "description": "Line item details" },
@@ -238,6 +239,10 @@
         "showProfileNoticeBtn": { "type": "boolean" },
         "showProfileInviteBtn": { "type": "boolean" },
         "showProfileUpdateBtn": { "type": "boolean" },
+        "deliveryFeeBdt": { "type": "number", "description": "Dynamic delivery charge in BDT (0 = free)" },
+        "freeDeliveryMinOrderBdt": { "type": "number", "description": "Minimum subtotal for automatic free delivery (0 = none)" },
+        "minOrderAmountBdt": { "type": "number", "description": "Minimum allowed order subtotal in BDT (0 = none)" },
+        "sduiLayoutJson": { "type": "string", "description": "Server-Driven UI JSON layout definition for Home sections and custom promo cards" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
       "required": ["shopOpen", "announcementText", "updatedAt"]

@@ -570,6 +570,10 @@ class BazarRepository(
                         "showProfileNoticeBtn" to defaults.showProfileNoticeBtn,
                         "showProfileInviteBtn" to defaults.showProfileInviteBtn,
                         "showProfileUpdateBtn" to defaults.showProfileUpdateBtn,
+                        "deliveryFeeBdt" to defaults.deliveryFeeBdt,
+                        "freeDeliveryMinOrderBdt" to defaults.freeDeliveryMinOrderBdt,
+                        "minOrderAmountBdt" to defaults.minOrderAmountBdt,
+                        "sduiLayoutJson" to defaults.sduiLayoutJson,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -773,7 +777,9 @@ class BazarRepository(
         paymentWallet: String = "",
         paymentNumber: String = "",
         paymentSenderPhone: String = "",
-        paymentTransactionId: String = ""
+        paymentTransactionId: String = "",
+        deliveryFee: Double = 0.0,
+        deliveryChargeText: String = "ফ্রি ডেলিভারি"
     ): Result<Unit> {
         var docPath = "orders"
         return try {
@@ -797,7 +803,12 @@ class BazarRepository(
             val resolvedPaymentMethod = resolvedWallet?.buildPaymentMethodTitle()
                 ?: PrepaymentWallet.COD_PAYMENT_METHOD
 
-            val total = cartItems.sumOf { it.subtotal }.toDouble()
+            val cleanDeliveryFee = deliveryFee.takeIf { !it.isNaN() }?.coerceIn(0.0, 50000.0) ?: 0.0
+            val cleanDeliveryText = deliveryChargeText.trim().take(60).ifEmpty {
+                if (cleanDeliveryFee <= 0.0) "ফ্রি ডেলিভারি" else "৳${cleanDeliveryFee.toInt()} ডেলিভারি চার্জ"
+            }
+            val itemsTotal = cartItems.sumOf { it.subtotal }.toDouble()
+            val total = (itemsTotal + cleanDeliveryFee).coerceAtMost(500000.0)
             val summary = cartItems.joinToString(", ") {
                 "${it.product.name} (${it.formattedQuantity}) - ৳${it.subtotal}"
             }.take(1500)
@@ -832,7 +843,8 @@ class BazarRepository(
                 "paymentNumber" to cleanMerchantNumber,
                 "paymentSenderPhone" to cleanSenderPhone,
                 "paymentTransactionId" to cleanTrxId,
-                "deliveryChargeText" to "ফ্রি ডেলিভারি",
+                "deliveryChargeText" to cleanDeliveryText,
+                "deliveryFeeAmount" to cleanDeliveryFee,
                 "totalAmount" to total,
                 "itemsSummary" to summary,
                 "items" to lineMaps,
@@ -1277,6 +1289,10 @@ class BazarRepository(
                 "showProfileNoticeBtn" to settings.showProfileNoticeBtn,
                 "showProfileInviteBtn" to settings.showProfileInviteBtn,
                 "showProfileUpdateBtn" to settings.showProfileUpdateBtn,
+                "deliveryFeeBdt" to (settings.deliveryFeeBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 50000.0) ?: 0.0),
+                "freeDeliveryMinOrderBdt" to (settings.freeDeliveryMinOrderBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 500000.0) ?: 0.0),
+                "minOrderAmountBdt" to (settings.minOrderAmountBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 500000.0) ?: 0.0),
+                "sduiLayoutJson" to settings.sduiLayoutJson.trim().take(8000),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             val existing = docRef.get().await()
