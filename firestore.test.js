@@ -456,3 +456,131 @@ test("Admin manages offer banners and store settings; customer reads only", asyn
 
   await assertSucceeds(aliceDb.collection("appSettings").doc("store").get());
 });
+
+test("Admin can mark orders/customers seen, edit/delete customers, save offer products, and delete messages; orders allow empty deliveryArea", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      name: "সালমা আক্তার",
+      phone: "01712345678",
+      email: "alice@example.com",
+      deliveryArea: "",
+      addressNote: "বাড়ি ৪৫, মেইন রোড",
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  // Admin can mark customer seen and edit customer details
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      seenByAdmin: true,
+      addressNote: "বাড়ি ৪৫/ক, মেইন রোড",
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Customer creates order with empty deliveryArea (only house/road address + GPS)
+  await assertSucceeds(
+    aliceDb.collection("orders").doc("ord_no_area").set({
+      userId: ALICE_UID,
+      customerName: "সালমা আক্তার",
+      customerPhone: "01712345678",
+      deliveryArea: "",
+      addressNote: "বাড়ি ৪৫, মেইন রোড",
+      paymentMethod: "ক্যাশ অন ডেলিভারি",
+      deliveryChargeText: "ফ্রি ডেলিভারি",
+      totalAmount: 140,
+      itemsSummary: "আলু (2 kg) - ৳140",
+      items: [{ productId: "prod_potato", name: "আলু", quantityText: "2 kg", subtotal: 140 }],
+      status: "PENDING",
+      createdAt: pastDate(4000),
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Admin marks order seen and deletes order
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_no_area").update({
+      seenByAdmin: true,
+      updatedAt: pastDate(2000),
+    })
+  );
+  await assertSucceeds(adminDb.collection("orders").doc("ord_no_area").delete());
+
+  // Admin creates category + product with offer fields
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_offer").set({
+      name: "অফার সবজি",
+      iconKey: "eco",
+      catalogScope: "public",
+      sortOrder: 1,
+      createdAt: pastDate(4000),
+      updatedAt: pastDate(4000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("products").doc("prod_offer").set({
+      name: "অফার টমেটো",
+      categoryId: "cat_offer",
+      categoryName: "অফার সবজি",
+      pricePerBaseUnit: 80,
+      unitType: "kg",
+      unitLabel: "কেজি",
+      minQuantity: 250,
+      stepQuantity: 250,
+      minQuantityUnit: "gram",
+      imageKey: "veg_roots",
+      description: "বিবরণ",
+      benefits: "উপকারিতা",
+      nutrition: "পুষ্টি",
+      inStock: true,
+      offerMinQuantity: 1000,
+      offerDiscountAmount: 15,
+      offerLabel: "১ কেজিতে ১৫৳ ছাড়",
+      catalogScope: "public",
+      createdAt: pastDate(3000),
+      updatedAt: pastDate(3000),
+    })
+  );
+
+  // Admin can delete a customer message and customer record
+  await assertSucceeds(
+    aliceDb.collection("threads").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      customerName: "সালমা আক্তার",
+      customerPhone: "01712345678",
+      lastMessageText: "হ্যালো",
+      lastMessageType: "TEXT",
+      lastSenderRole: "CUSTOMER",
+      unreadByAdmin: 1,
+      unreadByCustomer: 0,
+      createdAt: pastDate(3000),
+      updatedAt: pastDate(3000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("threads").doc(ALICE_UID).collection("messages").doc("msg_del").set({
+      threadUserId: ALICE_UID,
+      senderId: ALICE_UID,
+      senderRole: "CUSTOMER",
+      messageType: "TEXT",
+      text: "হ্যালো",
+      createdAt: pastDate(2000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("threads").doc(ALICE_UID).collection("messages").doc("msg_del").delete()
+  );
+  await assertSucceeds(adminDb.collection("users").doc(ALICE_UID).delete());
+});
+

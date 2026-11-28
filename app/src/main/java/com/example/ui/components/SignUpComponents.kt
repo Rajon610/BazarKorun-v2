@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -15,8 +16,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -39,7 +38,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -48,11 +46,10 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -94,17 +91,24 @@ import com.example.data.auth.getInstalledApkSha1
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.local.SavedCustomerInfo
-import com.example.data.model.DeliveryArea
 import com.example.data.model.normalizeCustomerPhoneDigits
+import com.example.ui.theme.BinanceCardAlt
+import com.example.ui.theme.BinanceCharcoal
+import com.example.ui.theme.BinanceDivider
+import com.example.ui.theme.BinanceEmerald
+import com.example.ui.theme.BinanceGold
+import com.example.ui.theme.BinanceObsidian
+import com.example.ui.theme.BinanceTextMuted
+import com.example.ui.theme.BinanceTextPrimary
 import com.example.util.LocationHelper
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SavedCustomerProfileCard(
     savedInfo: SavedCustomerInfo,
     isBusy: Boolean,
     onSaveInfo: (SavedCustomerInfo) -> Unit,
+    onAutoSaveGps: (SavedCustomerInfo) -> Unit = {},
     onClearInfo: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -114,7 +118,6 @@ fun SavedCustomerProfileCard(
 
     var name by remember(savedInfo.name) { mutableStateOf(savedInfo.name) }
     var phone by remember(savedInfo.phone) { mutableStateOf(savedInfo.phone) }
-    var selectedArea by remember(savedInfo.deliveryArea) { mutableStateOf(savedInfo.deliveryArea) }
     var addressNote by remember(savedInfo.addressNote) { mutableStateOf(savedInfo.addressNote) }
     var latitude by remember(savedInfo.latitude) { mutableStateOf(savedInfo.latitude) }
     var longitude by remember(savedInfo.longitude) { mutableStateOf(savedInfo.longitude) }
@@ -126,7 +129,6 @@ fun SavedCustomerProfileCard(
     LaunchedEffect(savedInfo) {
         name = savedInfo.name
         phone = savedInfo.phone
-        selectedArea = savedInfo.deliveryArea
         addressNote = savedInfo.addressNote
         latitude = savedInfo.latitude
         longitude = savedInfo.longitude
@@ -136,7 +138,7 @@ fun SavedCustomerProfileCard(
         }
     }
 
-    val startLocationCapture: () -> Unit = {
+    val captureAndAutoSaveLocation: () -> Unit = {
         scope.launch {
             isFetchingLocation = true
             formError = null
@@ -145,10 +147,23 @@ fun SavedCustomerProfileCard(
                     latitude = loc.latitude
                     longitude = loc.longitude
                     locationAddress = loc.addressText
-                    if (addressNote.isBlank()) {
-                        addressNote = loc.addressText.take(180)
+                    val nextAddressNote = if (addressNote.isBlank()) {
+                        loc.addressText.take(180)
+                    } else {
+                        addressNote
                     }
-                    onShowMessage("বর্তমান GPS লোকেশন যুক্ত হয়েছে")
+                    addressNote = nextAddressNote
+                    val updated = SavedCustomerInfo(
+                        name = name.trim().take(60),
+                        phone = normalizeCustomerPhoneDigits(phone).take(20),
+                        deliveryArea = null,
+                        addressNote = nextAddressNote.trim().take(200),
+                        latitude = loc.latitude,
+                        longitude = loc.longitude,
+                        locationAddress = loc.addressText.trim().take(300)
+                    )
+                    onAutoSaveGps(updated)
+                    onShowMessage("বর্তমান GPS লোকেশন স্বয়ংক্রিয়ভাবে সংরক্ষিত হয়েছে")
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "লোকেশন পাওয়া যায়নি"
@@ -159,13 +174,43 @@ fun SavedCustomerProfileCard(
         }
     }
 
+    val gpsResolutionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            captureAndAutoSaveLocation()
+        } else {
+            isFetchingLocation = false
+            val msg = "GPS চালু না করায় লোকেশন নেওয়া যায়নি, হাতে ঠিকানা লিখুন"
+            formError = msg
+            onShowMessage(msg)
+        }
+    }
+
+    val ensureGpsAndCapture: () -> Unit = {
+        scope.launch {
+            isFetchingLocation = true
+            formError = null
+            if (!LocationHelper.isLocationServiceEnabled(context)) {
+                val prompt = LocationHelper.resolveGpsSettings(context)
+                if (prompt != null) {
+                    gpsResolutionLauncher.launch(prompt)
+                } else {
+                    captureAndAutoSaveLocation()
+                }
+            } else {
+                captureAndAutoSaveLocation()
+            }
+        }
+    }
+
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
-            startLocationCapture()
+            ensureGpsAndCapture()
         } else {
             val msg = "লোকেশন পারমিশন দেওয়া হয়নি, হাতে ঠিকানা লিখুন"
             formError = msg
@@ -173,24 +218,28 @@ fun SavedCustomerProfileCard(
         }
     }
 
-    val inputColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = MaterialTheme.colorScheme.primary,
-        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-        focusedContainerColor = MaterialTheme.colorScheme.surface,
-        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-        focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
-        unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        focusedLabelColor = MaterialTheme.colorScheme.primary,
-        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val darkInputColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = BinanceTextPrimary,
+        unfocusedTextColor = BinanceTextPrimary,
+        cursorColor = BinanceGold,
+        focusedBorderColor = BinanceGold,
+        unfocusedBorderColor = BinanceDivider,
+        focusedContainerColor = BinanceCardAlt,
+        unfocusedContainerColor = BinanceCardAlt,
+        focusedLeadingIconColor = BinanceGold,
+        unfocusedLeadingIconColor = BinanceTextMuted,
+        focusedLabelColor = BinanceGold,
+        unfocusedLabelColor = BinanceTextMuted,
+        focusedPlaceholderColor = BinanceTextMuted.copy(alpha = 0.65f),
+        unfocusedPlaceholderColor = BinanceTextMuted.copy(alpha = 0.65f)
     )
 
     Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxWidth()) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 1.dp,
-            shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)),
+            color = BinanceCharcoal,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.35f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
@@ -207,7 +256,6 @@ fun SavedCustomerProfileCard(
                         onClearClick = {
                             name = ""
                             phone = ""
-                            selectedArea = DeliveryArea.POLLI_BIDYUT
                             addressNote = ""
                             latitude = null
                             longitude = null
@@ -225,8 +273,8 @@ fun SavedCustomerProfileCard(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                        MaterialTheme.colorScheme.surface
+                                        BinanceObsidian,
+                                        BinanceCharcoal
                                     )
                                 )
                             )
@@ -235,18 +283,21 @@ fun SavedCustomerProfileCard(
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surface,
-                                shadowElevation = 2.dp,
-                                border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                                color = BinanceObsidian,
+                                shadowElevation = 4.dp,
+                                border = BorderStroke(2.dp, BinanceGold),
                                 modifier = Modifier
-                                    .size(54.dp)
+                                    .size(58.dp)
                                     .align(Alignment.Center)
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.ic_bazar_korun_logo),
                                     contentDescription = "বাজার করুন লোগো",
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
                                 )
                             }
                             if (savedInfo.hasSavedDetails) {
@@ -263,7 +314,7 @@ fun SavedCustomerProfileCard(
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "ফর্ম বন্ধ করুন",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = BinanceTextMuted
                                     )
                                 }
                             }
@@ -272,14 +323,15 @@ fun SavedCustomerProfileCard(
                         Text(
                             text = if (savedInfo.hasSavedDetails) "ডেলিভারি তথ্য পরিবর্তন করুন" else "আমার ডেলিভারি তথ্য",
                             style = MaterialTheme.typography.titleLarge,
+                            color = BinanceTextPrimary,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "সাইন আপ ছাড়াই এখানে আপনার নাম, নাম্বার ও লোকেশন সংরক্ষণ করুন—অর্ডারের সময় স্বয়ংক্রিয়ভাবে পূরণ হবে।",
+                            text = "সাইন আপ ছাড়াই এখানে আপনার নাম, মোবাইল ও লোকেশন সংরক্ষণ করুন—অর্ডারের সময় স্বয়ংক্রিয়ভাবে পূরণ হবে।",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = BinanceTextMuted,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -292,7 +344,13 @@ fun SavedCustomerProfileCard(
                             value = name,
                             onValueChange = { name = it; formError = null },
                             label = { Text("আপনার নাম *") },
-                            placeholder = { Text("যেমন: রায়হান আহমেদ") },
+                            placeholder = {
+                                Text(
+                                    text = "আপনার নাম লিখুন",
+                                    fontWeight = FontWeight.Normal,
+                                    color = BinanceTextMuted.copy(alpha = 0.65f)
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Words,
@@ -300,7 +358,7 @@ fun SavedCustomerProfileCard(
                             ),
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
-                            colors = inputColors,
+                            colors = darkInputColors,
                             modifier = Modifier.fillMaxWidth().testTag("saved_info_name_input")
                         )
 
@@ -308,7 +366,13 @@ fun SavedCustomerProfileCard(
                             value = phone,
                             onValueChange = { phone = it; formError = null },
                             label = { Text("মোবাইল নাম্বার *") },
-                            placeholder = { Text("017XXXXXXXX") },
+                            placeholder = {
+                                Text(
+                                    text = "মোবাইল নাম্বার",
+                                    fontWeight = FontWeight.Normal,
+                                    color = BinanceTextMuted.copy(alpha = 0.65f)
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Phone,
@@ -316,60 +380,40 @@ fun SavedCustomerProfileCard(
                             ),
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
-                            colors = inputColors,
+                            colors = darkInputColors,
                             modifier = Modifier.fillMaxWidth().testTag("saved_info_phone_input")
                         )
-
-                        Text(
-                            text = "ফ্রি ডেলিভারি এলাকা",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            DeliveryArea.entries.forEach { area ->
-                                FilterChip(
-                                    selected = selectedArea == area,
-                                    onClick = { selectedArea = area },
-                                    label = { Text(area.title) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                )
-                            }
-                        }
 
                         OutlinedTextField(
                             value = addressNote,
                             onValueChange = { addressNote = it; formError = null },
-                            label = { Text("বাড়ি / রাস্তার ঠিকানা (ঐচ্ছিক)") },
-                            placeholder = { Text("বাসা নং, রোড বা পরিচিত স্থান") },
+                            label = { Text("বাড়ি / রাস্তার ঠিকানা") },
+                            placeholder = {
+                                Text(
+                                    text = "বাসা নং, রোড বা পরিচিত স্থান লিখুন",
+                                    fontWeight = FontWeight.Normal,
+                                    color = BinanceTextMuted.copy(alpha = 0.65f)
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null) },
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
                                 imeAction = ImeAction.Done
                             ),
                             shape = RoundedCornerShape(16.dp),
-                            colors = inputColors,
+                            colors = darkInputColors,
                             modifier = Modifier.fillMaxWidth().testTag("saved_info_address_input")
                         )
 
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = if (latitude != null && longitude != null) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.52f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            },
+                            color = BinanceCardAlt,
                             border = BorderStroke(
                                 1.dp,
                                 if (latitude != null && longitude != null) {
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                    BinanceEmerald.copy(alpha = 0.55f)
                                 } else {
-                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                    BinanceDivider
                                 }
                             ),
                             modifier = Modifier.fillMaxWidth()
@@ -391,7 +435,7 @@ fun SavedCustomerProfileCard(
                                             Icon(
                                                 imageVector = Icons.Rounded.MyLocation,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = BinanceGold,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -399,19 +443,20 @@ fun SavedCustomerProfileCard(
                                                 Text(
                                                     text = "বর্তমান GPS লোকেশন",
                                                     style = MaterialTheme.typography.labelLarge,
+                                                    color = BinanceTextPrimary,
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                                 Text(
-                                                    text = "ডেলিভারির জন্য লোকেশন সেভ রাখুন",
+                                                    text = "ট্যাপ করলে GPS চালু হয়ে লোকেশন সেভ হবে",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = BinanceTextMuted
                                                 )
                                             }
                                         }
                                         OutlinedButton(
                                             onClick = {
                                                 if (LocationHelper.hasLocationPermission(context)) {
-                                                    startLocationCapture()
+                                                    ensureGpsAndCapture()
                                                 } else {
                                                     locationPermissionLauncher.launch(
                                                         arrayOf(
@@ -423,17 +468,20 @@ fun SavedCustomerProfileCard(
                                             },
                                             enabled = !isFetchingLocation && !isBusy,
                                             shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.65f)),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = BinanceGold),
                                             modifier = Modifier.testTag("saved_info_gps_button")
                                         ) {
                                             if (isFetchingLocation) {
                                                 CircularProgressIndicator(
                                                     modifier = Modifier.size(16.dp),
+                                                    color = BinanceGold,
                                                     strokeWidth = 2.dp
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text("খুঁজছে...")
                                             } else {
-                                                Text("লোকেশন নিন")
+                                                Text("লোকেশন নিন", fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
@@ -445,21 +493,21 @@ fun SavedCustomerProfileCard(
                                         Icon(
                                             imageVector = Icons.Rounded.LocationOn,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
+                                            tint = BinanceEmerald,
                                             modifier = Modifier.size(20.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "GPS লোকেশন সেভ করা আছে",
+                                                text = "GPS লোকেশন সংরক্ষিত",
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.primary,
+                                                color = BinanceEmerald,
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
                                                 text = locationAddress.ifBlank { "বর্তমান লোকেশন যুক্ত আছে" },
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                color = BinanceTextPrimary,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -467,7 +515,7 @@ fun SavedCustomerProfileCard(
                                         IconButton(
                                             onClick = {
                                                 if (LocationHelper.hasLocationPermission(context)) {
-                                                    startLocationCapture()
+                                                    ensureGpsAndCapture()
                                                 } else {
                                                     locationPermissionLauncher.launch(
                                                         arrayOf(
@@ -482,7 +530,7 @@ fun SavedCustomerProfileCard(
                                             Icon(
                                                 imageVector = Icons.Rounded.Refresh,
                                                 contentDescription = "লোকেশন রিফ্রেশ",
-                                                tint = MaterialTheme.colorScheme.primary
+                                                tint = BinanceGold
                                             )
                                         }
                                         IconButton(
@@ -495,7 +543,7 @@ fun SavedCustomerProfileCard(
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = "লোকেশন বাদ দিন",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                tint = BinanceTextMuted
                                             )
                                         }
                                     }
@@ -512,7 +560,7 @@ fun SavedCustomerProfileCard(
                                 when {
                                     cleanName.isEmpty() -> formError = "আপনার নাম লিখুন"
                                     cleanPhone.isNotEmpty() && !cleanPhone.matches(Regex("^(\\+?88)?01[3-9][0-9]{8}$")) ->
-                                        formError = "সঠিক ১১ ডিজিটের মোবাইল নাম্বার লিখুন (যেমন: 017XXXXXXXX)"
+                                        formError = "সঠিক ১১ ডিজিটের মোবাইল নাম্বার লিখুন"
                                     else -> {
                                         formError = null
                                         isEditing = false
@@ -520,7 +568,7 @@ fun SavedCustomerProfileCard(
                                             SavedCustomerInfo(
                                                 name = cleanName.take(60),
                                                 phone = cleanPhone.take(20),
-                                                deliveryArea = selectedArea,
+                                                deliveryArea = null,
                                                 addressNote = addressNote.trim().take(200),
                                                 latitude = latitude,
                                                 longitude = longitude,
@@ -533,8 +581,8 @@ fun SavedCustomerProfileCard(
                             enabled = !isBusy,
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                containerColor = BinanceGold,
+                                contentColor = BinanceObsidian
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -546,7 +594,7 @@ fun SavedCustomerProfileCard(
                             Text(
                                 text = if (savedInfo.hasSavedDetails) "তথ্য আপডেট করুন" else "তথ্য সংরক্ষণ করুন",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                         }
 
@@ -562,13 +610,12 @@ fun SavedCustomerProfileCard(
                                     },
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text("বন্ধ করুন")
+                                    Text("বন্ধ করুন", color = BinanceTextMuted)
                                 }
                                 TextButton(
                                     onClick = {
                                         name = ""
                                         phone = ""
-                                        selectedArea = DeliveryArea.POLLI_BIDYUT
                                         addressNote = ""
                                         latitude = null
                                         longitude = null
@@ -613,8 +660,8 @@ private fun SavedCustomerDetailsMenuView(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                            BinanceObsidian,
+                            BinanceCardAlt
                         )
                     )
                 )
@@ -626,14 +673,15 @@ private fun SavedCustomerDetailsMenuView(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(38.dp)
+                    color = BinanceGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, BinanceGold),
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
+                            imageVector = Icons.Rounded.Verified,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = BinanceGold,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -643,12 +691,13 @@ private fun SavedCustomerDetailsMenuView(
                     Text(
                         text = "সংরক্ষিত কাস্টমার তথ্য",
                         style = MaterialTheme.typography.titleMedium,
+                        color = BinanceTextPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = "অর্ডারের সময় স্বয়ংক্রিয়ভাবে পূরণ হবে",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = BinanceEmerald
                     )
                 }
             }
@@ -656,7 +705,8 @@ private fun SavedCustomerDetailsMenuView(
             OutlinedButton(
                 onClick = onEditClick,
                 shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = BinanceGold),
                 modifier = Modifier
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("edit_saved_customer_info_button")
@@ -670,15 +720,15 @@ private fun SavedCustomerDetailsMenuView(
                 Text(
                     text = "এডিট",
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
 
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            color = BinanceCardAlt,
+            border = BorderStroke(1.dp, BinanceDivider),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -693,7 +743,7 @@ private fun SavedCustomerDetailsMenuView(
                 )
                 HorizontalDivider(
                     thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    color = BinanceDivider
                 )
                 SavedDetailMenuRow(
                     icon = Icons.Rounded.Phone,
@@ -704,18 +754,7 @@ private fun SavedCustomerDetailsMenuView(
                 )
                 HorizontalDivider(
                     thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                )
-                SavedDetailMenuRow(
-                    icon = Icons.Rounded.LocalShipping,
-                    label = "ডেলিভারি এলাকা",
-                    value = "${savedInfo.deliveryArea.title} (ফ্রি ডেলিভারি)",
-                    onClick = onEditClick,
-                    testTag = "saved_detail_area_row"
-                )
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    color = BinanceDivider
                 )
                 SavedDetailMenuRow(
                     icon = Icons.Rounded.Home,
@@ -726,7 +765,7 @@ private fun SavedCustomerDetailsMenuView(
                 )
                 HorizontalDivider(
                     thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    color = BinanceDivider
                 )
                 SavedDetailMenuRow(
                     icon = Icons.Rounded.LocationOn,
@@ -793,14 +832,14 @@ private fun SavedDetailMenuRow(
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+            color = BinanceGold.copy(alpha = 0.14f),
             modifier = Modifier.size(36.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = BinanceGold,
                     modifier = Modifier.size(19.dp)
                 )
             }
@@ -810,13 +849,13 @@ private fun SavedDetailMenuRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = BinanceTextMuted
             )
             Text(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = BinanceTextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -825,12 +864,12 @@ private fun SavedDetailMenuRow(
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer
+                color = BinanceEmerald.copy(alpha = 0.16f)
             ) {
                 Text(
                     text = badgeText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = BinanceEmerald,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
@@ -884,12 +923,12 @@ fun AdminEmailLoginCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "এডমিন প্যানেল (দোকানদার)",
+                        text = "Merchant Console",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "শুধুমাত্র নির্ধারিত এডমিন Gmail দিয়ে প্রবেশ করুন",
+                        text = "Authorized store operations & inventory access",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -957,7 +996,7 @@ fun AdminEmailLoginCard(
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
-                            val msg = "১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। নিচের 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' বাটনে চাপ দিন।"
+                            val msg = "১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। নিচের ব্রাউজার লগইন ব্যবহার করুন।"
                             loginError = msg
                             onAuthError(msg)
                         }
@@ -984,7 +1023,7 @@ fun AdminEmailLoginCard(
                     Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "১-ট্যাপ এডমিন Gmail লগইন",
+                        text = "১-ট্যাপ Merchant Google লগইন",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -1023,7 +1062,7 @@ fun AdminEmailLoginCard(
                     Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "ব্রাউজার দিয়ে সহজ এডমিন লগইন",
+                        text = "ব্রাউজার দিয়ে Merchant লগইন",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1068,15 +1107,15 @@ fun AdminSwitchAccountCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "এডমিন প্যানেল (দোকানদার)",
+                        text = "Merchant Console",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (currentEmail.isNotBlank()) {
-                            "বর্তমান অ্যাকাউন্ট ($currentEmail) এডমিন নয়—অ্যাডমিন Gmail দিয়ে ঢুকুন"
+                            "বর্তমান অ্যাকাউন্ট ($currentEmail) অনুমোদিত নয়—Merchant Gmail দিয়ে লগইন করুন"
                         } else {
-                            "অ্যাডমিন Gmail দিয়ে প্রবেশ করতে নিচের বাটনে চাপ দিন"
+                            "Authorized store operations access"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1099,7 +1138,7 @@ fun AdminSwitchAccountCard(
                 Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "১-ট্যাপ এডমিন Gmail পরিবর্তন",
+                    text = "১-ট্যাপ Merchant Gmail পরিবর্তন",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -1116,7 +1155,7 @@ fun AdminSwitchAccountCard(
                 Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "ব্রাউজার দিয়ে এডমিন লগইন",
+                    text = "ব্রাউজার দিয়ে Merchant লগইন",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1163,13 +1202,13 @@ fun InboxGoogleAccessCard(
                 }
             }
             Text(
-                text = "অ্যাডমিন সাপোর্ট মেসেজ",
+                text = "সাপোর্ট মেসেজ",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "অর্ডার করতে কোনো অ্যাকাউন্ট লাগে না। তবে অ্যাডমিনের সাথে লাইভ চ্যাট, ছবি বা ভয়েস মেসেজ পাঠাতে Google নিশ্চিত করুন।",
+                text = "অর্ডার করতে কোনো অ্যাকাউন্ট লাগে না। তবে লাইভ চ্যাট, ছবি বা ভয়েস মেসেজ পাঠাতে Google নিশ্চিত করুন।",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

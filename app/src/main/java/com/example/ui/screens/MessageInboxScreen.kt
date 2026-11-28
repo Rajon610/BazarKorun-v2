@@ -10,6 +10,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,20 +35,29 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -57,12 +72,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -74,17 +91,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatThread
 import com.example.data.model.MessageType
 import com.example.data.model.SenderRole
 import com.example.ui.components.InboxGoogleAccessCard
+import com.example.ui.theme.BinanceCharcoal
+import com.example.ui.theme.BinanceObsidian
+import com.example.ui.theme.BinanceTextPrimary
+import com.example.ui.theme.VoiceRecordCrimson
 import com.example.util.MediaHelper
 import com.example.util.VoiceNoteRecorder
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
+
+private sealed interface PendingChatMedia {
+    data class ImageDraft(val base64: String, val caption: String) : PendingChatMedia
+    data class VideoDraft(val uri: String, val name: String, val caption: String) : PendingChatMedia
+    data class AudioDraft(val base64: String?, val uri: String?, val name: String) : PendingChatMedia
+}
 
 @Composable
 fun CustomerInboxScreen(
@@ -118,10 +146,13 @@ fun CustomerInboxScreen(
     }
 
     ChatConversationPane(
-        headerTitle = "বাজার করুন — অ্যাডমিন সাপোর্ট",
+        headerTitle = "বাজার করুন — সাপোর্ট",
         headerSubtitle = "টেক্সট, ছবি, ভিডিও ও অডিও পাঠাতে পারবেন",
         viewerRole = SenderRole.CUSTOMER,
         messages = messages,
+        isThreadUnreadByAdmin = false,
+        onToggleThreadSeen = null,
+        onDeleteMessage = null,
         onBackClick = null,
         onSendMessage = onSendMessage,
         onShowMessage = onShowMessage,
@@ -135,6 +166,8 @@ fun AdminThreadsInboxScreen(
     selectedThreadId: String?,
     messages: List<ChatMessage>,
     onSelectThread: (String?) -> Unit,
+    onSetThreadSeen: (String, Boolean) -> Unit,
+    onDeleteMessage: (String, String) -> Unit,
     onSendMessage: (String, String, String, MessageType, String, String?, String?, String?) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -145,11 +178,15 @@ fun AdminThreadsInboxScreen(
 
     if (activeThread != null) {
         BackHandler { onSelectThread(null) }
+        val isUnread = activeThread.unreadByAdmin > 0L
         ChatConversationPane(
             headerTitle = activeThread.customerName.ifBlank { "কাস্টমার" },
             headerSubtitle = activeThread.customerPhone.ifBlank { "সরাসরি ইনবক্স" },
             viewerRole = SenderRole.ADMIN,
             messages = messages,
+            isThreadUnreadByAdmin = isUnread,
+            onToggleThreadSeen = { onSetThreadSeen(activeThread.id, isUnread) },
+            onDeleteMessage = { msgId -> onDeleteMessage(activeThread.id, msgId) },
             onBackClick = { onSelectThread(null) },
             onSendMessage = { type, text, base64, uri, name ->
                 onSendMessage(
@@ -211,6 +248,7 @@ fun AdminThreadsInboxScreen(
                 }
             } else {
                 items(threads, key = { it.id }) { thread ->
+                    val hasUnread = thread.unreadByAdmin > 0L
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -253,13 +291,36 @@ fun AdminThreadsInboxScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (thread.unreadByAdmin > 0L) {
+                            if (hasUnread) {
                                 Badge(
                                     containerColor = MaterialTheme.colorScheme.secondary,
                                     contentColor = Color.White
                                 ) {
                                     Text("${thread.unreadByAdmin}")
                                 }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "Seen",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onSetThreadSeen(thread.id, hasUnread) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    imageVector = if (hasUnread) Icons.Rounded.DoneAll else Icons.Rounded.MarkChatUnread,
+                                    contentDescription = if (hasUnread) "Seen মার্ক করুন" else "Unseen করুন",
+                                    tint = if (hasUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -275,6 +336,9 @@ private fun ChatConversationPane(
     headerSubtitle: String,
     viewerRole: SenderRole,
     messages: List<ChatMessage>,
+    isThreadUnreadByAdmin: Boolean,
+    onToggleThreadSeen: (() -> Unit)?,
+    onDeleteMessage: ((String) -> Unit)?,
     onBackClick: (() -> Unit)?,
     onSendMessage: (MessageType, String, String?, String?, String?) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -285,9 +349,14 @@ private fun ChatConversationPane(
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
     var isRecording by remember { mutableStateOf(false) }
+    var recordingSec by remember { mutableIntStateOf(0) }
+    var recordingTick by remember { mutableIntStateOf(0) }
     var playingMsgId by remember { mutableStateOf<String?>(null) }
     var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var previewVideoUri by remember { mutableStateOf<String?>(null) }
+    var previewFullImageBase64 by remember { mutableStateOf<String?>(null) }
+    var pendingMediaDraft by remember { mutableStateOf<PendingChatMedia?>(null) }
+    var messagePendingDelete by remember { mutableStateOf<ChatMessage?>(null) }
 
     val voiceRecorder = remember(context) { VoiceNoteRecorder(context) }
 
@@ -296,6 +365,18 @@ private fun ChatConversationPane(
             voiceRecorder.stopAndRelease()
             activePlayer?.release()
             activePlayer = null
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        if (isRecording) {
+            recordingSec = 0
+            val start = System.currentTimeMillis()
+            while (isRecording) {
+                recordingSec = ((System.currentTimeMillis() - start) / 1000L).toInt()
+                recordingTick++
+                delay(180L)
+            }
         }
     }
 
@@ -312,8 +393,10 @@ private fun ChatConversationPane(
             scope.launch {
                 val base64 = MediaHelper.compressImageToBase64(context, uri)
                 if (base64 != null) {
-                    onSendMessage(MessageType.IMAGE, inputText.trim(), base64, null, "ছবি")
-                    inputText = ""
+                    pendingMediaDraft = PendingChatMedia.ImageDraft(
+                        base64 = base64,
+                        caption = inputText.trim()
+                    )
                 } else {
                     onShowMessage("ছবি প্রসেস করা যায়নি, ছোট সাইজের ছবি দিন")
                 }
@@ -325,14 +408,11 @@ private fun ChatConversationPane(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            onSendMessage(
-                MessageType.VIDEO,
-                inputText.trim().ifEmpty { "ভিডিও মেসেজ" },
-                null,
-                uri.toString(),
-                "ভিডিও ক্লিপ"
+            pendingMediaDraft = PendingChatMedia.VideoDraft(
+                uri = uri.toString(),
+                name = "ভিডিও ক্লিপ",
+                caption = inputText.trim().ifEmpty { "ভিডিও মেসেজ" }
             )
-            inputText = ""
         }
     }
 
@@ -342,11 +422,11 @@ private fun ChatConversationPane(
         if (uri != null) {
             scope.launch {
                 val base64 = MediaHelper.readAudioToBase64(context, uri)
-                if (base64 != null) {
-                    onSendMessage(MessageType.AUDIO, "", base64, uri.toString(), "অডিও ফাইল")
-                } else {
-                    onSendMessage(MessageType.AUDIO, "", null, uri.toString(), "অডিও ফাইল")
-                }
+                pendingMediaDraft = PendingChatMedia.AudioDraft(
+                    base64 = base64,
+                    uri = uri.toString(),
+                    name = "অডিও ফাইল"
+                )
             }
         }
     }
@@ -357,13 +437,54 @@ private fun ChatConversationPane(
         if (granted) {
             if (voiceRecorder.startRecording()) {
                 isRecording = true
-                onShowMessage("ভয়েস রেকর্ড হচ্ছে... থামাতে আবার ট্যাপ করুন")
             } else {
                 onShowMessage("রেকর্ডিং শুরু করা যায়নি")
             }
         } else {
             onShowMessage("ভয়েস মেসেজ পাঠাতে মাইক্রোফোন অনুমতি দিন বা অডিও ফাইল বাছুন")
             audioFilePicker.launch(arrayOf("audio/*"))
+        }
+    }
+
+    // Full-screen Image Preview Dialog
+    val fullBmp = remember(previewFullImageBase64) {
+        MediaHelper.decodeBase64ToBitmap(previewFullImageBase64)
+    }
+    if (fullBmp != null) {
+        Dialog(
+            onDismissRequest = { previewFullImageBase64 = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.94f))
+            ) {
+                Image(
+                    bitmap = fullBmp.asImageBitmap(),
+                    contentDescription = "ছবি বড় করে দেখুন",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                )
+                IconButton(
+                    onClick = { previewFullImageBase64 = null },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(16.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("close_fullscreen_image_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "বন্ধ করুন",
+                        tint = Color.White
+                    )
+                }
+            }
         }
     }
 
@@ -400,6 +521,175 @@ private fun ChatConversationPane(
         }
     }
 
+    // Confirmation Dialog before sending Media (Image / Video / Voice / Audio)
+    val draft = pendingMediaDraft
+    if (draft != null) {
+        var previewAudioPlaying by remember(draft) { mutableStateOf(false) }
+        var previewPlayer by remember(draft) { mutableStateOf<MediaPlayer?>(null) }
+
+        DisposableEffect(draft) {
+            onDispose {
+                previewPlayer?.release()
+                previewPlayer = null
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = {
+                previewPlayer?.release()
+                pendingMediaDraft = null
+            },
+            title = { Text("পাঠানোর আগে নিশ্চিত করুন", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when (draft) {
+                        is PendingChatMedia.ImageDraft -> {
+                            val bmp = remember(draft.base64) { MediaHelper.decodeBase64ToBitmap(draft.base64) }
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "নির্বাচিত ছবি প্রিভিউ",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(190.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                )
+                            }
+                            Text("আপনি কি এই ছবিটি পাঠাতে চান?")
+                        }
+
+                        is PendingChatMedia.VideoDraft -> {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Videocam, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(draft.name, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Text("আপনি কি এই ভিডিও ক্লিপটি পাঠাতে চান?")
+                        }
+
+                        is PendingChatMedia.AudioDraft -> {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clickable {
+                                            if (previewAudioPlaying) {
+                                                previewPlayer?.release()
+                                                previewPlayer = null
+                                                previewAudioPlaying = false
+                                            } else {
+                                                previewPlayer?.release()
+                                                previewAudioPlaying = true
+                                                previewPlayer = MediaHelper.playBase64Audio(
+                                                    context = context,
+                                                    base64 = draft.base64,
+                                                    fallbackUri = draft.uri,
+                                                    onComplete = {
+                                                        previewAudioPlaying = false
+                                                        previewPlayer = null
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        .padding(14.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (previewAudioPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = "শুনে দেখুন",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(draft.name, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (previewAudioPlaying) "বাজছে... থামাতে ট্যাপ করুন" else "পাঠানোর আগে শুনে দেখতে ট্যাপ করুন",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            Text("আপনি কি এই ভয়েস/অডিও বার্তাটি পাঠাতে চান?")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        previewPlayer?.release()
+                        previewPlayer = null
+                        when (draft) {
+                            is PendingChatMedia.ImageDraft -> {
+                                onSendMessage(MessageType.IMAGE, draft.caption, draft.base64, null, "ছবি")
+                                inputText = ""
+                            }
+                            is PendingChatMedia.VideoDraft -> {
+                                onSendMessage(MessageType.VIDEO, draft.caption, null, draft.uri, draft.name)
+                                inputText = ""
+                            }
+                            is PendingChatMedia.AudioDraft -> {
+                                onSendMessage(MessageType.AUDIO, "", draft.base64, draft.uri, draft.name)
+                            }
+                        }
+                        pendingMediaDraft = null
+                    },
+                    modifier = Modifier.testTag("confirm_send_media_button")
+                ) {
+                    Text("পাঠান")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        previewPlayer?.release()
+                        previewPlayer = null
+                        pendingMediaDraft = null
+                    }
+                ) {
+                    Text("বাতিল")
+                }
+            }
+        )
+    }
+
+    val delMsg = messagePendingDelete
+    if (delMsg != null && onDeleteMessage != null) {
+        AlertDialog(
+            onDismissRequest = { messagePendingDelete = null },
+            title = { Text("মেসেজ ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
+            text = { Text("এই মেসেজটি কথোপকথন থেকে মুছে ফেলা হবে।") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteMessage(delMsg.id)
+                        messagePendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("ডিলিট")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { messagePendingDelete = null }) { Text("বাতিল") }
+            }
+        )
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
@@ -426,6 +716,20 @@ private fun ChatConversationPane(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
+                }
+                if (viewerRole == SenderRole.ADMIN && onToggleThreadSeen != null) {
+                    IconButton(
+                        onClick = onToggleThreadSeen,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("chat_toggle_seen_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isThreadUnreadByAdmin) Icons.Rounded.DoneAll else Icons.Rounded.MarkChatUnread,
+                            contentDescription = if (isThreadUnreadByAdmin) "Seen মার্ক করুন" else "Unseen করুন",
+                            tint = if (isThreadUnreadByAdmin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -459,8 +763,25 @@ private fun ChatConversationPane(
                     val msgType = MessageType.fromRaw(msg.messageType)
                     Row(
                         horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = Alignment.Bottom,
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        if (isMine && viewerRole == SenderRole.ADMIN && onDeleteMessage != null) {
+                            IconButton(
+                                onClick = { messagePendingDelete = msg },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("admin_delete_msg_${msg.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "মেসেজ ডিলিট",
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
                         Surface(
                             shape = RoundedCornerShape(
                                 topStart = 18.dp,
@@ -474,7 +795,7 @@ private fun ChatConversationPane(
                                 MaterialTheme.colorScheme.surface
                             },
                             tonalElevation = 1.dp,
-                            modifier = Modifier.widthIn(max = 290.dp)
+                            modifier = Modifier.widthIn(max = 280.dp)
                         ) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -493,12 +814,13 @@ private fun ChatConversationPane(
                                         if (bmp != null) {
                                             Image(
                                                 bitmap = bmp.asImageBitmap(),
-                                                contentDescription = "ছবি মেসেজ",
+                                                contentDescription = "ছবি মেসেজ (বড় করতে ট্যাপ করুন)",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(170.dp)
                                                     .clip(RoundedCornerShape(12.dp))
+                                                    .clickable { previewFullImageBase64 = msg.mediaBase64 }
                                             )
                                         }
                                     }
@@ -586,73 +908,99 @@ private fun ChatConversationPane(
                                 }
                             }
                         }
+
+                        if (!isMine && viewerRole == SenderRole.ADMIN && onDeleteMessage != null) {
+                            IconButton(
+                                onClick = { messagePendingDelete = msg },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("admin_delete_msg_${msg.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "মেসেজ ডিলিট",
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Composer Bar
+        // Composer Bar (with modern Messenger/WhatsApp-style Voice Recording Bar)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            imagePicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("chat_attach_image")
-                    ) {
-                        Icon(
-                            Icons.Rounded.Image,
-                            contentDescription = "ছবি পাঠান",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+            if (isRecording) {
+                MessengerVoiceRecordingBar(
+                    elapsedSec = recordingSec,
+                    tick = recordingTick,
+                    onCancel = {
+                        voiceRecorder.cancelRecording()
+                        isRecording = false
+                    },
+                    onFinishAndPreview = {
+                        val result = voiceRecorder.stopRecording()
+                        isRecording = false
+                        if (result != null) {
+                            val (file, sec) = result
+                            scope.launch {
+                                val b64 = MediaHelper.fileToBase64(file)
+                                pendingMediaDraft = PendingChatMedia.AudioDraft(
+                                    base64 = b64,
+                                    uri = Uri.fromFile(file).toString(),
+                                    name = "ভয়েস (${sec}s)"
+                                )
+                            }
+                        } else {
+                            onShowMessage("ভয়েস রেকর্ড সংরক্ষণ করা যায়নি")
+                        }
                     }
-                    IconButton(
-                        onClick = {
-                            videoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                            )
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("chat_attach_video")
+                )
+            } else {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Rounded.Videocam,
-                            contentDescription = "ভিডিও পাঠান",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            if (isRecording) {
-                                val result = voiceRecorder.stopRecording()
-                                isRecording = false
-                                if (result != null) {
-                                    val (file, sec) = result
-                                    scope.launch {
-                                        val b64 = MediaHelper.fileToBase64(file)
-                                        onSendMessage(
-                                            MessageType.AUDIO,
-                                            "",
-                                            b64,
-                                            Uri.fromFile(file).toString(),
-                                            "ভয়েস (${sec}s)"
-                                        )
-                                    }
-                                }
-                            } else {
+                        IconButton(
+                            onClick = {
+                                imagePicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_attach_image")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Image,
+                                contentDescription = "ছবি পাঠান",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                videoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_attach_video")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Videocam,
+                                contentDescription = "ভিডিও পাঠান",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(
+                            onClick = {
                                 val granted = ContextCompat.checkSelfPermission(
                                     context,
                                     Manifest.permission.RECORD_AUDIO
@@ -660,78 +1008,188 @@ private fun ChatConversationPane(
                                 if (granted) {
                                     if (voiceRecorder.startRecording()) {
                                         isRecording = true
-                                        onShowMessage("ভয়েস রেকর্ড হচ্ছে...")
+                                    } else {
+                                        onShowMessage("রেকর্ডিং শুরু করা যায়নি")
                                     }
                                 } else {
                                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
-                            }
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("chat_record_voice")
-                    ) {
-                        Icon(
-                            imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                            contentDescription = if (isRecording) "রেকর্ড থামান" else "ভয়েস রেকর্ড করুন",
-                            tint = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
-                        )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_record_voice")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = "ভয়েস রেকর্ড করুন",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        IconButton(
+                            onClick = { audioFilePicker.launch(arrayOf("audio/*")) },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chat_attach_audio_file")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Audiotrack,
+                                contentDescription = "অডিও ফাইল বাছুন",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
-                    IconButton(
-                        onClick = { audioFilePicker.launch(arrayOf("audio/*")) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("chat_attach_audio_file")
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            Icons.Rounded.Audiotrack,
-                            contentDescription = "অডিও ফাইল বাছুন",
-                            tint = MaterialTheme.colorScheme.primary
+                        OutlinedTextField(
+                            value = inputText,
+                            onValueChange = { inputText = it },
+                            placeholder = { Text("এসএমএস লিখুন...") },
+                            singleLine = false,
+                            maxLines = 3,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("chat_text_input")
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                val trimmed = inputText.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    onSendMessage(MessageType.TEXT, trimmed, null, null, null)
+                                    inputText = ""
+                                }
+                            },
+                            enabled = inputText.trim().isNotEmpty(),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (inputText.trim().isNotEmpty()) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                .testTag("chat_send_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "পাঠান",
+                                tint = if (inputText.trim().isNotEmpty()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
+            }
+        }
+    }
+}
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        placeholder = { Text("এসএমএস লিখুন...") },
-                        singleLine = false,
-                        maxLines = 3,
-                        shape = RoundedCornerShape(18.dp),
+@Composable
+private fun MessengerVoiceRecordingBar(
+    elapsedSec: Int,
+    tick: Int,
+    onCancel: () -> Unit,
+    onFinishAndPreview: () -> Unit
+) {
+    val pulseTransition = rememberInfiniteTransition(label = "voice_pulse")
+    val dotAlpha by pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 550),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dot_alpha"
+    )
+    val timerText = remember(elapsedSec) {
+        String.format(Locale.US, "%02d:%02d", elapsedSec / 60, elapsedSec % 60)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        color = BinanceObsidian,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("voice_recording_bar")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            IconButton(
+                onClick = onCancel,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(BinanceCharcoal)
+                    .testTag("voice_record_cancel_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "রেকর্ডিং বাতিল",
+                    tint = VoiceRecordCrimson
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .alpha(dotAlpha)
+                    .clip(CircleShape)
+                    .background(VoiceRecordCrimson)
+            )
+
+            Text(
+                text = timerText,
+                style = MaterialTheme.typography.titleMedium,
+                color = BinanceTextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+
+            // Animated Waveform Bars
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+            ) {
+                for (i in 0 until 16) {
+                    val phase = (tick + i * 3) % 8
+                    val barDp = when (phase) {
+                        0, 7 -> 10.dp
+                        1, 6 -> 18.dp
+                        2, 5 -> 28.dp
+                        else -> 22.dp
+                    }
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("chat_text_input")
+                            .height(barDp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(VoiceRecordCrimson.copy(alpha = 0.85f))
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    IconButton(
-                        onClick = {
-                            val trimmed = inputText.trim()
-                            if (trimmed.isNotEmpty()) {
-                                onSendMessage(MessageType.TEXT, trimmed, null, null, null)
-                                inputText = ""
-                            }
-                        },
-                        enabled = inputText.trim().isNotEmpty(),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (inputText.trim().isNotEmpty()) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceVariant
-                            )
-                            .testTag("chat_send_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "পাঠান",
-                            tint = if (inputText.trim().isNotEmpty()) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
+            }
+
+            IconButton(
+                onClick = onFinishAndPreview,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .testTag("voice_record_stop_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "রেকর্ডিং সম্পন্ন",
+                    tint = Color.White
+                )
             }
         }
     }

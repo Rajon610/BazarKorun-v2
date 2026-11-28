@@ -60,6 +60,7 @@ data class UserProfile(
     val email: String = "",
     val deliveryArea: String = "",
     val addressNote: String = "",
+    val seenByAdmin: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -95,17 +96,37 @@ data class Product(
     val benefits: String = "",
     val nutrition: String = "",
     val inStock: Boolean = true,
+    val offerMinQuantity: Long = 0L,
+    val offerDiscountAmount: Double = 0.0,
+    val offerLabel: String = "",
     val catalogScope: String = "public",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun calculatePriceForQuantity(qty: Int): Int {
+    fun calculateBasePriceForQuantity(qty: Int): Int {
         val safeQty = qty.coerceAtLeast(minQuantity.toInt().coerceAtLeast(1))
         val raw = when {
             minQuantityUnit == "gram" && unitType == "kg" -> pricePerBaseUnit * (safeQty / 1000.0)
             else -> pricePerBaseUnit * safeQty
         }
         return raw.roundToInt().coerceAtLeast(1)
+    }
+
+    fun hasOffer(): Boolean = offerMinQuantity > 0L && offerDiscountAmount > 0.0
+
+    fun isOfferAppliedFor(qty: Int): Boolean = hasOffer() && qty >= offerMinQuantity
+
+    fun calculatePriceForQuantity(qty: Int): Int {
+        val base = calculateBasePriceForQuantity(qty)
+        if (!isOfferAppliedFor(qty)) return base
+        val discounted = base - offerDiscountAmount.roundToInt()
+        return discounted.coerceAtLeast(1)
+    }
+
+    fun offerBadgeText(): String? {
+        if (!hasOffer()) return null
+        if (offerLabel.isNotBlank()) return offerLabel
+        return "${formatQuantity(offerMinQuantity.toInt())}+ নিলে ৳${offerDiscountAmount.roundToInt()} ছাড়"
     }
 
     fun formatQuantity(qty: Int): String {
@@ -161,6 +182,7 @@ data class Order(
     val itemsSummary: String = "",
     val items: List<Map<String, Any>> = emptyList(),
     val status: String = OrderStatus.PENDING.name,
+    val seenByAdmin: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -235,7 +257,7 @@ data class AdminRecord(
 data class PendingOrderDraft(
     val customerName: String,
     val customerPhone: String,
-    val deliveryArea: DeliveryArea,
+    val deliveryArea: DeliveryArea? = null,
     val addressNote: String,
     val latitude: Double?,
     val longitude: Double?,
@@ -275,7 +297,7 @@ fun validateSignUpDraft(
         return Result.failure(IllegalArgumentException("সাইন আপ করতে আপনার মোবাইল নাম্বার লিখুন"))
     }
     if (!cleanPhone.matches(Regex("^(\\+?88)?01[3-9][0-9]{8}$"))) {
-        return Result.failure(IllegalArgumentException("সঠিক ১১ ডিজিটের মোবাইল নাম্বার লিখুন (যেমন: 017XXXXXXXX)"))
+        return Result.failure(IllegalArgumentException("সঠিক ১১ ডিজিটের মোবাইল নাম্বার লিখুন"))
     }
     return Result.success(
         SignUpDraft(

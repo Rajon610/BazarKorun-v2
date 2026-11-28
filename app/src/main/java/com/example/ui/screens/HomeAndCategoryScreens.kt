@@ -1,6 +1,16 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,9 +21,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,11 +45,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Science
@@ -45,6 +59,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -60,6 +75,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -74,6 +90,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -82,13 +99,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.geometry.Offset
 import com.example.R
 import com.example.data.DefaultCatalog
 import com.example.data.model.CartItem
 import com.example.data.model.Category
-import com.example.data.model.DeliveryArea
 import com.example.data.model.OfferBanner
 import com.example.data.model.Product
 import com.example.data.model.StoreSettings
@@ -116,6 +135,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var showNoticeDialog by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val cartQtyMap = remember(cartItems) {
         cartItems.associate { it.product.id to it.quantity }
@@ -220,34 +240,6 @@ fun HomeScreen(
                             }
                         }
                     }
-                } else if (storeSettings.announcementText.isNotBlank() && trimmedQuery.isBlank()) {
-                    item(span = { GridItemSpan(columns) }) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Campaign,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = storeSettings.announcementText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
                 }
 
                 if (trimmedQuery.isBlank()) {
@@ -317,6 +309,76 @@ fun HomeScreen(
                 }
             }
 
+            if (storeSettings.announcementText.isNotBlank() && trimmedQuery.isBlank()) {
+                item(span = { GridItemSpan(columns) }) {
+                    Surface(
+                        onClick = { showNoticeDialog = true },
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF14181E),
+                        border = BorderStroke(1.dp, Color(0xFFF0B90B).copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("home_middle_notice_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFFF0B90B).copy(alpha = 0.18f),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Campaign,
+                                            contentDescription = "নোটিশ",
+                                            tint = Color(0xFFF0B90B),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = "দোকানের নোটিশ ও ডেলিভারি তথ্য",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color(0xFFF0B90B),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = storeSettings.announcementText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.82f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFFF0B90B)
+                            ) {
+                                Text(
+                                    text = "দেখুন",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF0B0E11),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (filteredProducts.isEmpty()) {
                 item(span = { GridItemSpan(columns) }) {
                     Card(
@@ -372,6 +434,44 @@ fun HomeScreen(
         }
         }
     }
+
+    if (showNoticeDialog) {
+        AlertDialog(
+            onDismissRequest = { showNoticeDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Campaign,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = "দোকানের নোটিশ ও ঘোষণা",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = storeSettings.announcementText.ifBlank { "এই মুহূর্তে কোনো বিশেষ নোটিশ নেই।" },
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        text = if (storeSettings.shopOpen) "দোকান এখন খোলা আছে এবং অর্ডার গ্রহণ চলছে।" else "দোকান সাময়িকভাবে বন্ধ আছে।",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (storeSettings.shopOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showNoticeDialog = false }) {
+                    Text("ঠিক আছে")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -394,6 +494,17 @@ fun HeroBannerSlideshow(
         }
     }
 
+    val infiniteTransition = rememberInfiniteTransition(label = "banner_shimmer")
+    val floatOffset by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = -4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "badge_float"
+    )
+
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
@@ -406,11 +517,20 @@ fun HeroBannerSlideshow(
                 .testTag("hero_banner_slideshow")
         ) { page ->
             val banner = activeBanners[page]
+            val isCurrentPage = pagerState.currentPage == page
+            var textRevealed by remember(page, pagerState.currentPage) { mutableStateOf(false) }
+            LaunchedEffect(isCurrentPage) {
+                if (isCurrentPage) {
+                    textRevealed = false
+                    delay(80)
+                    textRevealed = true
+                }
+            }
             val gradientColors = when (banner.accentColorKey) {
-                "mango" -> listOf(Color(0xEB7C2D12), Color(0xBFC2410C), Color(0x337C2D12))
-                "crimson" -> listOf(Color(0xEB7F1D1D), Color(0xBFB91C1C), Color(0x337F1D1D))
-                "teal" -> listOf(Color(0xEB134E4A), Color(0xBF0F766E), Color(0x33134E4A))
-                else -> listOf(Color(0xEB052E16), Color(0xBF0B5D2B), Color(0x33052E16))
+                "mango" -> listOf(Color(0xF0581C0C), Color(0xCC9A3412), Color(0x337C2D12))
+                "crimson" -> listOf(Color(0xF0611018), Color(0xCC991B1B), Color(0x337F1D1D))
+                "teal" -> listOf(Color(0xF00B3B38), Color(0xCC0F766E), Color(0x33134E4A))
+                else -> listOf(Color(0xF0042614), Color(0xCC0B5D2B), Color(0x33052E16))
             }
             val customBitmap = remember(banner.customImageBase64) {
                 MediaHelper.decodeBase64ToBitmap(banner.customImageBase64)
@@ -418,7 +538,7 @@ fun HeroBannerSlideshow(
 
             Card(
                 shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
@@ -428,7 +548,7 @@ fun HeroBannerSlideshow(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(188.dp)
+                        .height(196.dp)
                 ) {
                     if (customBitmap != null) {
                         Image(
@@ -463,44 +583,91 @@ fun HeroBannerSlideshow(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.secondary
+                            color = Color(0xFFF0B90B),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier.offset(y = floatOffset.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.LocalShipping,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = Color(0xFF0B0E11),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = banner.badgeText.ifBlank { "স্পেশাল অফার" },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
+                                    color = Color(0xFF0B0E11),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.4.sp
                                 )
                             }
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = banner.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = banner.subtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFE2FCE9),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        AnimatedVisibility(
+                            visible = textRevealed || !isCurrentPage,
+                            enter = fadeIn(animationSpec = tween(420)) +
+                                slideInVertically(animationSpec = tween(420), initialOffsetY = { it / 3 })
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(
+                                    text = banner.title,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = 21.sp,
+                                        lineHeight = 26.sp,
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.55f),
+                                            offset = Offset(0f, 2f),
+                                            blurRadius = 6f
+                                        )
+                                    ),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = banner.subtitle,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            shadow = Shadow(
+                                                color = Color.Black.copy(alpha = 0.45f),
+                                                offset = Offset(0f, 1f),
+                                                blurRadius = 4f
+                                            )
+                                        ),
+                                        color = Color(0xFFF8FAFC).copy(alpha = 0.94f),
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (!banner.linkedProductId.isNullOrBlank()) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.White.copy(alpha = 0.22f),
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -706,6 +873,38 @@ fun ProductDetailSheet(
                 }
             }
 
+            val baseQtyPrice = product.calculateBasePriceForQuantity(selectedQty)
+            val finalQtyPrice = product.calculatePriceForQuantity(selectedQty)
+            val offerApplied = product.isOfferAppliedFor(selectedQty)
+            val offerHint = product.offerBadgeText()
+
+            if (offerHint != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalOffer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (offerApplied) "অফার প্রযোজ্য হয়েছে: $offerHint" else "অফার: $offerHint",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
             // Quantity & Dynamic Price Card
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -718,18 +917,32 @@ fun ProductDetailSheet(
                         .fillMaxWidth()
                         .padding(14.dp)
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "পরিমাণ নির্বাচন করুন",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(
-                            text = "${product.formatQuantity(selectedQty)} = ${formatTaka(product.calculatePriceForQuantity(selectedQty))}",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${product.formatQuantity(selectedQty)} = ${formatTaka(finalQtyPrice)}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (offerApplied && baseQtyPrice > finalQtyPrice) {
+                                Text(
+                                    text = formatTaka(baseQtyPrice),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        textDecoration = TextDecoration.LineThrough
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

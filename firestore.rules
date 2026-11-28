@@ -42,6 +42,7 @@ service cloud.firestore {
              data.deliveryArea is string &&
              data.deliveryArea in ['', 'পল্লী বিদ্যুৎ', 'কবরস্থান রোড', 'আর ই বি রোড', 'বটতলা'] &&
              data.addressNote is string && data.addressNote.size() <= 200 &&
+             (!('seenByAdmin' in data) || data.seenByAdmin is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -78,6 +79,9 @@ service cloud.firestore {
              data.benefits is string && data.benefits.size() >= 1 && data.benefits.size() <= 800 &&
              data.nutrition is string && data.nutrition.size() >= 1 && data.nutrition.size() <= 500 &&
              data.inStock is bool &&
+             (!('offerMinQuantity' in data) || (data.offerMinQuantity is int && data.offerMinQuantity >= 0 && data.offerMinQuantity <= 100000)) &&
+             (!('offerDiscountAmount' in data) || ((data.offerDiscountAmount is int || data.offerDiscountAmount is float) && data.offerDiscountAmount >= 0 && data.offerDiscountAmount <= 100000)) &&
+             (!('offerLabel' in data) || (data.offerLabel is string && data.offerLabel.size() <= 80)) &&
              data.catalogScope == 'public' &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -87,7 +91,7 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 60 &&
              data.customerPhone is string && data.customerPhone.size() >= 5 && data.customerPhone.size() <= 20 &&
-             data.deliveryArea in ['পল্লী বিদ্যুৎ', 'কবরস্থান রোড', 'আর ই বি রোড', 'বটতলা'] &&
+             data.deliveryArea in ['', 'পল্লী বিদ্যুৎ', 'কবরস্থান রোড', 'আর ই বি রোড', 'বটতলা'] &&
              data.addressNote is string && data.addressNote.size() <= 200 &&
              (!('latitude' in data) || ((data.latitude is float || data.latitude is int) && data.latitude >= -90 && data.latitude <= 90)) &&
              (!('longitude' in data) || ((data.longitude is float || data.longitude is int) && data.longitude >= -180 && data.longitude <= 180)) &&
@@ -99,6 +103,7 @@ service cloud.firestore {
              data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 1500 &&
              data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map &&
              data.status in ['PENDING', 'CONFIRMED', 'DELIVERING', 'DELIVERED', 'CANCELLED'] &&
+             (!('seenByAdmin' in data) || data.seenByAdmin is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -161,11 +166,13 @@ service cloud.firestore {
                        isValidUser(incoming());
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
-                       request.auth.uid == userId &&
                        isValidUser(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'deliveryArea', 'addressNote', 'updatedAt']);
+                       (
+                         (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'deliveryArea', 'addressNote', 'updatedAt'])) ||
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'deliveryArea', 'addressNote', 'seenByAdmin', 'updatedAt']))
+                       );
       allow delete: if isAdmin() && isValidId(userId);
     }
 
@@ -205,14 +212,14 @@ service cloud.firestore {
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
                        incoming().keys().hasAll(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'description', 'benefits', 'nutrition', 'inStock', 'catalogScope', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'description', 'benefits', 'nutrition', 'inStock', 'catalogScope', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'catalogScope', 'createdAt', 'updatedAt']) &&
                        (exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) ||
                         existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId)));
       allow update: if isAdmin() &&
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'description', 'benefits', 'nutrition', 'inStock', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(productId);
     }
 
@@ -225,14 +232,14 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().status == 'PENDING' &&
                        incoming().keys().hasAll(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'paymentMethod', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'latitude', 'longitude', 'locationAddress', 'paymentMethod', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'latitude', 'longitude', 'locationAddress', 'paymentMethod', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'seenByAdmin', 'createdAt', 'updatedAt']);
       allow update: if isSignedIn() &&
                        isValidId(orderId) &&
                        isValidOrder(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'seenByAdmin', 'updatedAt'])) ||
                          (existing().userId == request.auth.uid && existing().status == 'PENDING' && incoming().status == 'CANCELLED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
                        );
       allow delete: if isAdmin() && isValidId(orderId);

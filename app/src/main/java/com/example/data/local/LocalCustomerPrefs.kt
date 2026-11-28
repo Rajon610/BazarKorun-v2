@@ -7,7 +7,7 @@ import com.example.data.model.DeliveryArea
 data class SavedCustomerInfo(
     val name: String = "",
     val phone: String = "",
-    val deliveryArea: DeliveryArea = DeliveryArea.POLLI_BIDYUT,
+    val deliveryArea: DeliveryArea? = null,
     val addressNote: String = "",
     val latitude: Double? = null,
     val longitude: Double? = null,
@@ -28,6 +28,9 @@ object LocalCustomerPrefs {
     private const val KEY_LNG = "gps_lng"
     private const val KEY_LOC_ADDR = "gps_address"
     private const val KEY_PENDING_ADMIN = "pending_admin_login"
+    private const val KEY_ADMIN_ALERTS_ENABLED = "admin_bg_alerts_enabled"
+    private const val KEY_LAST_SEEN_ORDER_MS = "admin_last_seen_order_ms"
+    private const val KEY_LAST_SEEN_THREAD_MS = "admin_last_seen_thread_ms"
 
     fun isPendingAdminLogin(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -39,10 +42,40 @@ object LocalCustomerPrefs {
         prefs.edit { putBoolean(KEY_PENDING_ADMIN, pending) }
     }
 
+    fun setAdminAlertsEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putBoolean(KEY_ADMIN_ALERTS_ENABLED, enabled) }
+    }
+
+    fun isAdminAlertsEnabled(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_ADMIN_ALERTS_ENABLED, false)
+    }
+
+    fun getLastSeenOrderMs(context: Context): Long {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(KEY_LAST_SEEN_ORDER_MS, 0L)
+    }
+
+    fun setLastSeenOrderMs(context: Context, tsMs: Long) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putLong(KEY_LAST_SEEN_ORDER_MS, tsMs) }
+    }
+
+    fun getLastSeenThreadMs(context: Context): Long {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(KEY_LAST_SEEN_THREAD_MS, 0L)
+    }
+
+    fun setLastSeenThreadMs(context: Context, tsMs: Long) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putLong(KEY_LAST_SEEN_THREAD_MS, tsMs) }
+    }
+
     fun load(context: Context): SavedCustomerInfo {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawArea = prefs.getString(KEY_AREA, "").orEmpty()
-        val area = if (rawArea.isBlank()) DeliveryArea.POLLI_BIDYUT else DeliveryArea.fromTitle(rawArea)
+        val area = if (rawArea.isBlank()) null else DeliveryArea.fromTitle(rawArea)
         val latRaw = prefs.getString(KEY_LAT, null)?.toDoubleOrNull()
         val lngRaw = prefs.getString(KEY_LNG, null)?.toDoubleOrNull()
         return SavedCustomerInfo(
@@ -61,7 +94,11 @@ object LocalCustomerPrefs {
         prefs.edit {
             putString(KEY_NAME, info.name.trim().take(60))
             putString(KEY_PHONE, info.phone.trim().take(20))
-            putString(KEY_AREA, info.deliveryArea.title)
+            if (info.deliveryArea != null) {
+                putString(KEY_AREA, info.deliveryArea.title)
+            } else {
+                remove(KEY_AREA)
+            }
             putString(KEY_ADDRESS, info.addressNote.trim().take(200))
             if (info.latitude != null && info.longitude != null) {
                 putString(KEY_LAT, info.latitude.toString())

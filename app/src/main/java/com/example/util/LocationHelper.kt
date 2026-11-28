@@ -9,9 +9,13 @@ import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
+import androidx.activity.result.IntentSenderRequest
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.CancellationException
@@ -46,6 +50,30 @@ object LocationHelper {
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             ?: return false
         return LocationManagerCompat.isLocationEnabled(manager)
+    }
+
+    /**
+     * Checks Play Services location settings and returns an [IntentSenderRequest] when
+     * system GPS needs to be enabled via Android's native turn-on confirmation prompt.
+     */
+    suspend fun resolveGpsSettings(context: Context): IntentSenderRequest? {
+        return try {
+            val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L).build()
+            val settingsRequest = LocationSettingsRequest.Builder()
+                .addLocationRequest(request)
+                .setAlwaysShow(true)
+                .build()
+            LocationServices.getSettingsClient(context.applicationContext)
+                .checkLocationSettings(settingsRequest)
+                .await()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ResolvableApiException) {
+            IntentSenderRequest.Builder(e.resolution.intentSender).build()
+        } catch (_: Exception) {
+            null
+        }
     }
 
     @SuppressLint("MissingPermission")

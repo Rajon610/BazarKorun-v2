@@ -15,6 +15,7 @@
           "description": "Free delivery zone"
         },
         "addressNote": { "type": "string", "description": "Detailed house/road address" },
+        "seenByAdmin": { "type": "boolean", "description": "Admin seen marker" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
       },
@@ -65,6 +66,9 @@
         "benefits": { "type": "string", "description": "Health benefits" },
         "nutrition": { "type": "string", "description": "Nutritional facts" },
         "inStock": { "type": "boolean", "description": "Stock availability" },
+        "offerMinQuantity": { "type": "integer", "description": "Optional minimum quantity to unlock bulk offer" },
+        "offerDiscountAmount": { "type": "number", "description": "Optional flat BDT discount when offer quantity is met" },
+        "offerLabel": { "type": "string", "description": "Optional promotional offer badge text" },
         "catalogScope": { "type": "string", "enum": ["public"], "description": "Public catalog scope" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
@@ -85,8 +89,8 @@
         "customerPhone": { "type": "string", "description": "Customer phone" },
         "deliveryArea": {
           "type": "string",
-          "enum": ["পল্লী বিদ্যুৎ", "কবরস্থান রোড", "আর ই বি রোড", "বটতলা"],
-          "description": "Selected delivery zone"
+          "enum": ["", "পল্লী বিদ্যুৎ", "কবরস্থান রোড", "আর ই বি রোড", "বটতলা"],
+          "description": "Selected delivery zone or blank"
         },
         "addressNote": { "type": "string", "description": "Address details" },
         "latitude": { "type": "number", "description": "Optional GPS latitude captured at checkout" },
@@ -101,6 +105,7 @@
           "type": "string",
           "enum": ["PENDING", "CONFIRMED", "DELIVERING", "DELIVERED", "CANCELLED"]
         },
+        "seenByAdmin": { "type": "boolean", "description": "Admin seen status" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },

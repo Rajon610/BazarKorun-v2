@@ -1,14 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,20 +27,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +45,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,35 +58,41 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.auth.signOutUser
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.DeliveryArea
+import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
-import com.example.data.repository.BazarRepository
-import com.example.ui.components.AdminEmailLoginCard
-import com.example.ui.components.AdminSwitchAccountCard
 import com.example.ui.components.SavedCustomerProfileCard
-
-private val BangladeshGreen = Color(0xFF006A4E)
-private val BangladeshRed = Color(0xFFF42A41)
+import com.example.ui.theme.BinanceCardAlt
+import com.example.ui.theme.BinanceCharcoal
+import com.example.ui.theme.BinanceDivider
+import com.example.ui.theme.BinanceEmerald
+import com.example.ui.theme.BinanceGold
+import com.example.ui.theme.BinanceObsidian
+import com.example.ui.theme.BinanceTextMuted
+import com.example.ui.theme.BinanceTextPrimary
+import com.example.ui.theme.ErrorCrimson
 
 private enum class SettingsModal {
     ACCOUNT_INFO,
     ADDRESS_BOOK,
-    LANGUAGE,
-    SECURITY_ADMIN,
+    MERCHANT_CONSOLE,
     POLICIES,
     HELP,
     FEEDBACK
@@ -107,13 +107,14 @@ fun ProfileScreen(
     defaultName: String,
     savedCustomerInfo: SavedCustomerInfo,
     userProfile: UserProfile?,
+    storeSettings: StoreSettings,
     isAdmin: Boolean,
     isAdminMode: Boolean,
     isBusy: Boolean,
     onToggleAdminMode: (Boolean) -> Unit,
     onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onClearLocalCustomerInfo: () -> Unit,
-    onSaveProfile: (name: String, phone: String, area: DeliveryArea, address: String) -> Unit,
+    onSaveProfile: (name: String, phone: String, area: DeliveryArea?, address: String) -> Unit,
     onOpenMessages: () -> Unit,
     onAdminSignInRequested: () -> Unit,
     onSwitchAdminAccount: (Boolean) -> Unit,
@@ -127,6 +128,7 @@ fun ProfileScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var showMenuSheet by remember { mutableStateOf(false) }
+    var showNoticeDialog by remember { mutableStateOf(false) }
     var activeModal by remember { mutableStateOf<SettingsModal?>(null) }
 
     val triggerAdminGoogleLogin: () -> Unit = {
@@ -138,7 +140,7 @@ fun ProfileScreen(
             onAuthError = onAuthError,
             scope = scope,
             onAuthCancelled = {
-                onAuthError("১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। 'ব্রাউজার দিয়ে সহজ এডমিন লগইন' ব্যবহার করুন।")
+                onAuthError("১-ট্যাপ Google পপ-আপ সম্পন্ন হয়নি। ব্রাউজার দিয়ে সহজ লগইন ব্যবহার করুন।")
             }
         )
     }
@@ -153,361 +155,453 @@ fun ProfileScreen(
         )
     }
 
-    LazyColumn(
-        contentPadding = PaddingValues(vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier.fillMaxSize()
+    val displayName = savedCustomerInfo.name.ifBlank {
+        userProfile?.name?.ifBlank { defaultName } ?: defaultName
+    }.ifBlank { "সম্মানিত ক্রেতা" }
+
+    val displaySubtitle = savedCustomerInfo.phone.ifBlank {
+        userProfile?.phone?.ifBlank { userPhone }.orEmpty()
+    }.ifBlank { "বাজার করুন মেম্বার • ফ্রি হোম ডেলিভারি" }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(BinanceObsidian)
     ) {
-        item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp)
-            ) {
-                Column {
-                    Text(
-                        text = "আমার প্রোফাইল",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "ডেলিভারি তথ্য সংরক্ষণ ও অর্ডার সেটিংস",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
+        LazyColumn(
+            contentPadding = PaddingValues(vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // Binance-Inspired Luxury Profile Header
+            item {
                 Surface(
-                    onClick = { showMenuSheet = true },
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("profile_menu_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Menu,
-                            contentDescription = "মেনু খুলুন",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "মেনু",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
-        if (!isAuthenticated) {
-            item {
-                SavedCustomerProfileCard(
-                    savedInfo = savedCustomerInfo,
-                    isBusy = isBusy,
-                    onSaveInfo = { info ->
-                        onSaveLocalCustomerInfo(info)
-                        onShowMessage("আপনার ডেলিভারি তথ্য সংরক্ষণ হয়েছে")
-                    },
-                    onClearInfo = {
-                        onClearLocalCustomerInfo()
-                        onShowMessage("সংরক্ষিত তথ্য মুছে ফেলা হয়েছে")
-                    },
-                    onShowMessage = onShowMessage,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-
-            item {
-                AdminEmailLoginCard(
-                    onAdminSignInRequested = onAdminSignInRequested,
-                    onAuthSuccess = onAuthSuccess,
-                    onAuthError = onAuthError,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-        } else {
-            item {
-                val effectivePhone = userProfile?.phone?.ifBlank { userPhone } ?: userPhone
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(26.dp),
+                    color = BinanceCharcoal,
+                    border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.42f)),
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(18.dp)
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(BinanceObsidian, BinanceCharcoal, BinanceCardAlt)
+                                )
+                            )
+                            .padding(18.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text(
-                                    text = (userProfile?.name?.ifBlank { defaultName } ?: defaultName)
-                                        .take(1)
-                                        .ifBlank { "ব" },
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = userProfile?.name?.ifBlank { defaultName } ?: defaultName.ifBlank { "কাস্টমার" },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (userEmail.isNotBlank()) {
-                                    Text(
-                                        text = userEmail,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (effectivePhone.isNotBlank()) {
-                                    Text(
-                                        text = "মোবাইল: $effectivePhone",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                                if (isAdmin) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                Box(contentAlignment = Alignment.BottomEnd) {
                                     Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                        shape = CircleShape,
+                                        color = BinanceObsidian,
+                                        border = BorderStroke(2.5.dp, BinanceGold),
+                                        shadowElevation = 6.dp,
+                                        modifier = Modifier.size(64.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_bazar_korun_logo),
+                                            contentDescription = "বাজার করুন প্রোফাইল লোগো",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(3.dp)
+                                                .clip(CircleShape)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = BinanceGold,
+                                        border = BorderStroke(1.5.dp, BinanceObsidian),
+                                        modifier = Modifier.size(20.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Verified,
+                                                contentDescription = null,
+                                                tint = BinanceObsidian,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "ভেরিফায়েড অ্যাডমিন",
+                                            text = displayName,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = BinanceTextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = displaySubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BinanceTextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (storeSettings.shopOpen) {
+                                            BinanceEmerald.copy(alpha = 0.16f)
+                                        } else {
+                                            ErrorCrimson.copy(alpha = 0.18f)
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (storeSettings.shopOpen) BinanceEmerald.copy(alpha = 0.45f)
+                                            else ErrorCrimson.copy(alpha = 0.45f)
+                                        )
+                                    ) {
+                                        Text(
+                                            text = if (storeSettings.shopOpen) "● দোকান খোলা" else "● দোকান বন্ধ",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            color = if (storeSettings.shopOpen) BinanceEmerald else ErrorCrimson,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
                             }
-                        }
 
-                        if (!userProfile?.deliveryArea.isNullOrBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                modifier = Modifier.fillMaxWidth()
+                                onClick = { showMenuSheet = true },
+                                shape = RoundedCornerShape(50),
+                                color = BinanceCardAlt,
+                                border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("profile_menu_button")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.LocationOn,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = Icons.Rounded.Menu,
+                                        contentDescription = "মেনু খুলুন",
+                                        tint = BinanceGold,
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "${userProfile?.deliveryArea} • ${userProfile?.addressNote?.ifBlank { "ঠিকানা সেট করা আছে" }}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        text = "মেনু",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = BinanceGold,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
                         }
-                    }
-                }
-            }
 
-            if (isAdmin) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(16.dp)
+                        // Notice CTA button inside Profile ('আমি')
+                        Surface(
+                            onClick = { showNoticeDialog = true },
+                            shape = RoundedCornerShape(16.dp),
+                            color = BinanceCardAlt,
+                            border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("profile_notice_button")
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = if (isAdminMode) Icons.Rounded.AdminPanelSettings else Icons.Rounded.Storefront,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = BinanceGold.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Campaign,
+                                            contentDescription = "দোকানের নোটিশ",
+                                            tint = BinanceGold,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (isAdminMode) "এডমিন প্যানেল চালু আছে" else "কাস্টমার প্যানেল চালু আছে",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        text = "দোকানের ঘোষণা ও ফ্রি ডেলিভারি নোটিশ",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = BinanceTextPrimary,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "এডমিন ও কাস্টমার প্যানেল সুইচ করুন",
+                                        text = storeSettings.announcementText.ifBlank { "বিস্তারিত নোটিশ দেখতে ট্যাপ করুন" },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                        color = BinanceGold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Switch(
-                                    checked = isAdminMode,
-                                    onCheckedChange = onToggleAdminMode,
-                                    modifier = Modifier.testTag("profile_admin_mode_switch")
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = BinanceGold
                                 )
-                            }
-                            if (!isAdminMode) {
-                                Button(
-                                    onClick = { onToggleAdminMode(true) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("enter_admin_panel_button")
-                                ) {
-                                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "এডমিন প্যানেলে প্রবেশ করুন",
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
                             }
                         }
                     }
                 }
             }
 
-            item {
-                val effectiveSaved = if (savedCustomerInfo.hasSavedDetails) {
-                    savedCustomerInfo
-                } else {
-                    SavedCustomerInfo(
-                        name = userProfile?.name?.ifBlank { defaultName } ?: defaultName,
-                        phone = userProfile?.phone?.ifBlank { userPhone } ?: userPhone,
-                        deliveryArea = if (userProfile?.deliveryArea.isNullOrBlank()) {
-                            DeliveryArea.POLLI_BIDYUT
-                        } else {
-                            DeliveryArea.fromTitle(userProfile.deliveryArea)
-                        },
-                        addressNote = userProfile?.addressNote.orEmpty()
-                    )
-                }
-                SavedCustomerProfileCard(
-                    savedInfo = effectiveSaved,
-                    isBusy = isBusy,
-                    onSaveInfo = { info ->
-                        onSaveLocalCustomerInfo(info)
-                        onSaveProfile(info.name, info.phone, info.deliveryArea, info.addressNote)
-                    },
-                    onClearInfo = {
-                        onClearLocalCustomerInfo()
-                        onShowMessage("সংরক্ষিত তথ্য মুছে ফেলা হয়েছে")
-                    },
-                    onShowMessage = onShowMessage,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-
-            if (!isAdmin) {
+            if (!isAuthenticated) {
                 item {
-                    AdminSwitchAccountCard(
-                        currentEmail = userEmail,
-                        onSwitchOneTap = { onSwitchAdminAccount(false) },
-                        onSwitchWebOAuth = { onSwitchAdminAccount(true) },
+                    SavedCustomerProfileCard(
+                        savedInfo = savedCustomerInfo,
+                        isBusy = isBusy,
+                        onSaveInfo = { info ->
+                            onSaveLocalCustomerInfo(info)
+                            onShowMessage("আপনার ডেলিভারি তথ্য সংরক্ষণ হয়েছে")
+                        },
+                        onAutoSaveGps = { info ->
+                            onSaveLocalCustomerInfo(info)
+                        },
+                        onClearInfo = {
+                            onClearLocalCustomerInfo()
+                            onShowMessage("সংরক্ষিত তথ্য মুছে ফেলা হয়েছে")
+                        },
+                        onShowMessage = onShowMessage,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
-            }
+            } else {
+                item {
+                    val effectiveSaved = if (savedCustomerInfo.hasSavedDetails) {
+                        savedCustomerInfo
+                    } else {
+                        SavedCustomerInfo(
+                            name = userProfile?.name?.ifBlank { defaultName } ?: defaultName,
+                            phone = userProfile?.phone?.ifBlank { userPhone } ?: userPhone,
+                            deliveryArea = null,
+                            addressNote = userProfile?.addressNote.orEmpty()
+                        )
+                    }
+                    SavedCustomerProfileCard(
+                        savedInfo = effectiveSaved,
+                        isBusy = isBusy,
+                        onSaveInfo = { info ->
+                            onSaveLocalCustomerInfo(info)
+                            onSaveProfile(info.name, info.phone, null, info.addressNote)
+                        },
+                        onAutoSaveGps = { info ->
+                            onSaveLocalCustomerInfo(info)
+                        },
+                        onClearInfo = {
+                            onClearLocalCustomerInfo()
+                            onShowMessage("সংরক্ষিত তথ্য মুছে ফেলা হয়েছে")
+                        },
+                        onShowMessage = onShowMessage,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
 
-            item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .defaultMinSize(minHeight = 54.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { signOutUser(credentialManager, scope) }
-                        .testTag("sign_out_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                if (userEmail.isNotBlank() || !userProfile?.addressNote.isNullOrBlank()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = BinanceCharcoal,
+                            border = BorderStroke(1.dp, BinanceDivider),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(16.dp)
+                            ) {
+                                if (userEmail.isNotBlank()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Verified,
+                                            contentDescription = null,
+                                            tint = BinanceGold,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "সংযুক্ত অ্যাকাউন্ট: $userEmail",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = BinanceTextMuted
+                                        )
+                                    }
+                                }
+                                if (!userProfile?.addressNote.isNullOrBlank()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocationOn,
+                                            contentDescription = null,
+                                            tint = BinanceEmerald,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = userProfile?.addressNote.orEmpty(),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = BinanceTextPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = ErrorCrimson.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, ErrorCrimson.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 15.dp)
+                            .padding(horizontal = 16.dp)
+                            .defaultMinSize(minHeight = 54.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { signOutUser(credentialManager, scope) }
+                            .testTag("sign_out_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Logout (লগ আউট)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 15.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = null,
+                                tint = ErrorCrimson,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Logout (লগ আউট)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ErrorCrimson,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        item {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp)
-            ) {
-                Text(
-                    text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = "বাজার করুন • ফ্রি হোম ডেলিভারি (ক্যাশ অন ডেলিভারি)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
+            item {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BinanceTextMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "বাজার করুন • ফ্রি হোম ডেলিভারি (ক্যাশ অন ডেলিভারি)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BinanceTextMuted.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }
 
-    // All 9 Settings items tucked cleanly inside the Menu Bottom Sheet
+    if (showNoticeDialog) {
+        AlertDialog(
+            onDismissRequest = { showNoticeDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.Campaign,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text("দোকানের ঘোষণা ও ফ্রি ডেলিভারি", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (storeSettings.shopOpen) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer
+                        }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Storefront,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (storeSettings.shopOpen) {
+                                    "দোকান এখন খোলা আছে — অর্ডার নেওয়া হচ্ছে"
+                                } else {
+                                    "দোকান সাময়িকভাবে বন্ধ আছে"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = storeSettings.announcementText.ifBlank {
+                            "পল্লী বিদ্যুৎ, কবরস্থান রোড, আর ই বি রোড ও বটতলায় সম্পূর্ণ ফ্রি ডেলিভারি চলছে!"
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showNoticeDialog = false }) {
+                    Text("ঠিক আছে")
+                }
+            }
+        )
+    }
+
     if (showMenuSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showMenuSheet = false },
-            sheetState = sheetState
+            sheetState = sheetState,
+            containerColor = BinanceCharcoal,
+            contentColor = BinanceTextPrimary
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -520,19 +614,20 @@ fun ProfileScreen(
                 Text(
                     text = "মেনু ও সেটিংস",
                     style = MaterialTheme.typography.titleLarge,
+                    color = BinanceGold,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
 
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                    color = BinanceCardAlt,
+                    border = BorderStroke(1.dp, BinanceDivider),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         SettingsListRow(
-                            title = "Account Information (আমার তথ্য)",
+                            title = "আমার তথ্য",
                             subtitle = savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() }
                                 .takeIf { it.isNotBlank() }
                                 ?.let { "নাম ও মোবাইল: $it" }
@@ -543,55 +638,22 @@ fun ProfileScreen(
                         SettingsRowDivider()
                         SettingsListRow(
                             title = "Address Book (ঠিকানা বই)",
-                            subtitle = if (savedCustomerInfo.hasSavedDetails) {
-                                "${savedCustomerInfo.deliveryArea.title} • ${savedCustomerInfo.addressNote.ifBlank { "ঠিকানা সংরক্ষিত" }}"
-                            } else if (isAuthenticated && !userProfile?.deliveryArea.isNullOrBlank()) {
-                                "${userProfile?.deliveryArea} • ${userProfile?.addressNote?.ifBlank { "ঠিকানা যোগ করুন" }}"
-                            } else {
-                                "পল্লী বিদ্যুৎ, কবরস্থান রোড, আর ই বি রোড, বটতলা"
-                            },
+                            subtitle = savedCustomerInfo.addressNote.ifBlank {
+                                userProfile?.addressNote.orEmpty()
+                            }.ifBlank { "বাড়ি / রাস্তার ঠিকানা যোগ করুন" },
                             testTag = "settings_address_book",
                             onClick = { showMenuSheet = false; activeModal = SettingsModal.ADDRESS_BOOK }
-                        )
-                        SettingsRowDivider()
-                        SettingsListRow(
-                            title = "Messages (মেসেজ)",
-                            subtitle = "অর্ডার আপডেট ও এডমিনের সাথে কথা বলুন",
-                            testTag = "settings_messages",
-                            onClick = { showMenuSheet = false; onOpenMessages() }
                         )
                     }
                 }
 
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                    color = BinanceCardAlt,
+                    border = BorderStroke(1.dp, BinanceDivider),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsListRow(
-                            title = "Country (দেশ)",
-                            subtitle = "Bangladesh (বাংলাদেশ)",
-                            leadingContent = { BangladeshCircleFlag() },
-                            testTag = "settings_country",
-                            onClick = {}
-                        )
-                        SettingsRowDivider()
-                        SettingsListRow(
-                            title = "ভাষা - Language",
-                            subtitle = "বাংলা / English",
-                            testTag = "settings_language",
-                            onClick = { showMenuSheet = false; activeModal = SettingsModal.LANGUAGE }
-                        )
-                        SettingsRowDivider()
-                        SettingsListRow(
-                            title = "Account Security (নিরাপত্তা ও এডমিন)",
-                            subtitle = if (isAdmin) "ভেরিফায়েড এডমিন অ্যাকাউন্ট সক্রিয়" else "অ্যাকাউন্ট নিরাপত্তা ও এডমিন লগইন",
-                            testTag = "settings_security",
-                            onClick = { showMenuSheet = false; activeModal = SettingsModal.SECURITY_ADMIN }
-                        )
-                        SettingsRowDivider()
                         SettingsListRow(
                             title = "Policies (নীতিমালা)",
                             subtitle = "ফ্রি ডেলিভারি ও ক্যাশ অন ডেলিভারি শর্তাবলি",
@@ -608,9 +670,20 @@ fun ProfileScreen(
                         SettingsRowDivider()
                         SettingsListRow(
                             title = "Feedback (মতামত)",
-                            subtitle = "আপনার মতামত এডমিনকে জানান",
+                            subtitle = "আপনার মতামত জানান",
                             testTag = "settings_feedback",
                             onClick = { showMenuSheet = false; activeModal = SettingsModal.FEEDBACK }
+                        )
+                        SettingsRowDivider()
+                        SettingsListRow(
+                            title = "Merchant Console",
+                            subtitle = if (isAdmin) {
+                                if (isAdminMode) "Active • Tap to manage mode" else "Verified • Tap to open"
+                            } else {
+                                "Authorized store operations"
+                            },
+                            testTag = "settings_security",
+                            onClick = { showMenuSheet = false; activeModal = SettingsModal.MERCHANT_CONSOLE }
                         )
                     }
                 }
@@ -625,20 +698,17 @@ fun ProfileScreen(
             userProfile = userProfile,
             isBusy = isBusy,
             onSave = { name, phone ->
-                val area = if (savedCustomerInfo.hasSavedDetails) savedCustomerInfo.deliveryArea
-                else if (userProfile?.deliveryArea.isNullOrBlank()) DeliveryArea.POLLI_BIDYUT
-                else DeliveryArea.fromTitle(userProfile?.deliveryArea.orEmpty())
                 val address = savedCustomerInfo.addressNote.ifBlank { userProfile?.addressNote.orEmpty() }
                 onSaveLocalCustomerInfo(
                     savedCustomerInfo.copy(
                         name = name,
                         phone = phone,
-                        deliveryArea = area,
+                        deliveryArea = null,
                         addressNote = address
                     )
                 )
                 if (isAuthenticated) {
-                    onSaveProfile(name, phone, area, address)
+                    onSaveProfile(name, phone, null, address)
                 } else {
                     onShowMessage("আপনার নাম ও মোবাইল নাম্বার সংরক্ষণ হয়েছে")
                 }
@@ -649,10 +719,9 @@ fun ProfileScreen(
 
         SettingsModal.ADDRESS_BOOK -> AddressBookDialog(
             savedCustomerInfo = savedCustomerInfo,
-            defaultName = defaultName,
             userProfile = userProfile,
             isBusy = isBusy,
-            onSave = { area, address ->
+            onSave = { address ->
                 val name = savedCustomerInfo.name.ifBlank {
                     userProfile?.name?.ifBlank { defaultName } ?: defaultName.ifBlank { "কাস্টমার" }
                 }
@@ -661,12 +730,12 @@ fun ProfileScreen(
                     savedCustomerInfo.copy(
                         name = name,
                         phone = phone,
-                        deliveryArea = area,
+                        deliveryArea = null,
                         addressNote = address
                     )
                 )
                 if (isAuthenticated) {
-                    onSaveProfile(name, phone, area, address)
+                    onSaveProfile(name, phone, null, address)
                 } else {
                     onShowMessage("আপনার ডেলিভারি ঠিকানা সংরক্ষণ হয়েছে")
                 }
@@ -675,13 +744,7 @@ fun ProfileScreen(
             onDismiss = { activeModal = null }
         )
 
-        SettingsModal.LANGUAGE -> InfoDialog(
-            title = "ভাষা - Language",
-            body = "বর্তমানে অ্যাপের ইন্টারফেস বাংলায় এবং পণ্যের দাম ও পরিমাণ সহজবোধ্য ইংরেজি সংখ্যায় প্রদর্শিত হচ্ছে।",
-            onDismiss = { activeModal = null }
-        )
-
-        SettingsModal.SECURITY_ADMIN -> SecurityAndAdminDialog(
+        SettingsModal.MERCHANT_CONSOLE -> MerchantConsoleDialog(
             isAuthenticated = isAuthenticated,
             userEmail = userEmail,
             isAdmin = isAdmin,
@@ -698,13 +761,13 @@ fun ProfileScreen(
 
         SettingsModal.POLICIES -> InfoDialog(
             title = "নীতিমালা ও ডেলিভারি তথ্য",
-            body = "• আমাদের ফ্রি ডেলিভারি এলাকা: পল্লী বিদ্যুৎ, কবরস্থান রোড, আর ই বি রোড, বটতলা।\n• ডেলিভারি চার্জ সম্পূর্ণ ফ্রি ডেলিভারি।\n• পেমেন্ট পদ্ধতি: ক্যাশ অন ডেলিভারি।\n• প্রতিটি সবজির জন্য এডমিনের নির্ধারিত ন্যূনতম পরিমাণ মেনে অর্ডার করা যায়।",
+            body = "• ডেলিভারি চার্জ সম্পূর্ণ ফ্রি ডেলিভারি।\n• পেমেন্ট পদ্ধতি: ক্যাশ অন ডেলিভারি।\n• প্রতিটি সবজির নির্ধারিত ন্যূনতম পরিমাণ মেনে সহজেই অর্ডার করা যায়।",
             onDismiss = { activeModal = null }
         )
 
         SettingsModal.HELP -> ActionInfoDialog(
             title = "সহায়তা (Help)",
-            body = "অর্ডার, ডেলিভারি সময় বা পণ্যের মান সম্পর্কে জানতে সরাসরি এডমিনকে মেসেজ পাঠাতে পারেন।",
+            body = "অর্ডার, ডেলিভারি সময় বা পণ্যের মান সম্পর্কে জানতে সরাসরি মেসেজ পাঠাতে পারেন।",
             actionLabel = "মেসেজ পাঠান",
             onAction = { activeModal = null; onOpenMessages() },
             onDismiss = { activeModal = null }
@@ -744,32 +807,32 @@ private fun SettingsListRow(
             Spacer(modifier = Modifier.width(14.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = BinanceTextPrimary,
+                fontWeight = FontWeight.Medium
+            )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BinanceTextMuted
+                )
             }
         }
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+            tint = BinanceGold.copy(alpha = 0.75f)
         )
     }
 }
 
 @Composable
 private fun SettingsRowDivider() {
-    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-}
-
-@Composable
-private fun BangladeshCircleFlag() {
-    Canvas(modifier = Modifier.size(34.dp)) {
-        val radius = size.minDimension / 2f
-        drawCircle(color = BangladeshGreen, radius = radius, center = center)
-        drawCircle(color = BangladeshRed, radius = radius * 0.44f, center = Offset(center.x - radius * 0.06f, center.y))
-    }
+    HorizontalDivider(thickness = 0.5.dp, color = BinanceDivider)
 }
 
 @Composable
@@ -805,6 +868,13 @@ private fun AccountInfoDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("পূর্ণ নাম *") },
+                    placeholder = {
+                        Text(
+                            text = "আপনার নাম লিখুন",
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        )
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -813,6 +883,13 @@ private fun AccountInfoDialog(
                     value = phone,
                     onValueChange = { phone = it },
                     label = { Text("মোবাইল নাম্বার") },
+                    placeholder = {
+                        Text(
+                            text = "মোবাইল নাম্বার",
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -835,25 +912,14 @@ private fun AccountInfoDialog(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddressBookDialog(
     savedCustomerInfo: SavedCustomerInfo,
-    defaultName: String,
     userProfile: UserProfile?,
     isBusy: Boolean,
-    onSave: (DeliveryArea, String) -> Unit,
+    onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var area by remember(savedCustomerInfo.deliveryArea, userProfile?.deliveryArea) {
-        mutableStateOf(
-            when {
-                savedCustomerInfo.hasSavedDetails -> savedCustomerInfo.deliveryArea
-                !userProfile?.deliveryArea.isNullOrBlank() -> DeliveryArea.fromTitle(userProfile.deliveryArea)
-                else -> DeliveryArea.POLLI_BIDYUT
-            }
-        )
-    }
     var address by remember(savedCustomerInfo.addressNote, userProfile?.addressNote) {
         mutableStateOf(savedCustomerInfo.addressNote.ifBlank { userProfile?.addressNote.orEmpty() })
     }
@@ -863,24 +929,17 @@ private fun AddressBookDialog(
         title = { Text("ঠিকানা বই (ফ্রি ডেলিভারি)", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ডেলিভারি এলাকা নির্বাচন করুন:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DeliveryArea.entries.forEach { entry ->
-                        FilterChip(
-                            selected = area == entry,
-                            onClick = { area = entry },
-                            label = { Text(entry.title) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        )
-                    }
-                }
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
-                    label = { Text("বাড়ি / রাস্তার বিস্তারিত ঠিকানা") },
+                    label = { Text("বাড়ি / রাস্তার ঠিকানা") },
+                    placeholder = {
+                        Text(
+                            text = "বাসা নং, রোড বা পরিচিত স্থান লিখুন",
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        )
+                    },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -888,7 +947,7 @@ private fun AddressBookDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(area, address.trim()) },
+                onClick = { onSave(address.trim()) },
                 enabled = !isBusy,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text("ঠিকানা সংরক্ষণ") }
@@ -898,7 +957,7 @@ private fun AddressBookDialog(
 }
 
 @Composable
-private fun SecurityAndAdminDialog(
+private fun MerchantConsoleDialog(
     isAuthenticated: Boolean,
     userEmail: String,
     isAdmin: Boolean,
@@ -911,51 +970,55 @@ private fun SecurityAndAdminDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-        title = { Text("এডমিন প্যানেল লগইন", fontWeight = FontWeight.Bold) },
+        title = { Text("Merchant Console", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(12.dp)
-                    ) {
-                        Text(
-                            text = "নির্ধারিত এডমিন প্রবেশাধিকার",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "শুধুমাত্র অনুমোদিত দোকানদার Gmail অ্যাকাউন্ট দিয়ে লগইন করলেই এডমিন প্যানেল চালু হবে।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (isAuthenticated && userEmail.isNotBlank()) {
-                    Text("বর্তমান অ্যাকাউন্ট: $userEmail", style = MaterialTheme.typography.bodySmall)
+                if (userEmail.isNotBlank()) {
+                    Text(
+                        text = "Signed in: $userEmail",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 if (!isAuthenticated) {
-                    Button(onClick = onAdminWebOAuthSignIn, modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = onAdminWebOAuthSignIn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("merchant_web_oauth_button")
+                    ) {
                         Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("ব্রাউজার দিয়ে সহজ এডমিন লগইন")
+                        Text("ব্রাউজার দিয়ে Merchant লগইন")
                     }
-                    OutlinedButton(onClick = onAdminSignIn, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = onAdminSignIn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("merchant_one_tap_button")
+                    ) {
                         Text("১-ট্যাপ Google লগইন")
                     }
                 } else if (isAdmin) {
-                    Button(onClick = { onToggleAdminMode(!isAdminMode) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (isAdminMode) "কাস্টমার প্যানেলে যান" else "এডমিন প্যানেল খুলুন")
+                    Button(
+                        onClick = { onToggleAdminMode(!isAdminMode) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("merchant_toggle_mode_button")
+                    ) {
+                        Text(if (isAdminMode) "Switch to Storefront" else "Open Merchant Console")
                     }
                 } else {
-                    OutlinedButton(onClick = onSwitchGoogleAccount, modifier = Modifier.fillMaxWidth()) {
-                        Text("এডমিন জিমেইল দিয়ে লগইন করুন")
+                    OutlinedButton(
+                        onClick = onSwitchGoogleAccount,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("merchant_switch_account_button")
+                    ) {
+                        Text("Authorized Merchant Gmail লগইন")
                     }
                 }
             }

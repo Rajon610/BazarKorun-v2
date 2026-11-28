@@ -1,13 +1,12 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,8 +38,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,7 +79,6 @@ import com.example.util.CapturedLocation
 import com.example.util.LocationHelper
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CartCheckoutScreen(
     cartItems: List<CartItem>,
@@ -99,7 +95,7 @@ fun CartCheckoutScreen(
     onPlaceOrder: (
         name: String,
         phone: String,
-        area: DeliveryArea,
+        area: DeliveryArea?,
         address: String,
         latitude: Double?,
         longitude: Double?,
@@ -126,15 +122,6 @@ fun CartCheckoutScreen(
     var phone by remember(savedCustomerInfo.phone, userProfile?.phone) {
         mutableStateOf(savedCustomerInfo.phone.ifBlank { userProfile?.phone.orEmpty() })
     }
-    var selectedArea by remember(savedCustomerInfo.deliveryArea, userProfile?.deliveryArea) {
-        mutableStateOf(
-            when {
-                !userProfile?.deliveryArea.isNullOrBlank() -> DeliveryArea.fromTitle(userProfile.deliveryArea)
-                savedCustomerInfo.hasSavedDetails -> savedCustomerInfo.deliveryArea
-                else -> DeliveryArea.POLLI_BIDYUT
-            }
-        )
-    }
     var addressNote by remember(savedCustomerInfo.addressNote, userProfile?.addressNote) {
         mutableStateOf(savedCustomerInfo.addressNote.ifBlank { userProfile?.addressNote.orEmpty() })
     }
@@ -154,28 +141,31 @@ fun CartCheckoutScreen(
     var locationError by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
 
-    val startLocationCapture: () -> Unit = {
+    val captureAndAutoSaveLocation: () -> Unit = {
         scope.launch {
             isFetchingLocation = true
             locationError = null
             LocationHelper.fetchCurrentLocation(context)
                 .onSuccess { loc ->
                     capturedLocation = loc
-                    if (addressNote.isBlank()) {
-                        addressNote = loc.addressText.take(180)
+                    val nextAddress = if (addressNote.isBlank()) {
+                        loc.addressText.take(180)
+                    } else {
+                        addressNote
                     }
+                    addressNote = nextAddress
                     onSaveLocalCustomerInfo(
                         savedCustomerInfo.copy(
-                            name = name.trim(),
-                            phone = normalizeCustomerPhoneDigits(phone),
-                            deliveryArea = selectedArea,
-                            addressNote = addressNote.trim(),
+                            name = name.trim().take(60),
+                            phone = normalizeCustomerPhoneDigits(phone).take(20),
+                            deliveryArea = null,
+                            addressNote = nextAddress.trim().take(200),
                             latitude = loc.latitude,
                             longitude = loc.longitude,
-                            locationAddress = loc.addressText
+                            locationAddress = loc.addressText.trim().take(300)
                         )
                     )
-                    onShowMessage("বর্তমান লোকেশন যুক্ত ও সংরক্ষণ হয়েছে")
+                    onShowMessage("বর্তমান GPS লোকেশন যুক্ত ও সংরক্ষণ হয়েছে")
                 }
                 .onFailure { err ->
                     val msg = err.message ?: "লোকেশন পাওয়া যায়নি"
@@ -186,13 +176,43 @@ fun CartCheckoutScreen(
         }
     }
 
+    val gpsResolutionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            captureAndAutoSaveLocation()
+        } else {
+            isFetchingLocation = false
+            val msg = "GPS চালু না করায় লোকেশন নেওয়া যায়নি, হাতে ঠিকানা লিখুন"
+            locationError = msg
+            onShowMessage(msg)
+        }
+    }
+
+    val ensureGpsAndCapture: () -> Unit = {
+        scope.launch {
+            isFetchingLocation = true
+            locationError = null
+            if (!LocationHelper.isLocationServiceEnabled(context)) {
+                val prompt = LocationHelper.resolveGpsSettings(context)
+                if (prompt != null) {
+                    gpsResolutionLauncher.launch(prompt)
+                } else {
+                    captureAndAutoSaveLocation()
+                }
+            } else {
+                captureAndAutoSaveLocation()
+            }
+        }
+    }
+
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
-            startLocationCapture()
+            ensureGpsAndCapture()
         } else {
             val msg = "লোকেশন পারমিশন দেওয়া হয়নি, হাতে ঠিকানা লিখুন"
             locationError = msg
@@ -298,12 +318,31 @@ fun CartCheckoutScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Text(
-                                text = formatTaka(item.subtotal),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = formatTaka(item.subtotal),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (item.product.isOfferAppliedFor(item.quantity)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                    ) {
+                                        Text(
+                                            text = "অফার যুক্ত",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
@@ -426,7 +465,7 @@ fun CartCheckoutScreen(
                 }
             }
 
-            // Direct Checkout Form (no Sign-Up or OTP required)
+            // Direct Checkout Form
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
@@ -446,6 +485,13 @@ fun CartCheckoutScreen(
                             value = name,
                             onValueChange = { name = it; formError = null },
                             label = { Text("আপনার নাম *") },
+                            placeholder = {
+                                Text(
+                                    text = "আপনার নাম লিখুন",
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -456,7 +502,13 @@ fun CartCheckoutScreen(
                             value = phone,
                             onValueChange = { phone = it; formError = null },
                             label = { Text("মোবাইল নাম্বার *") },
-                            placeholder = { Text("017XXXXXXXX") },
+                            placeholder = {
+                                Text(
+                                    text = "মোবাইল নাম্বার",
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                )
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             shape = RoundedCornerShape(14.dp),
@@ -464,36 +516,22 @@ fun CartCheckoutScreen(
                                 .fillMaxWidth()
                                 .testTag("checkout_phone_input")
                         )
-                        Text(
-                            text = "ফ্রি ডেলিভারি এরিয়া নির্বাচন করুন *",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            DeliveryArea.entries.forEach { area ->
-                                FilterChip(
-                                    selected = selectedArea == area,
-                                    onClick = { selectedArea = area },
-                                    label = { Text(area.title) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                )
-                            }
-                        }
                         OutlinedTextField(
                             value = addressNote,
                             onValueChange = { addressNote = it },
-                            label = { Text("বাড়ি / রাস্তার ঠিকানা (ঐচ্ছিক)") },
+                            label = { Text("বাড়ি / রাস্তার ঠিকানা") },
+                            placeholder = {
+                                Text(
+                                    text = "বাসা নং, রোড বা পরিচিত স্থান লিখুন",
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                )
+                            },
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // Current GPS Location capture card
+                        // Current GPS Location capture card with Play Services turn-on prompt
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = if (capturedLocation != null) {
@@ -549,7 +587,7 @@ fun CartCheckoutScreen(
                                         OutlinedButton(
                                             onClick = {
                                                 if (LocationHelper.hasLocationPermission(context)) {
-                                                    startLocationCapture()
+                                                    ensureGpsAndCapture()
                                                 } else {
                                                     locationPermissionLauncher.launch(
                                                         arrayOf(
@@ -603,7 +641,7 @@ fun CartCheckoutScreen(
                                         IconButton(
                                             onClick = {
                                                 if (LocationHelper.hasLocationPermission(context)) {
-                                                    startLocationCapture()
+                                                    ensureGpsAndCapture()
                                                 } else {
                                                     locationPermissionLauncher.launch(
                                                         arrayOf(
@@ -663,7 +701,7 @@ fun CartCheckoutScreen(
                                             SavedCustomerInfo(
                                                 name = cleanName.take(60),
                                                 phone = cleanPhone.take(20),
-                                                deliveryArea = selectedArea,
+                                                deliveryArea = null,
                                                 addressNote = cleanAddress.take(200),
                                                 latitude = capturedLocation?.latitude,
                                                 longitude = capturedLocation?.longitude,
@@ -674,7 +712,7 @@ fun CartCheckoutScreen(
                                             onPlaceOrder(
                                                 cleanName,
                                                 cleanPhone,
-                                                selectedArea,
+                                                null,
                                                 cleanAddress,
                                                 capturedLocation?.latitude,
                                                 capturedLocation?.longitude,
@@ -686,7 +724,7 @@ fun CartCheckoutScreen(
                                                 PendingOrderDraft(
                                                     customerName = cleanName,
                                                     customerPhone = cleanPhone,
-                                                    deliveryArea = selectedArea,
+                                                    deliveryArea = null,
                                                     addressNote = cleanAddress,
                                                     latitude = capturedLocation?.latitude,
                                                     longitude = capturedLocation?.longitude,
@@ -774,6 +812,11 @@ fun CartCheckoutScreen(
             }
             items(myOrders, key = { it.id }) { order ->
                 val status = OrderStatus.fromRaw(order.status)
+                val orderHeading = if (order.deliveryArea.isNotBlank()) {
+                    "${order.deliveryArea} • ${formatTaka(order.totalAmount)}"
+                } else {
+                    "হোম ডেলিভারি • ${formatTaka(order.totalAmount)}"
+                }
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -789,7 +832,7 @@ fun CartCheckoutScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "${order.deliveryArea} • ${formatTaka(order.totalAmount)}",
+                                text = orderHeading,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -822,11 +865,11 @@ fun CartCheckoutScreen(
                                     imageVector = Icons.Rounded.LocationOn,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = order.locationAddress.ifBlank { "GPS লোকেশন যুক্ত করা আছে" },
+                                    text = order.locationAddress.ifBlank { "GPS লোকেশন সংযুক্ত" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -836,7 +879,7 @@ fun CartCheckoutScreen(
                             OutlinedButton(
                                 onClick = { onCancelOrder(order.id) },
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.align(Alignment.End)
+                                modifier = Modifier.padding(top = 4.dp)
                             ) {
                                 Text("অর্ডার বাতিল করুন", color = MaterialTheme.colorScheme.error)
                             }

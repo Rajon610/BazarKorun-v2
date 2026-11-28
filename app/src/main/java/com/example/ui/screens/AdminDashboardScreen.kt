@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Group
@@ -37,6 +38,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +50,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +78,7 @@ import com.example.data.model.isActiveOrder
 import com.example.data.model.nextAction
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 
 private enum class ActiveOrderFilter(val labelBn: String) {
     ALL("সব সক্রিয়"),
@@ -81,6 +87,14 @@ private enum class ActiveOrderFilter(val labelBn: String) {
     DELIVERING("ডেলিভারি চলছে")
 }
 
+private enum class DashboardRangePreset(val days: Int, val labelBn: String) {
+    DAYS_7(7, "৭ দিন"),
+    DAYS_15(15, "১৫ দিন"),
+    DAYS_30(30, "৩০ দিন"),
+    CUSTOM(0, "কাস্টম তারিখ")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminDashboardScreen(
     orders: List<Order>,
@@ -94,7 +108,27 @@ fun AdminDashboardScreen(
     onOpenInbox: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val summary = remember(orders) { computeDailySalesSummary(orders) }
+    var selectedRangePreset by remember { mutableStateOf(DashboardRangePreset.DAYS_7) }
+    var customStartMillis by remember { mutableStateOf<Long?>(null) }
+    var customEndMillis by remember { mutableStateOf<Long?>(null) }
+    var showDateRangePicker by remember { mutableStateOf(false) }
+
+    val summary = remember(orders, selectedRangePreset, customStartMillis, customEndMillis) {
+        if (selectedRangePreset == DashboardRangePreset.CUSTOM &&
+            customStartMillis != null &&
+            customEndMillis != null
+        ) {
+            computeDailySalesSummary(
+                orders = orders,
+                customStartMillis = customStartMillis,
+                customEndMillis = customEndMillis
+            )
+        } else {
+            val days = if (selectedRangePreset == DashboardRangePreset.CUSTOM) 7 else selectedRangePreset.days
+            computeDailySalesSummary(orders = orders, rangeDays = days)
+        }
+    }
+
     val activeOrders = remember(orders) {
         orders.filter { OrderStatus.fromRaw(it.status).isActiveOrder() }
     }
@@ -124,8 +158,59 @@ fun AdminDashboardScreen(
             )
         }
 
+        // Date Range Filter Presets + Custom Date Range Picker
         item {
-            RecentDailySalesChartCard(bars = summary.recentDays)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                DashboardRangePreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = selectedRangePreset == preset,
+                        onClick = {
+                            if (preset == DashboardRangePreset.CUSTOM) {
+                                showDateRangePicker = true
+                            } else {
+                                selectedRangePreset = preset
+                            }
+                        },
+                        leadingIcon = if (preset == DashboardRangePreset.CUSTOM) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.CalendarMonth,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        } else null,
+                        label = {
+                            Text(
+                                if (preset == DashboardRangePreset.CUSTOM &&
+                                    selectedRangePreset == DashboardRangePreset.CUSTOM
+                                ) {
+                                    summary.periodLabel
+                                } else {
+                                    preset.labelBn
+                                }
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier.testTag("dashboard_range_${preset.name.lowercase()}")
+                    )
+                }
+            }
+        }
+
+        item {
+            RecentDailySalesChartCard(
+                chartTitle = summary.chartTitle,
+                bars = summary.recentDays
+            )
         }
 
         item {
@@ -155,7 +240,7 @@ fun AdminDashboardScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "সাইন আপ করা সকল গ্রাহকের নাম, মোবাইল ও ঠিকানা দেখুন",
+                            text = "সকল গ্রাহকের নাম, মোবাইল ও ঠিকানা দেখুন",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -268,6 +353,53 @@ fun AdminDashboardScreen(
             }
         }
     }
+
+    if (showDateRangePicker) {
+        val dateRangeState = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = customStartMillis,
+            initialSelectedEndDateMillis = customEndMillis
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDateRangePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val s = dateRangeState.selectedStartDateMillis
+                        val e = dateRangeState.selectedEndDateMillis ?: s
+                        if (s != null && e != null) {
+                            // DatePicker emits UTC midnight; convert calendar date to local start-of-day
+                            val utcOffset = TimeZone.getDefault().getOffset(s)
+                            customStartMillis = s - utcOffset
+                            customEndMillis = e - TimeZone.getDefault().getOffset(e)
+                            selectedRangePreset = DashboardRangePreset.CUSTOM
+                        }
+                        showDateRangePicker = false
+                    },
+                    enabled = dateRangeState.selectedStartDateMillis != null
+                ) {
+                    Text("প্রয়োগ করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDateRangePicker = false }) {
+                    Text("বাতিল")
+                }
+            }
+        ) {
+            DateRangePicker(
+                state = dateRangeState,
+                title = {
+                    Text(
+                        text = "তারিখ নির্বাচন করুন",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 24.dp, top = 16.dp)
+                    )
+                },
+                modifier = Modifier.height(420.dp)
+            )
+        }
+    }
 }
 
 @Composable
@@ -307,7 +439,7 @@ private fun DailySalesHeroCard(
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
-                        text = "দৈনিক বিক্রয় সারাংশ",
+                        text = "বিক্রয় সারাংশ (${summary.periodLabel})",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -334,12 +466,12 @@ private fun DailySalesHeroCard(
             ) {
                 Column {
                     Text(
-                        text = "আজকের মোট অর্ডার মূল্য",
+                        text = "${summary.periodLabel} মোট অর্ডার মূল্য",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.85f)
                     )
                     Text(
-                        text = formatTaka(summary.todayRevenue),
+                        text = formatTaka(summary.rangeRevenue),
                         style = MaterialTheme.typography.displaySmall,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
@@ -381,8 +513,8 @@ private fun DailySalesHeroCard(
             ) {
                 SalesMetricTile(
                     label = "ডেলিভারি আদায়",
-                    value = formatTaka(summary.todayDeliveredRevenue),
-                    caption = "${summary.todayDeliveredCount} টি সম্পন্ন",
+                    value = formatTaka(summary.rangeDeliveredRevenue),
+                    caption = "${summary.rangeDeliveredCount} টি সম্পন্ন",
                     modifier = Modifier.weight(1f)
                 )
                 SalesMetricTile(
@@ -394,7 +526,7 @@ private fun DailySalesHeroCard(
                 SalesMetricTile(
                     label = "আজকের অর্ডার",
                     value = "${summary.todayOrderCount} টি",
-                    caption = "বাতিল: ${summary.todayCancelledCount}",
+                    caption = formatTaka(summary.todayRevenue),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -444,10 +576,14 @@ private fun SalesMetricTile(
 }
 
 @Composable
-private fun RecentDailySalesChartCard(bars: List<DailySalesBar>) {
+private fun RecentDailySalesChartCard(
+    chartTitle: String,
+    bars: List<DailySalesBar>
+) {
     val maxAmount = remember(bars) { bars.maxOfOrNull { it.amount }?.coerceAtLeast(1.0) ?: 1.0 }
     val primary = MaterialTheme.colorScheme.primary
     val mutedBar = MaterialTheme.colorScheme.primaryContainer
+    val needsScroll = bars.size > 7
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -463,7 +599,10 @@ private fun RecentDailySalesChartCard(bars: List<DailySalesBar>) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Assessment,
                         contentDescription = null,
@@ -472,9 +611,11 @@ private fun RecentDailySalesChartCard(bars: List<DailySalesBar>) {
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "গত ৫ দিনের বিক্রয়ের চিত্র",
+                        text = chartTitle,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
@@ -485,18 +626,19 @@ private fun RecentDailySalesChartCard(bars: List<DailySalesBar>) {
             }
 
             Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = if (needsScroll) Arrangement.spacedBy(10.dp) else Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(112.dp)
+                    .height(116.dp)
+                    .then(if (needsScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
             ) {
                 bars.forEach { bar ->
                     val fraction = (bar.amount / maxAmount).toFloat().coerceIn(0f, 1f)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom,
-                        modifier = Modifier.weight(1f)
+                        modifier = if (needsScroll) Modifier.width(48.dp) else Modifier.weight(1f)
                     ) {
                         Text(
                             text = formatTaka(bar.amount),
@@ -528,7 +670,8 @@ private fun RecentDailySalesChartCard(bars: List<DailySalesBar>) {
                             text = bar.label,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (bar.isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (bar.isToday) primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (bar.isToday) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                 }
@@ -600,7 +743,7 @@ private fun ActiveDashboardOrderCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "📞 ${order.customerPhone} • 📍 ${order.deliveryArea}",
+                        text = "📞 ${order.customerPhone} • 📍 ${order.deliveryArea.ifBlank { "হোম ডেলিভারি" }}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

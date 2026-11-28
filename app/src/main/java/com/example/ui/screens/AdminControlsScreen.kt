@@ -128,7 +128,7 @@ fun AdminControlsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier.fillMaxSize()
     ) {
-        // 1. Live Store Open/Closed + Customer Home Notice
+        // 1. Live Store Open/Closed + Storefront Notice Control
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -146,11 +146,18 @@ fun AdminControlsTab(
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "দোকান ও কাস্টমার অ্যাপ কন্ট্রোল",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Storefront Control Center",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "লাইভ নোটিশ ও দোকানের খোলা/বন্ধ অবস্থা এখান থেকে নিয়ন্ত্রণ করুন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -165,7 +172,7 @@ fun AdminControlsTab(
                                 color = if (shopOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                             )
                             Text(
-                                text = "পরিবর্তন করলে কাস্টমার প্যানেলে সাথে সাথে আপডেট হবে",
+                                text = "বন্ধ করলে গ্রাহকের হোম ও প্রোফাইলে বন্ধ বার্তা দেখাবে",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -182,11 +189,33 @@ fun AdminControlsTab(
                     OutlinedTextField(
                         value = announcement,
                         onValueChange = { announcement = it },
-                        label = { Text("হোম পেজ লাইভ নোটিশ / ঘোষণা") },
+                        label = { Text("গ্রাহক নোটিশ বার্তা (হোম মাঝখানে ও 'আমি' প্রোফাইল বাটনে দেখায়)") },
                         leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(12.dp)
+                        ) {
+                            Text(
+                                text = "গ্রাহক প্রিভিউ (${if (shopOpen) "খোলা" else "বন্ধ"})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = announcement.ifBlank { "কোনো নোটিশ লেখা নেই" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
                     Button(
                         onClick = { onSaveStoreSettings(shopOpen, announcement) },
                         enabled = !isBusy,

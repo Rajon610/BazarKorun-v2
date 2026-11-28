@@ -8,12 +8,23 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 
 object MediaHelper {
+
+    fun createCameraImageFileUri(context: Context): Uri {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File.createTempFile("bazar_cam_", ".jpg", dir)
+        return FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+    }
 
     suspend fun compressImageToBase64(context: Context, uri: Uri, maxBytes: Int = 220_000): String? =
         withContext(Dispatchers.IO) {
@@ -170,6 +181,15 @@ class VoiceNoteRecorder(private val context: Context) {
             stopAndRelease()
             null
         }
+    }
+
+    fun cancelRecording() {
+        stopAndRelease()
+        try {
+            outputFile?.delete()
+        } catch (_: Exception) {
+        }
+        outputFile = null
     }
 
     fun stopAndRelease() {

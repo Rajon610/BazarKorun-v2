@@ -102,10 +102,80 @@ class BazarCatalogTest {
         assertEquals(1, summary.pendingCount)
         assertEquals(1, summary.confirmedCount)
         assertEquals(0, summary.deliveringCount)
-        assertEquals(5, summary.recentDays.size)
-        assertEquals(320.0, summary.recentDays[3].amount, 0.01)
-        assertEquals(650.0, summary.recentDays[4].amount, 0.01)
-        assertTrue(summary.recentDays[4].isToday)
+        assertEquals(7, summary.recentDays.size)
+        assertEquals(320.0, summary.recentDays[5].amount, 0.01)
+        assertEquals(650.0, summary.recentDays[6].amount, 0.01)
+        assertTrue(summary.recentDays[6].isToday)
+    }
+
+    @Test
+    fun `daily sales summary supports 15d 30d and custom date range filters`() {
+        val tz = TimeZone.getTimeZone("Asia/Dhaka")
+        val nowCal = Calendar.getInstance(tz).apply {
+            set(2026, Calendar.NOVEMBER, 27, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val tenDaysAgo = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -10) }
+        val twoDaysAgo = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -2) }
+
+        val orders = listOf(
+            Order(
+                id = "o_old",
+                totalAmount = 500.0,
+                status = OrderStatus.DELIVERED.name,
+                createdAt = Timestamp(Date(tenDaysAgo.timeInMillis))
+            ),
+            Order(
+                id = "o_mid",
+                totalAmount = 300.0,
+                status = OrderStatus.CONFIRMED.name,
+                createdAt = Timestamp(Date(twoDaysAgo.timeInMillis))
+            ),
+            Order(
+                id = "o_today",
+                totalAmount = 200.0,
+                status = OrderStatus.PENDING.name,
+                createdAt = Timestamp(Date(nowCal.timeInMillis))
+            )
+        )
+
+        val summary15 = computeDailySalesSummary(
+            orders = orders,
+            nowMillis = nowCal.timeInMillis,
+            timeZone = tz,
+            rangeDays = 15
+        )
+        assertEquals(15, summary15.recentDays.size)
+        assertEquals(1000.0, summary15.rangeRevenue, 0.01)
+        assertEquals(3, summary15.rangeOrderCount)
+
+        val customSummary = computeDailySalesSummary(
+            orders = orders,
+            nowMillis = nowCal.timeInMillis,
+            timeZone = tz,
+            customStartMillis = twoDaysAgo.timeInMillis,
+            customEndMillis = nowCal.timeInMillis
+        )
+        assertEquals(3, customSummary.recentDays.size)
+        assertEquals(500.0, customSummary.rangeRevenue, 0.01)
+        assertEquals(2, customSummary.rangeOrderCount)
+    }
+
+    @Test
+    fun `product bulk offer discount applies only when threshold quantity is met`() {
+        val tomatoWithOffer = DefaultCatalog.products
+            .first { it.id == "prod_tomato" }
+            .copy(
+                pricePerBaseUnit = 80.0,
+                offerMinQuantity = 1000L,
+                offerDiscountAmount = 10.0,
+                offerLabel = "১ কেজিতে ১০৳ ছাড়"
+            )
+        // Below threshold (500g): regular price 40 BDT
+        assertEquals(40, tomatoWithOffer.calculatePriceForQuantity(500))
+        // At threshold (1000g): 80 - 10 = 70 BDT
+        assertEquals(70, tomatoWithOffer.calculatePriceForQuantity(1000))
+        assertEquals("১ কেজিতে ১০৳ ছাড়", tomatoWithOffer.offerBadgeText())
     }
 
     @Test
@@ -166,6 +236,29 @@ class BazarCatalogTest {
     }
 
     @Test
+    fun `saved customer info and pending order draft support optional null deliveryArea`() {
+        val saved = com.example.data.local.SavedCustomerInfo(
+            name = "তানভীর",
+            phone = "01711000000",
+            addressNote = "বটতলা রোড",
+            deliveryArea = null
+        )
+        assertNull(saved.deliveryArea)
+        assertEquals("বটতলা রোড", saved.addressNote)
+
+        val draft = com.example.data.model.PendingOrderDraft(
+            customerName = "তানভীর",
+            customerPhone = "01711000000",
+            deliveryArea = null,
+            addressNote = "বটতলা রোড",
+            latitude = null,
+            longitude = null,
+            locationAddress = ""
+        )
+        assertNull(draft.deliveryArea)
+    }
+
+    @Test
     fun `normalizeBdPhoneNumber converts local BD and Bengali digits to E164 format`() {
         assertEquals("+8801712345678", com.example.data.auth.normalizeBdPhoneNumber("01712345678"))
         assertEquals("+8801812345678", com.example.data.auth.normalizeBdPhoneNumber(" 01812-345678 "))
@@ -200,3 +293,4 @@ class BazarCatalogTest {
         assertTrue(DefaultCatalog.defaultStoreSettings.shopOpen)
     }
 }
+

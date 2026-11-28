@@ -535,7 +535,7 @@ class BazarRepository(
         }
     }
 
-    suspend fun addCategory(name: String, iconKey: String, sortOrder: Long): Result<Unit> {
+    suspend fun addCategory(name: String, iconKey: String, sortOrder: Long): Result<String> {
         var docPath = "categories"
         return try {
             requireUserId()
@@ -554,11 +554,38 @@ class BazarRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            Result.success(Unit)
+            Result.success(catId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCategory(
+        categoryId: String,
+        name: String,
+        iconKey: String
+    ): Result<Unit> {
+        val docPath = "categories/$categoryId"
+        return try {
+            requireUserId()
+            require(categoryId.isNotBlank()) { "Invalid categoryId" }
+            val cleanName = name.trim().take(40)
+            require(cleanName.isNotEmpty()) { "ক্যাটাগরির নাম লিখুন" }
+            db.collection("categories").document(categoryId).update(
+                mapOf(
+                    "name" to cleanName,
+                    "iconKey" to iconKey.trim().ifEmpty { "eco" }.take(30),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -594,7 +621,10 @@ class BazarRepository(
         description: String,
         benefits: String,
         nutrition: String,
-        inStock: Boolean
+        inStock: Boolean,
+        offerMinQuantity: Long = 0L,
+        offerDiscountAmount: Double = 0.0,
+        offerLabel: String = ""
     ): Result<Unit> {
         var docPath = "products"
         return try {
@@ -605,6 +635,10 @@ class BazarRepository(
             require(pricePerBaseUnit > 0 && pricePerBaseUnit <= 100000) { "সঠিক দাম লিখুন" }
             val safeMin = minQuantity.coerceIn(1L, 10000L)
             val safeStep = stepQuantity.coerceIn(1L, 10000L)
+            val hasValidOffer = offerMinQuantity > 0L && offerDiscountAmount > 0.0
+            val cleanOfferMin = if (hasValidOffer) offerMinQuantity.coerceIn(1L, 100000L) else null
+            val cleanOfferDiscount = if (hasValidOffer) offerDiscountAmount.coerceIn(1.0, 100000.0) else null
+            val cleanOfferLabel = if (hasValidOffer) offerLabel.trim().take(80).takeIf { it.isNotEmpty() } else null
 
             val payload = mutableMapOf<String, Any?>(
                 "name" to cleanName,
@@ -622,6 +656,9 @@ class BazarRepository(
                 "benefits" to benefits.trim().take(800).ifEmpty { "শরীরের জন্য অত্যন্ত উপকারী।" },
                 "nutrition" to nutrition.trim().take(500).ifEmpty { "ভিটামিন ও খনিজ সমৃদ্ধ।" },
                 "inStock" to inStock,
+                "offerMinQuantity" to cleanOfferMin,
+                "offerDiscountAmount" to cleanOfferDiscount,
+                "offerLabel" to cleanOfferLabel,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
@@ -639,6 +676,13 @@ class BazarRepository(
                 val updatePayload = payload.filterValues { it != null }.toMutableMap()
                 if (customImageBase64 == null) {
                     updatePayload["customImageBase64"] = FieldValue.delete()
+                }
+                if (!hasValidOffer) {
+                    updatePayload["offerMinQuantity"] = FieldValue.delete()
+                    updatePayload["offerDiscountAmount"] = FieldValue.delete()
+                    updatePayload["offerLabel"] = FieldValue.delete()
+                } else if (cleanOfferLabel == null) {
+                    updatePayload["offerLabel"] = FieldValue.delete()
                 }
                 @Suppress("UNCHECKED_CAST")
                 docRef.update(updatePayload as Map<String, Any>).await()
@@ -670,7 +714,7 @@ class BazarRepository(
     suspend fun placeOrder(
         customerName: String,
         customerPhone: String,
-        deliveryArea: DeliveryArea,
+        deliveryArea: DeliveryArea? = null,
         addressNote: String,
         cartItems: List<CartItem>,
         latitude: Double? = null,
@@ -710,7 +754,7 @@ class BazarRepository(
                 "userId" to uid,
                 "customerName" to cleanName,
                 "customerPhone" to cleanPhone,
-                "deliveryArea" to deliveryArea.title,
+                "deliveryArea" to (deliveryArea?.title ?: ""),
                 "addressNote" to addressNote.trim().take(200),
                 "latitude" to validLat,
                 "longitude" to validLng,
@@ -721,6 +765,7 @@ class BazarRepository(
                 "itemsSummary" to summary,
                 "items" to lineMaps,
                 "status" to OrderStatus.PENDING.name,
+                "seenByAdmin" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
@@ -743,6 +788,7 @@ class BazarRepository(
             db.collection("orders").document(orderId).update(
                 mapOf(
                     "status" to status.name,
+                    "seenByAdmin" to true,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -751,6 +797,108 @@ class BazarRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markOrderSeen(orderId: String, seen: Boolean): Result<Unit> {
+        val docPath = "orders/$orderId"
+        return try {
+            requireUserId()
+            require(orderId.isNotBlank()) { "Invalid orderId" }
+            db.collection("orders").document(orderId).update(
+                mapOf(
+                    "seenByAdmin" to seen,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteOrder(orderId: String): Result<Unit> {
+        val docPath = "orders/$orderId"
+        return try {
+            requireUserId()
+            require(orderId.isNotBlank()) { "Invalid orderId" }
+            db.collection("orders").document(orderId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCustomerByAdmin(
+        userId: String,
+        name: String,
+        phone: String,
+        email: String,
+        addressNote: String
+    ): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            requireUserId()
+            require(userId.isNotBlank()) { "Invalid userId" }
+            val cleanName = name.trim().take(60)
+            require(cleanName.isNotEmpty()) { "গ্রাহকের নাম লিখুন" }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "name" to cleanName,
+                    "phone" to phone.trim().take(20),
+                    "email" to email.trim().take(100),
+                    "deliveryArea" to "",
+                    "addressNote" to addressNote.trim().take(200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markCustomerSeen(userId: String, seen: Boolean): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            requireUserId()
+            require(userId.isNotBlank()) { "Invalid userId" }
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "seenByAdmin" to seen,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCustomerByAdmin(userId: String): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            requireUserId()
+            require(userId.isNotBlank()) { "Invalid userId" }
+            db.collection("users").document(userId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -860,6 +1008,47 @@ class BazarRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setThreadSeenStatus(threadId: String, seen: Boolean): Result<Unit> {
+        val docPath = "threads/$threadId"
+        return try {
+            requireUserId()
+            require(threadId.isNotBlank()) { "Invalid threadId" }
+            val ref = db.collection("threads").document(threadId)
+            if (ref.get().await().exists()) {
+                ref.update(
+                    mapOf(
+                        "unreadByAdmin" to if (seen) 0L else 1L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMessage(threadId: String, messageId: String): Result<Unit> {
+        val docPath = "threads/$threadId/messages/$messageId"
+        return try {
+            requireUserId()
+            require(threadId.isNotBlank() && messageId.isNotBlank()) { "Invalid message reference" }
+            db.collection("threads").document(threadId)
+                .collection("messages").document(messageId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }

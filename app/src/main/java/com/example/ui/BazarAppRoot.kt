@@ -6,9 +6,17 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,8 +76,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -109,12 +120,16 @@ import com.example.ui.screens.CustomerInboxScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ProductDetailSheet
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.theme.BinanceEmerald
+import com.example.ui.theme.BinanceGold
+import com.example.ui.theme.BinanceObsidian
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -173,67 +188,79 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
         }
     }
 
-    if (resolvedAuth == null) {
-        GuestBazarShell(
-            cartController = cartController,
-            savedCustomerInfo = savedCustomerInfo,
-            onSaveLocalCustomerInfo = saveLocalCustomerInfo,
-            onClearLocalCustomerInfo = clearLocalCustomerInfo,
-            onPendingGuestOrderSubmit = { pendingOrderDraft = it },
-            onAdminSignInRequested = { setPendingAdminLogin(true) },
-            onSwitchAdminAccount = switchAdminAccount,
-            externalMessage = authSwitchError,
-            onClearExternalMessage = { authSwitchError = null }
-        )
-        return
+    var showLaunchBrand by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(1250L)
+        showLaunchBrand = false
     }
 
-    val currentUser by resolvedAuth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = resolvedAuth.currentUser)
-
-    LaunchedEffect(resolvedAuth) {
-        resumePendingGoogleOAuthIfAny(resolvedAuth)
-        if (resolvedAuth.currentUser == null) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = {},
-                onUnauthenticated = {},
-                scope = scope
-            )
-        }
-    }
-
-    val user = currentUser
-    if (user == null) {
-        GuestBazarShell(
-            cartController = cartController,
-            savedCustomerInfo = savedCustomerInfo,
-            onSaveLocalCustomerInfo = saveLocalCustomerInfo,
-            onClearLocalCustomerInfo = clearLocalCustomerInfo,
-            onPendingGuestOrderSubmit = { pendingOrderDraft = it },
-            onAdminSignInRequested = { setPendingAdminLogin(true) },
-            onSwitchAdminAccount = switchAdminAccount,
-            externalMessage = authSwitchError,
-            onClearExternalMessage = { authSwitchError = null }
-        )
-    } else {
-        key(user.uid) {
-            AuthenticatedBazarShell(
-                user = user,
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (resolvedAuth == null) {
+            GuestBazarShell(
                 cartController = cartController,
                 savedCustomerInfo = savedCustomerInfo,
                 onSaveLocalCustomerInfo = saveLocalCustomerInfo,
                 onClearLocalCustomerInfo = clearLocalCustomerInfo,
-                pendingAdminLogin = pendingAdminLogin,
-                pendingOrderDraft = pendingOrderDraft,
-                onClearPendingAdminLogin = { setPendingAdminLogin(false) },
-                onClearPendingOrderDraft = { pendingOrderDraft = null },
                 onPendingGuestOrderSubmit = { pendingOrderDraft = it },
                 onAdminSignInRequested = { setPendingAdminLogin(true) },
-                onSwitchAdminAccount = switchAdminAccount
+                onSwitchAdminAccount = switchAdminAccount,
+                externalMessage = authSwitchError,
+                onClearExternalMessage = { authSwitchError = null }
             )
+        } else {
+            val currentUser by resolvedAuth.authStateFlow()
+                .collectAsStateWithLifecycle(initialValue = resolvedAuth.currentUser)
+
+            LaunchedEffect(resolvedAuth) {
+                resumePendingGoogleOAuthIfAny(resolvedAuth)
+                if (resolvedAuth.currentUser == null) {
+                    attemptAutoSignIn(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = {},
+                        onUnauthenticated = {},
+                        scope = scope
+                    )
+                }
+            }
+
+            val user = currentUser
+            if (user == null) {
+                GuestBazarShell(
+                    cartController = cartController,
+                    savedCustomerInfo = savedCustomerInfo,
+                    onSaveLocalCustomerInfo = saveLocalCustomerInfo,
+                    onClearLocalCustomerInfo = clearLocalCustomerInfo,
+                    onPendingGuestOrderSubmit = { pendingOrderDraft = it },
+                    onAdminSignInRequested = { setPendingAdminLogin(true) },
+                    onSwitchAdminAccount = switchAdminAccount,
+                    externalMessage = authSwitchError,
+                    onClearExternalMessage = { authSwitchError = null }
+                )
+            } else {
+                key(user.uid) {
+                    AuthenticatedBazarShell(
+                        user = user,
+                        cartController = cartController,
+                        savedCustomerInfo = savedCustomerInfo,
+                        onSaveLocalCustomerInfo = saveLocalCustomerInfo,
+                        onClearLocalCustomerInfo = clearLocalCustomerInfo,
+                        pendingAdminLogin = pendingAdminLogin,
+                        pendingOrderDraft = pendingOrderDraft,
+                        onClearPendingAdminLogin = { setPendingAdminLogin(false) },
+                        onClearPendingOrderDraft = { pendingOrderDraft = null },
+                        onPendingGuestOrderSubmit = { pendingOrderDraft = it },
+                        onAdminSignInRequested = { setPendingAdminLogin(true) },
+                        onSwitchAdminAccount = switchAdminAccount
+                    )
+                }
+            }
         }
+
+        LaunchBrandOverlay(
+            visible = showLaunchBrand,
+            onDismiss = { showLaunchBrand = false }
+        )
     }
 }
 
@@ -306,11 +333,19 @@ private fun GuestBazarShell(
         onSelectAdminSubTab = {},
         onSeedDefaultCatalog = {},
         onAddCategory = { _, _, _ -> },
+        onUpdateCategory = { _, _, _ -> },
         onDeleteCategory = {},
-        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
         onDeleteProduct = {},
         onUpdateOrderStatus = { _, _ -> },
+        onMarkOrderSeen = { _, _ -> },
+        onDeleteOrder = {},
+        onUpdateCustomer = { _, _, _, _, _ -> },
+        onMarkCustomerSeen = { _, _ -> },
+        onDeleteCustomer = {},
         onSelectAdminThread = {},
+        onSetThreadSeen = { _, _ -> },
+        onDeleteMessage = { _, _ -> },
         onSendCustomerMessage = { _, _, _, _, _ -> },
         onSendAdminMessage = { _, _, _, _, _, _, _, _ -> },
         onSaveStoreSettings = { _, _ -> },
@@ -515,15 +550,44 @@ private fun AuthenticatedBazarShell(
         onSelectAdminSubTab = { adminSubTab = it },
         onSeedDefaultCatalog = { viewModel.seedDefaultCatalog() },
         onAddCategory = { n, i, s -> viewModel.addCategory(n, i, s) },
+        onUpdateCategory = { id, n, i -> viewModel.updateCategory(id, n, i) },
         onDeleteCategory = { viewModel.deleteCategory(it) },
-        onSaveProduct = { id, n, cId, cName, price, uType, uLabel, minQ, stepQ, minUnit, imgK, b64, desc, ben, nut, stock, onDone ->
+        onSaveProduct = { id, n, cId, cName, price, uType, uLabel, minQ, stepQ, minUnit, imgK, b64, desc, ben, nut, stock, offerMinQ, offerDisc, offerLbl, onDone ->
             viewModel.saveProduct(
-                id, n, cId, cName, price, uType, uLabel, minQ, stepQ, minUnit, imgK, b64, desc, ben, nut, stock, onDone
+                existingProductId = id,
+                name = n,
+                categoryId = cId,
+                categoryName = cName,
+                pricePerBaseUnit = price,
+                unitType = uType,
+                unitLabel = uLabel,
+                minQuantity = minQ,
+                stepQuantity = stepQ,
+                minQuantityUnit = minUnit,
+                imageKey = imgK,
+                customImageBase64 = b64,
+                description = desc,
+                benefits = ben,
+                nutrition = nut,
+                inStock = stock,
+                offerMinQuantity = offerMinQ,
+                offerDiscountAmount = offerDisc,
+                offerLabel = offerLbl,
+                onDone = onDone
             )
         },
         onDeleteProduct = { viewModel.deleteProduct(it) },
         onUpdateOrderStatus = { id, st -> viewModel.updateOrderStatus(id, st) },
+        onMarkOrderSeen = { id, seen -> viewModel.markOrderSeen(id, seen) },
+        onDeleteOrder = { viewModel.deleteOrder(it) },
+        onUpdateCustomer = { uid, name, phone, email, addr ->
+            viewModel.updateCustomerByAdmin(uid, name, phone, email, addr)
+        },
+        onMarkCustomerSeen = { uid, seen -> viewModel.markCustomerSeen(uid, seen) },
+        onDeleteCustomer = { viewModel.deleteCustomerByAdmin(it) },
         onSelectAdminThread = { viewModel.selectAdminThread(it) },
+        onSetThreadSeen = { tId, seen -> viewModel.setThreadSeenStatus(tId, seen) },
+        onDeleteMessage = { tId, msgId -> viewModel.deleteMessage(tId, msgId) },
         onSendCustomerMessage = { type, text, b64, uri, mediaName ->
             val customerName = userProfile?.name?.ifBlank { user.displayName ?: "কাস্টমার" }
                 ?: user.displayName.orEmpty().ifBlank { "কাস্টমার" }
@@ -605,21 +669,29 @@ private fun BazarScaffoldShell(
     onRemoveCart: (String) -> Unit,
     onAddCartProduct: (Product) -> Unit,
     onSetCartQuantity: (Product, Int) -> Unit,
-    onPlaceOrder: (String, String, com.example.data.model.DeliveryArea, String, Double?, Double?, String) -> Unit,
+    onPlaceOrder: (String, String, com.example.data.model.DeliveryArea?, String, Double?, Double?, String) -> Unit,
     onCancelOrder: (String) -> Unit,
-    onSaveProfile: (String, String, com.example.data.model.DeliveryArea, String) -> Unit,
+    onSaveProfile: (String, String, com.example.data.model.DeliveryArea?, String) -> Unit,
     onToggleAdminMode: (Boolean) -> Unit,
     onSelectAdminSubTab: (AdminSubTab) -> Unit,
     onSeedDefaultCatalog: () -> Unit,
     onAddCategory: (String, String, Long) -> Unit,
+    onUpdateCategory: (String, String, String) -> Unit,
     onDeleteCategory: (String) -> Unit,
     onSaveProduct: (
         String?, String, String, String, Double, String, String, Long, Long, String,
-        String, String?, String, String, String, Boolean, () -> Unit
+        String, String?, String, String, String, Boolean, Long, Double, String, () -> Unit
     ) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onUpdateOrderStatus: (String, OrderStatus) -> Unit,
+    onMarkOrderSeen: (String, Boolean) -> Unit,
+    onDeleteOrder: (String) -> Unit,
+    onUpdateCustomer: (String, String, String, String, String) -> Unit,
+    onMarkCustomerSeen: (String, Boolean) -> Unit,
+    onDeleteCustomer: (String) -> Unit,
     onSelectAdminThread: (String?) -> Unit,
+    onSetThreadSeen: (String, Boolean) -> Unit,
+    onDeleteMessage: (String, String) -> Unit,
     onSendCustomerMessage: (MessageType, String, String?, String?, String?) -> Unit,
     onSendAdminMessage: (String, String, String, MessageType, String, String?, String?, String?) -> Unit,
     onSaveStoreSettings: (Boolean, String) -> Unit,
@@ -727,11 +799,19 @@ private fun BazarScaffoldShell(
                     isBusy = isBusy,
                     onSeedDefaultCatalog = onSeedDefaultCatalog,
                     onAddCategory = onAddCategory,
+                    onUpdateCategory = onUpdateCategory,
                     onDeleteCategory = onDeleteCategory,
                     onSaveProduct = onSaveProduct,
                     onDeleteProduct = onDeleteProduct,
                     onUpdateOrderStatus = onUpdateOrderStatus,
+                    onMarkOrderSeen = onMarkOrderSeen,
+                    onDeleteOrder = onDeleteOrder,
+                    onUpdateCustomer = onUpdateCustomer,
+                    onMarkCustomerSeen = onMarkCustomerSeen,
+                    onDeleteCustomer = onDeleteCustomer,
                     onSelectThread = onSelectAdminThread,
+                    onSetThreadSeen = onSetThreadSeen,
+                    onDeleteMessage = onDeleteMessage,
                     onSendAdminMessage = onSendAdminMessage,
                     onSaveStoreSettings = onSaveStoreSettings,
                     onSaveBanner = onSaveBanner,
@@ -802,6 +882,7 @@ private fun BazarScaffoldShell(
                         defaultName = defaultName,
                         savedCustomerInfo = savedCustomerInfo,
                         userProfile = userProfile,
+                        storeSettings = storeSettings,
                         isAdmin = isAdmin,
                         isAdminMode = isAdminMode,
                         isBusy = isBusy,
@@ -981,7 +1062,7 @@ private fun FullWidthBrandHeader(
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isAdminMode) "কাস্টমার ভিউ" else "এডমিন",
+                            text = if (isAdminMode) "কাস্টমার ভিউ" else "Console",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(0xFF0B5D2B),
                             fontWeight = FontWeight.Bold
@@ -1017,3 +1098,90 @@ private fun FullWidthBrandHeader(
         }
     }
 }
+
+@Composable
+private fun LaunchBrandOverlay(
+    visible: Boolean,
+    onDismiss: () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + scaleIn(
+            initialScale = 0.94f,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+        ),
+        exit = fadeOut()
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF071A12),
+                            BinanceObsidian,
+                            Color(0xFF0A2E1B)
+                        )
+                    )
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .testTag("launch_brand_overlay")
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF102A1E),
+                    border = BorderStroke(2.5.dp, BinanceGold),
+                    shadowElevation = 14.dp,
+                    modifier = Modifier.size(118.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_bazar_korun_logo),
+                        contentDescription = "বাজার করুন লোগো",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Text(
+                    text = "বাজার করুন",
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    letterSpacing = 0.5.sp,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = BinanceEmerald.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.45f))
+                ) {
+                    Text(
+                        text = "টাটকা সবজি • ফ্রি হোম ডেলিভারি",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BinanceGold,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+

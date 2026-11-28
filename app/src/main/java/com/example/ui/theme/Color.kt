@@ -28,3 +28,17 @@ val DarkSurfaceElevated = Color(0xFF132218)
 val DarkMintPrimary = Color(0xFF4ADE80)
 val DarkMintContainer = Color(0xFF14532D)
 val DarkOnSurface = Color(0xFFECFDF5)
+
+// Binance-Inspired Luxury Profile Palette
+val BinanceObsidian = Color(0xFF0B0E11)
+val BinanceCharcoal = Color(0xFF181A20)
+val BinanceCardAlt = Color(0xFF1E2329)
+val BinanceGold = Color(0xFFF0B90B)
+val BinanceGoldSoft = Color(0xFFFCD535)
+val BinanceEmerald = Color(0xFF0ECB81)
+val BinanceTextPrimary = Color(0xFFEAECEF)
+val BinanceTextMuted = Color(0xFF848E9C)
+val BinanceDivider = Color(0xFF2B3139)
+
+// Chat & Media Accent
+val VoiceRecordCrimson = Color(0xFFE11D48)

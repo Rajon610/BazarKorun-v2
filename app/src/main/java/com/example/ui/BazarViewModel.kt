@@ -19,7 +19,9 @@ import com.example.data.model.Product
 import com.example.data.model.SenderRole
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
+import com.example.data.local.LocalCustomerPrefs
 import com.example.data.repository.BazarRepository
+import com.example.util.AdminAlertJobService
 import com.example.util.NotificationHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -263,9 +265,27 @@ class BazarViewModel(
 
     fun observeAdminNotifications(appContext: Context) {
         viewModelScope.launch {
+            isAdminResolved.collect { resolved ->
+                if (resolved) {
+                    val admin = _isAdmin.value
+                    LocalCustomerPrefs.setAdminAlertsEnabled(appContext, admin)
+                    if (admin) {
+                        AdminAlertJobService.schedule(appContext)
+                    } else {
+                        AdminAlertJobService.cancel(appContext)
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
             adminThreadsState.collect { state ->
                 if (_isAdmin.value && state is UiState.Success) {
                     val threads = state.data
+                    val maxThreadMs = threads.maxOfOrNull { it.updatedAt?.toDate()?.time ?: 0L } ?: 0L
+                    if (maxThreadMs > LocalCustomerPrefs.getLastSeenThreadMs(appContext)) {
+                        LocalCustomerPrefs.setLastSeenThreadMs(appContext, maxThreadMs)
+                    }
                     val currentTimestamps = threads.associate {
                         it.id to (it.updatedAt?.seconds ?: 0L)
                     }
@@ -317,6 +337,10 @@ class BazarViewModel(
             adminOrdersState.collect { state ->
                 if (_isAdmin.value && state is UiState.Success) {
                     val orders = state.data
+                    val maxOrderMs = orders.maxOfOrNull { it.createdAt?.toDate()?.time ?: 0L } ?: 0L
+                    if (maxOrderMs > LocalCustomerPrefs.getLastSeenOrderMs(appContext)) {
+                        LocalCustomerPrefs.setLastSeenOrderMs(appContext, maxOrderMs)
+                    }
                     val ids = orders.map { it.id }.toSet()
                     if (!initialAdminOrdersLoaded) {
                         initialAdminOrdersLoaded = true
@@ -324,7 +348,10 @@ class BazarViewModel(
                         val newOrder = orders.firstOrNull { it.id !in lastKnownOrderIds }
                         if (newOrder != null) {
                             val title = "নতুন অর্ডার: ${newOrder.customerName}"
-                            val body = "${newOrder.deliveryArea} • ৳${newOrder.totalAmount.toInt()}"
+                            val locPart = newOrder.deliveryArea.ifBlank {
+                                newOrder.addressNote.ifBlank { "হোম ডেলিভারি" }
+                            }
+                            val body = "$locPart • ৳${newOrder.totalAmount.toInt()}"
                             _alertBanner.value = InAppAlertBanner(
                                 id = "order_${newOrder.id}",
                                 title = title,
@@ -450,7 +477,7 @@ class BazarViewModel(
     fun placeOrder(
         customerName: String,
         customerPhone: String,
-        deliveryArea: DeliveryArea,
+        deliveryArea: DeliveryArea? = null,
         addressNote: String,
         latitude: Double? = null,
         longitude: Double? = null,
@@ -464,7 +491,7 @@ class BazarViewModel(
         }
         viewModelScope.launch {
             _isBusy.value = true
-            repository.saveUserProfile(customerName, customerPhone, deliveryArea.title, addressNote)
+            repository.saveUserProfile(customerName, customerPhone, deliveryArea?.title.orEmpty(), addressNote)
             val res = repository.placeOrder(
                 customerName = customerName,
                 customerPhone = customerPhone,
@@ -494,6 +521,56 @@ class BazarViewModel(
         }
     }
 
+    fun markOrderSeen(orderId: String, seen: Boolean) {
+        viewModelScope.launch {
+            val res = repository.markOrderSeen(orderId, seen)
+            res.onSuccess {
+                emitSnackbar(if (seen) "অর্ডারটি Seen হিসেবে মার্ক হয়েছে" else "অর্ডারটি Unseen করা হয়েছে")
+            }.onFailure { emitSnackbar(it.localizedMessage ?: "আপডেট ব্যর্থ") }
+        }
+    }
+
+    fun deleteOrder(orderId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteOrder(orderId)
+            res.onSuccess { emitSnackbar("অর্ডার ডিলিট করা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "অর্ডার ডিলিট করা যায়নি") }
+        }
+    }
+
+    fun updateCustomerByAdmin(
+        userId: String,
+        name: String,
+        phone: String,
+        email: String,
+        addressNote: String
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.updateCustomerByAdmin(userId, name, phone, email, addressNote)
+            _isBusy.value = false
+            res.onSuccess { emitSnackbar("গ্রাহকের তথ্য আপডেট হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "গ্রাহকের তথ্য আপডেট করা যায়নি") }
+        }
+    }
+
+    fun markCustomerSeen(userId: String, seen: Boolean) {
+        viewModelScope.launch {
+            val res = repository.markCustomerSeen(userId, seen)
+            res.onSuccess {
+                emitSnackbar(if (seen) "গ্রাহক Seen হিসেবে মার্ক হয়েছে" else "গ্রাহক Unseen করা হয়েছে")
+            }.onFailure { emitSnackbar(it.localizedMessage ?: "আপডেট ব্যর্থ") }
+        }
+    }
+
+    fun deleteCustomerByAdmin(userId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteCustomerByAdmin(userId)
+            res.onSuccess { emitSnackbar("গ্রাহকের রেকর্ড ডিলিট করা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "ডিলিট করা যায়নি") }
+        }
+    }
+
     fun addCategory(name: String, iconKey: String, sortOrder: Long) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -501,6 +578,16 @@ class BazarViewModel(
             _isBusy.value = false
             res.onSuccess { emitSnackbar("নতুন ক্যাটাগরি যোগ হয়েছে") }
                 .onFailure { emitSnackbar(it.localizedMessage ?: "ক্যাটাগরি যোগ করা যায়নি") }
+        }
+    }
+
+    fun updateCategory(categoryId: String, name: String, iconKey: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.updateCategory(categoryId, name, iconKey)
+            _isBusy.value = false
+            res.onSuccess { emitSnackbar("ক্যাটাগরি আপডেট হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "ক্যাটাগরি আপডেট করা যায়নি") }
         }
     }
 
@@ -529,6 +616,9 @@ class BazarViewModel(
         benefits: String,
         nutrition: String,
         inStock: Boolean,
+        offerMinQuantity: Long = 0L,
+        offerDiscountAmount: Double = 0.0,
+        offerLabel: String = "",
         onDone: () -> Unit
     ) {
         viewModelScope.launch {
@@ -549,7 +639,10 @@ class BazarViewModel(
                 description = description,
                 benefits = benefits,
                 nutrition = nutrition,
-                inStock = inStock
+                inStock = inStock,
+                offerMinQuantity = offerMinQuantity,
+                offerDiscountAmount = offerDiscountAmount,
+                offerLabel = offerLabel
             )
             _isBusy.value = false
             res.onSuccess {
@@ -678,6 +771,25 @@ class BazarViewModel(
             res.onFailure {
                 emitSnackbar(it.localizedMessage ?: "মেসেজ পাঠানো যায়নি")
             }
+        }
+    }
+
+    fun setThreadSeenStatus(threadId: String, seen: Boolean) {
+        viewModelScope.launch {
+            val res = repository.setThreadSeenStatus(threadId, seen)
+            res.onSuccess {
+                emitSnackbar(if (seen) "কথোপকথন Seen করা হয়েছে" else "কথোপকথন Unseen করা হয়েছে")
+            }.onFailure {
+                emitSnackbar(it.localizedMessage ?: "আপডেট ব্যর্থ")
+            }
+        }
+    }
+
+    fun deleteMessage(threadId: String, messageId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteMessage(threadId, messageId)
+            res.onSuccess { emitSnackbar("মেসেজ ডিলিট করা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "মেসেজ ডিলিট করা যায়নি") }
         }
     }
 
