@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -156,6 +157,7 @@ fun AdminControlsTab(
     var githubApkFileInput by remember { mutableStateOf("app-debug.apk") }
     var expandPaymentSection by remember { mutableStateOf(true) }
     var expandThemeSection by remember { mutableStateOf(true) }
+    var expandProfileSection by remember { mutableStateOf(true) }
     var expandUiTextSection by remember { mutableStateOf(false) }
     var expandUpdateSection by remember { mutableStateOf(false) }
 
@@ -599,6 +601,192 @@ fun AdminControlsTab(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    // Profile ('আমি') Page Theme, Colors & Full UI Edit Section
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_profile_controls_section")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "'আমি' (প্রোফাইল) পেজের থিম ও যাবতীয় এডিট",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandProfileSection = !expandProfileSection }) {
+                                    Icon(
+                                        imageVector = if (expandProfileSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "প্রোফাইল কন্ট্রোল"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandProfileSection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "'আমি' পেজটি অ্যাপের থিম (লাইট/ডার্ক) অনুযায়ী চলবে, নাকি আলাদা থিম/রঙ ও লেখা থাকবে তা এখান থেকে সেট করুন:",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(
+                                            "follow_app" to "অ্যাপ অনুযায়ী",
+                                            "light" to "লাইট মোড",
+                                            "dark" to "ডার্ক / গোল্ড",
+                                            "custom" to "কাস্টম রঙ"
+                                        ).forEach { (key, label) ->
+                                            FilterChip(
+                                                selected = draft.profileThemeMode == key,
+                                                onClick = { draft = draft.copy(profileThemeMode = key) },
+                                                label = { Text(label) },
+                                                modifier = Modifier.testTag("profile_theme_chip_$key")
+                                            )
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        HexColorField(
+                                            value = draft.profileBgColorHex,
+                                            label = "প্রোফাইল ব্যাকগ্রাউন্ড",
+                                            onValueChange = {
+                                                draft = draft.copy(profileThemeMode = "custom", profileBgColorHex = it)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        HexColorField(
+                                            value = draft.profileCardColorHex,
+                                            label = "প্রোফাইল কার্ড রঙ",
+                                            onValueChange = {
+                                                draft = draft.copy(profileThemeMode = "custom", profileCardColorHex = it)
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    HexColorField(
+                                        value = draft.profileAccentColorHex,
+                                        label = "প্রোফাইল অ্যাকসেন্ট / আইকন রঙ",
+                                        onValueChange = {
+                                            draft = draft.copy(profileThemeMode = "custom", profileAccentColorHex = it)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("'আমি'-তে নোটিশ বাটন দেখান", style = MaterialTheme.typography.bodyMedium)
+                                        Switch(
+                                            checked = draft.showProfileNoticeBtn,
+                                            onCheckedChange = { draft = draft.copy(showProfileNoticeBtn = it) }
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("'আমি'-তে ইনভাইট QR বাটন দেখান", style = MaterialTheme.typography.bodyMedium)
+                                        Switch(
+                                            checked = draft.showProfileInviteBtn,
+                                            onCheckedChange = { draft = draft.copy(showProfileInviteBtn = it) }
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("'আমি'-তে অ্যাপ আপডেট বাটন দেখান", style = MaterialTheme.typography.bodyMedium)
+                                        Switch(
+                                            checked = draft.showProfileUpdateBtn,
+                                            onCheckedChange = { draft = draft.copy(showProfileUpdateBtn = it) }
+                                        )
+                                    }
+
+                                    OutlinedTextField(
+                                        value = draft.profileDefaultName,
+                                        onValueChange = { draft = draft.copy(profileDefaultName = it) },
+                                        label = { Text("প্রোফাইল ডিফল্ট নাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.profileDefaultSubtitle,
+                                        onValueChange = { draft = draft.copy(profileDefaultSubtitle = it) },
+                                        label = { Text("প্রোফাইল সাবটাইটেল") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.profileMenuTitle,
+                                        onValueChange = { draft = draft.copy(profileMenuTitle = it) },
+                                        label = { Text("মেনু পেজের শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.profileNoticeBtnLabel,
+                                        onValueChange = { draft = draft.copy(profileNoticeBtnLabel = it) },
+                                        label = { Text("নোটিশ বাটনের লেখা") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.profileInviteBtnLabel,
+                                        onValueChange = { draft = draft.copy(profileInviteBtnLabel = it) },
+                                        label = { Text("ইনভাইট বাটনের লেখা") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.profileDeliveryCardTitle,
+                                        onValueChange = { draft = draft.copy(profileDeliveryCardTitle = it) },
+                                        label = { Text("ডেলিভারি তথ্য কার্ডের শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.profileDeliveryCardSubtitle,
+                                        onValueChange = { draft = draft.copy(profileDeliveryCardSubtitle = it) },
+                                        label = { Text("ডেলিভারি তথ্য কার্ডের বিবরণ") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                             }
                         }

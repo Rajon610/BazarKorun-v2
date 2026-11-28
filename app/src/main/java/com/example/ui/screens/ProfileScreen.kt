@@ -100,15 +100,10 @@ import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.ui.components.ApkShaFingerprintCard
 import com.example.ui.components.SavedCustomerProfileCard
-import com.example.ui.theme.BinanceCardAlt
-import com.example.ui.theme.BinanceCharcoal
-import com.example.ui.theme.BinanceDivider
-import com.example.ui.theme.BinanceEmerald
 import com.example.ui.theme.BinanceGold
-import com.example.ui.theme.BinanceObsidian
-import com.example.ui.theme.BinanceTextMuted
-import com.example.ui.theme.BinanceTextPrimary
 import com.example.ui.theme.ErrorCrimson
+import com.example.ui.theme.ProfilePalette
+import com.example.ui.theme.resolveProfilePalette
 import com.example.util.AppUpdateInfo
 import com.example.util.QrCodeGenerator
 
@@ -169,31 +164,33 @@ fun ProfileScreen(
         PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER
     }
 
+    val palette = resolveProfilePalette(storeSettings)
+
     val displayName = savedCustomerInfo.name.ifBlank {
         userProfile?.name?.ifBlank { defaultName } ?: defaultName
-    }.ifBlank { "সম্মানিত ক্রেতা" }
+    }.ifBlank { storeSettings.profileDefaultName.ifBlank { "সম্মানিত ক্রেতা" } }
 
     val displaySubtitle = savedCustomerInfo.phone.ifBlank {
         userProfile?.phone?.ifBlank { userPhone }.orEmpty()
-    }.ifBlank { "বাজার করুন মেম্বার • ফ্রি হোম ডেলিভারি" }
+    }.ifBlank { storeSettings.profileDefaultSubtitle.ifBlank { "বাজার করুন মেম্বার • ফ্রি হোম ডেলিভারি" } }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BinanceObsidian)
+            .background(palette.pageBg)
     ) {
         LazyColumn(
             contentPadding = PaddingValues(vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Binance-Inspired Luxury Profile Header
+            // Theme-Adaptive Premium Profile Header
             item {
                 Surface(
                     shape = RoundedCornerShape(26.dp),
-                    color = BinanceCharcoal,
-                    border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.42f)),
-                    shadowElevation = 6.dp,
+                    color = palette.cardBg,
+                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.42f)),
+                    shadowElevation = if (palette.isDark) 6.dp else 3.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -203,7 +200,7 @@ fun ProfileScreen(
                         modifier = Modifier
                             .background(
                                 Brush.linearGradient(
-                                    colors = listOf(BinanceObsidian, BinanceCharcoal, BinanceCardAlt)
+                                    colors = listOf(palette.headerGradientStart, palette.cardBg, palette.headerGradientEnd)
                                 )
                             )
                             .padding(18.dp)
@@ -220,8 +217,8 @@ fun ProfileScreen(
                                 Box(contentAlignment = Alignment.BottomEnd) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = BinanceObsidian,
-                                        border = BorderStroke(2.5.dp, BinanceGold),
+                                        color = palette.pageBg,
+                                        border = BorderStroke(2.5.dp, palette.accent),
                                         shadowElevation = 6.dp,
                                         modifier = Modifier.size(64.dp)
                                     ) {
@@ -237,15 +234,15 @@ fun ProfileScreen(
                                     }
                                     Surface(
                                         shape = CircleShape,
-                                        color = BinanceGold,
-                                        border = BorderStroke(1.5.dp, BinanceObsidian),
+                                        color = palette.accent,
+                                        border = BorderStroke(1.5.dp, palette.pageBg),
                                         modifier = Modifier.size(20.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Verified,
                                                 contentDescription = null,
-                                                tint = BinanceObsidian,
+                                                tint = palette.buttonContentOnAccent,
                                                 modifier = Modifier.size(13.dp)
                                             )
                                         }
@@ -260,7 +257,7 @@ fun ProfileScreen(
                                         Text(
                                             text = displayName,
                                             style = MaterialTheme.typography.titleLarge,
-                                            color = BinanceTextPrimary,
+                                            color = palette.textPrimary,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -270,7 +267,7 @@ fun ProfileScreen(
                                     Text(
                                         text = displaySubtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = BinanceTextMuted,
+                                        color = palette.textMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -278,20 +275,20 @@ fun ProfileScreen(
                                     Surface(
                                         shape = RoundedCornerShape(50),
                                         color = if (storeSettings.shopOpen) {
-                                            BinanceEmerald.copy(alpha = 0.16f)
+                                            palette.secondaryAccent.copy(alpha = 0.16f)
                                         } else {
                                             ErrorCrimson.copy(alpha = 0.18f)
                                         },
                                         border = BorderStroke(
                                             1.dp,
-                                            if (storeSettings.shopOpen) BinanceEmerald.copy(alpha = 0.45f)
+                                            if (storeSettings.shopOpen) palette.secondaryAccent.copy(alpha = 0.45f)
                                             else ErrorCrimson.copy(alpha = 0.45f)
                                         )
                                     ) {
                                         Text(
                                             text = if (storeSettings.shopOpen) "● দোকান খোলা" else "● দোকান বন্ধ",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (storeSettings.shopOpen) BinanceEmerald else ErrorCrimson,
+                                            color = if (storeSettings.shopOpen) palette.secondaryAccent else ErrorCrimson,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                         )
@@ -302,8 +299,8 @@ fun ProfileScreen(
                             Surface(
                                 onClick = { showMenuSheet = true },
                                 shape = RoundedCornerShape(50),
-                                color = BinanceCardAlt,
-                                border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.55f)),
+                                color = palette.cardAltBg,
+                                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.55f)),
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("profile_menu_button")
@@ -315,14 +312,14 @@ fun ProfileScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Menu,
                                         contentDescription = "মেনু খুলুন",
-                                        tint = BinanceGold,
+                                        tint = palette.accent,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "মেনু",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = BinanceGold,
+                                        color = palette.accent,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -330,177 +327,187 @@ fun ProfileScreen(
                         }
 
                         // Notice CTA button inside Profile ('আমি')
-                        Surface(
-                            onClick = { showNoticeDialog = true },
-                            shape = RoundedCornerShape(16.dp),
-                            color = BinanceCardAlt,
-                            border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("profile_notice_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                        if (storeSettings.showProfileNoticeBtn) {
+                            Surface(
+                                onClick = { showNoticeDialog = true },
+                                shape = RoundedCornerShape(16.dp),
+                                color = palette.cardAltBg,
+                                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("profile_notice_button")
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = BinanceGold.copy(alpha = 0.16f),
-                                    modifier = Modifier.size(34.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Campaign,
-                                            contentDescription = "দোকানের নোটিশ",
-                                            tint = BinanceGold,
-                                            modifier = Modifier.size(19.dp)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = palette.accent.copy(alpha = 0.16f),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Campaign,
+                                                contentDescription = "দোকানের নোটিশ",
+                                                tint = palette.accent,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = storeSettings.profileNoticeBtnLabel.ifBlank {
+                                                "দোকানের ঘোষণা ও ফ্রি ডেলিভারি নোটিশ"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = storeSettings.announcementText.ifBlank { "বিস্তারিত নোটিশ দেখতে ট্যাপ করুন" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.accent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "দোকানের ঘোষণা ও ফ্রি ডেলিভারি নোটিশ",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = BinanceTextPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = storeSettings.announcementText.ifBlank { "বিস্তারিত নোটিশ দেখতে ট্যাপ করুন" },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = BinanceGold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = palette.accent
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = BinanceGold
-                                )
                             }
                         }
 
                         // Invite Friends & QR Code CTA button inside Profile ('আমি')
-                        Surface(
-                            onClick = { activeModal = SettingsModal.INVITE },
-                            shape = RoundedCornerShape(16.dp),
-                            color = BinanceEmerald.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, BinanceEmerald.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("profile_invite_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                        if (storeSettings.showProfileInviteBtn) {
+                            Surface(
+                                onClick = { activeModal = SettingsModal.INVITE },
+                                shape = RoundedCornerShape(16.dp),
+                                color = palette.secondaryAccent.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, palette.secondaryAccent.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("profile_invite_button")
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = BinanceEmerald.copy(alpha = 0.2f),
-                                    modifier = Modifier.size(34.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.QrCode2,
-                                            contentDescription = "অ্যাপ ইনভাইট QR কোড",
-                                            tint = BinanceEmerald,
-                                            modifier = Modifier.size(20.dp)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = palette.secondaryAccent.copy(alpha = 0.2f),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.QrCode2,
+                                                contentDescription = "অ্যাপ ইনভাইট QR কোড",
+                                                tint = palette.secondaryAccent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = storeSettings.profileInviteBtnLabel.ifBlank {
+                                                "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "QR কোড স্ক্যান বা শেয়ার লিঙ্ক দিয়ে অ্যাপ ডাউনলোড",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.secondaryAccent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = BinanceTextPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "QR কোড স্ক্যান বা শেয়ার লিঙ্ক দিয়ে অ্যাপ ডাউনলোড",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = BinanceEmerald,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = palette.secondaryAccent
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = BinanceEmerald
-                                )
                             }
                         }
 
                         // Check & Install In-App Update CTA button inside Profile ('আমি')
-                        Surface(
-                            onClick = onCheckForUpdate,
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (updateInfo?.isUpdateAvailable == true) {
-                                BinanceGold.copy(alpha = 0.16f)
-                            } else {
-                                BinanceCardAlt
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (updateInfo?.isUpdateAvailable == true) BinanceGold.copy(alpha = 0.65f)
-                                else BinanceDivider
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("profile_check_update_button")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                        if (storeSettings.showProfileUpdateBtn) {
+                            Surface(
+                                onClick = onCheckForUpdate,
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (updateInfo?.isUpdateAvailable == true) {
+                                    palette.accent.copy(alpha = 0.16f)
+                                } else {
+                                    palette.cardAltBg
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (updateInfo?.isUpdateAvailable == true) palette.accent.copy(alpha = 0.65f)
+                                    else palette.divider
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("profile_check_update_button")
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = BinanceGold.copy(alpha = 0.18f),
-                                    modifier = Modifier.size(34.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SystemUpdate,
-                                            contentDescription = "অ্যাপ আপডেট",
-                                            tint = BinanceGold,
-                                            modifier = Modifier.size(20.dp)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = palette.accent.copy(alpha = 0.18f),
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SystemUpdate,
+                                                contentDescription = "অ্যাপ আপডেট",
+                                                tint = palette.accent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (updateInfo?.isUpdateAvailable == true) {
+                                                "নতুন আপডেট পাওয়া গেছে (v${updateInfo.latestVersionName})"
+                                            } else {
+                                                "অ্যাপ আপডেট চেক করুন"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (updateInfo?.isUpdateAvailable == true) {
+                                                "ট্যাপ করে অ্যাপের ভেতর থেকেই সরাসরি আপডেট করুন"
+                                            } else {
+                                                "বর্তমান ভার্সন: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (updateInfo?.isUpdateAvailable == true) palette.accent else palette.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (updateInfo?.isUpdateAvailable == true) {
-                                            "নতুন আপডেট পাওয়া গেছে (v${updateInfo.latestVersionName})"
-                                        } else {
-                                            "অ্যাপ আপডেট চেক করুন"
-                                        },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = BinanceTextPrimary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = if (updateInfo?.isUpdateAvailable == true) {
-                                            "ট্যাপ করে অ্যাপের ভেতর থেকেই সরাসরি আপডেট করুন"
-                                        } else {
-                                            "বর্তমান ভার্সন: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (updateInfo?.isUpdateAvailable == true) BinanceGold else BinanceTextMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = palette.accent
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = BinanceGold
-                                )
                             }
                         }
                     }
@@ -524,6 +531,7 @@ fun ProfileScreen(
                             onShowMessage("সংরক্ষিত তথ্য মুছে ফেলা হয়েছে")
                         },
                         onShowMessage = onShowMessage,
+                        storeSettings = storeSettings,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -554,6 +562,7 @@ fun ProfileScreen(
                             onShowMessage("সংরক্ষিত তথ্য মুছে ফেলা হয়েছে")
                         },
                         onShowMessage = onShowMessage,
+                        storeSettings = storeSettings,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -562,8 +571,8 @@ fun ProfileScreen(
                     item {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = BinanceCharcoal,
-                            border = BorderStroke(1.dp, BinanceDivider),
+                            color = palette.cardBg,
+                            border = BorderStroke(1.dp, palette.divider),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
@@ -577,14 +586,14 @@ fun ProfileScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Verified,
                                             contentDescription = null,
-                                            tint = BinanceGold,
+                                            tint = palette.accent,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = "সংযুক্ত অ্যাকাউন্ট: $userEmail",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = BinanceTextMuted
+                                            color = palette.textMuted
                                         )
                                     }
                                 }
@@ -593,14 +602,14 @@ fun ProfileScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.LocationOn,
                                             contentDescription = null,
-                                            tint = BinanceEmerald,
+                                            tint = palette.secondaryAccent,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = userProfile?.addressNote.orEmpty(),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = BinanceTextPrimary
+                                            color = palette.textPrimary
                                         )
                                     }
                                 }
@@ -657,13 +666,13 @@ fun ProfileScreen(
                     Text(
                         text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                         style = MaterialTheme.typography.bodySmall,
-                        color = BinanceTextMuted,
+                        color = palette.textMuted,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "বাজার করুন • ফ্রি হোম ডেলিভারি (ক্যাশ অন ডেলিভারি ও প্রিপেমেন্ট)",
+                        text = "${storeSettings.brandTitle.ifBlank { "বাজার করুন" }} • ${storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" }} (ক্যাশ অন ডেলিভারি ও প্রিপেমেন্ট)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = BinanceTextMuted.copy(alpha = 0.78f),
+                        color = palette.textMuted.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center
                     )
                 }
@@ -749,8 +758,8 @@ fun ProfileScreen(
                 showMenuSheet = false
             }
             Surface(
-                color = BinanceObsidian,
-                contentColor = BinanceTextPrimary,
+                color = palette.pageBg,
+                contentColor = palette.textPrimary,
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("profile_menu_dialog")
@@ -761,8 +770,8 @@ fun ProfileScreen(
                         .statusBarsPadding()
                 ) {
                     Surface(
-                        color = BinanceCharcoal,
-                        border = BorderStroke(0.5.dp, BinanceDivider),
+                        color = palette.cardBg,
+                        border = BorderStroke(0.5.dp, palette.divider),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -780,21 +789,21 @@ fun ProfileScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                     contentDescription = "ফিরে যান",
-                                    tint = BinanceGold
+                                    tint = palette.accent
                                 )
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "মেনু ও সেটিংস",
+                                    text = storeSettings.profileMenuTitle.ifBlank { "মেনু ও সেটিংস" },
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = BinanceGold,
+                                    color = palette.accent,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = "ব্যাকে না গেলে এই মেনু স্বয়ংক্রিয়ভাবে বন্ধ হবে না",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = BinanceTextMuted
+                                    color = palette.textMuted
                                 )
                             }
                         }
@@ -809,8 +818,8 @@ fun ProfileScreen(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = BinanceCardAlt,
-                            border = BorderStroke(1.dp, BinanceDivider),
+                            color = palette.cardAltBg,
+                            border = BorderStroke(1.dp, palette.divider),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -820,34 +829,37 @@ fun ProfileScreen(
                                         .takeIf { it.isNotBlank() }
                                         ?.let { "নাম ও মোবাইল: $it" }
                                         ?: "নাম ও মোবাইল নাম্বার সংরক্ষণ করুন",
+                                    palette = palette,
                                     testTag = "settings_account_info",
                                     onClick = { activeModal = SettingsModal.ACCOUNT_INFO }
                                 )
-                                SettingsRowDivider()
+                                SettingsRowDivider(palette)
                                 SettingsListRow(
                                     title = "Address Book (ঠিকানা বই)",
                                     subtitle = savedCustomerInfo.addressNote.ifBlank {
                                         userProfile?.addressNote.orEmpty()
                                     }.ifBlank { "বাড়ি / রাস্তার ঠিকানা যোগ করুন" },
+                                    palette = palette,
                                     testTag = "settings_address_book",
                                     onClick = { activeModal = SettingsModal.ADDRESS_BOOK }
                                 )
-                                SettingsRowDivider()
+                                SettingsRowDivider(palette)
                                 SettingsListRow(
                                     title = "ইনভাইট ও শেয়ার (QR কোড)",
                                     subtitle = "অ্যাপ ডাউনলোড লিঙ্ক শেয়ার ও QR কোড স্ক্যান করুন",
+                                    palette = palette,
                                     testTag = "settings_invite",
                                     leadingContent = {
                                         Surface(
                                             shape = CircleShape,
-                                            color = BinanceEmerald.copy(alpha = 0.16f),
+                                            color = palette.secondaryAccent.copy(alpha = 0.16f),
                                             modifier = Modifier.size(36.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.QrCode2,
                                                     contentDescription = null,
-                                                    tint = BinanceEmerald,
+                                                    tint = palette.secondaryAccent,
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                             }
@@ -860,32 +872,35 @@ fun ProfileScreen(
 
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = BinanceCardAlt,
-                            border = BorderStroke(1.dp, BinanceDivider),
+                            color = palette.cardAltBg,
+                            border = BorderStroke(1.dp, palette.divider),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 SettingsListRow(
                                     title = "Policies (নীতিমালা)",
                                     subtitle = "ফ্রি ডেলিভারি, COD ও প্রিপেমেন্ট শর্তাবলি",
+                                    palette = palette,
                                     testTag = "settings_policies",
                                     onClick = { activeModal = SettingsModal.POLICIES }
                                 )
-                                SettingsRowDivider()
+                                SettingsRowDivider(palette)
                                 SettingsListRow(
                                     title = "Help (সহায়তা)",
                                     subtitle = "অর্ডার ও ডেলিভারি সহায়তা",
+                                    palette = palette,
                                     testTag = "settings_help",
                                     onClick = { activeModal = SettingsModal.HELP }
                                 )
-                                SettingsRowDivider()
+                                SettingsRowDivider(palette)
                                 SettingsListRow(
                                     title = "Feedback (মতামত)",
                                     subtitle = "আপনার মতামত জানান",
+                                    palette = palette,
                                     testTag = "settings_feedback",
                                     onClick = { activeModal = SettingsModal.FEEDBACK }
                                 )
-                                SettingsRowDivider()
+                                SettingsRowDivider(palette)
                                 SettingsListRow(
                                     title = "Merchant Console (এডমিন ও SHA-1)",
                                     subtitle = if (isAdmin) {
@@ -893,6 +908,7 @@ fun ProfileScreen(
                                     } else {
                                         "এডমিন লগইন ও APK SHA-1 জেনারেটর"
                                     },
+                                    palette = palette,
                                     testTag = "settings_security",
                                     onClick = { activeModal = SettingsModal.MERCHANT_CONSOLE }
                                 )
@@ -1030,6 +1046,7 @@ fun ProfileScreen(
 private fun SettingsListRow(
     title: String,
     subtitle: String?,
+    palette: ProfilePalette,
     testTag: String,
     leadingContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
@@ -1051,7 +1068,7 @@ private fun SettingsListRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = BinanceTextPrimary,
+                color = palette.textPrimary,
                 fontWeight = FontWeight.Medium
             )
             if (!subtitle.isNullOrBlank()) {
@@ -1059,21 +1076,21 @@ private fun SettingsListRow(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = BinanceTextMuted
+                    color = palette.textMuted
                 )
             }
         }
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = BinanceGold.copy(alpha = 0.75f)
+            tint = palette.accent.copy(alpha = 0.75f)
         )
     }
 }
 
 @Composable
-private fun SettingsRowDivider() {
-    HorizontalDivider(thickness = 0.5.dp, color = BinanceDivider)
+private fun SettingsRowDivider(palette: ProfilePalette) {
+    HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
 }
 
 @Composable

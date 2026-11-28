@@ -390,6 +390,20 @@ data class StoreSettings(
     val latestVersionName: String = "1.0",
     val updateReleaseNotes: String = "",
     val forceUpdate: Boolean = false,
+    val profileThemeMode: String = "follow_app",
+    val profileBgColorHex: String = "#F4F9F5",
+    val profileCardColorHex: String = "#FFFFFF",
+    val profileAccentColorHex: String = "#15803D",
+    val profileDefaultName: String = "সম্মানিত ক্রেতা",
+    val profileDefaultSubtitle: String = "বাজার করুন মেম্বার • ফ্রি হোম ডেলিভারি",
+    val profileMenuTitle: String = "মেনু ও সেটিংস",
+    val profileNoticeBtnLabel: String = "দোকানের ঘোষণা ও ফ্রি ডেলিভারি নোটিশ",
+    val profileInviteBtnLabel: String = "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)",
+    val profileDeliveryCardTitle: String = "আমার ডেলিভারি তথ্য",
+    val profileDeliveryCardSubtitle: String = "সাইন আপ ছাড়াই এখানে আপনার নাম, মোবাইল ও লোকেশন সংরক্ষণ করুন—অর্ডারের সময় স্বয়ংক্রিয়ভাবে পূরণ হবে।",
+    val showProfileNoticeBtn: Boolean = true,
+    val showProfileInviteBtn: Boolean = true,
+    val showProfileUpdateBtn: Boolean = true,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun numberForWallet(wallet: PrepaymentWallet): String = when (wallet) {

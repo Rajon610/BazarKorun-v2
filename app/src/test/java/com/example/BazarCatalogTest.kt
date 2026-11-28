@@ -438,6 +438,27 @@ class BazarCatalogTest {
             )
         )
     }
+
+    @Test
+    fun `store settings defaults profile theme to follow_app with customizable labels and visibility`() {
+        val defaults = com.example.data.model.StoreSettings()
+        assertEquals("follow_app", defaults.profileThemeMode)
+        assertTrue(defaults.showProfileNoticeBtn)
+        assertTrue(defaults.showProfileInviteBtn)
+        assertTrue(defaults.showProfileUpdateBtn)
+        assertEquals("মেনু ও সেটিংস", defaults.profileMenuTitle)
+
+        val customized = defaults.copy(
+            profileThemeMode = "light",
+            profileBgColorHex = "#FFF8FA",
+            profileDefaultName = "প্রিয় ক্রেতা",
+            showProfileInviteBtn = false
+        )
+        assertEquals("light", customized.profileThemeMode)
+        assertEquals("#FFF8FA", customized.profileBgColorHex)
+        assertEquals("প্রিয় ক্রেতা", customized.profileDefaultName)
+        assertTrue(!customized.showProfileInviteBtn)
+    }
 }
 
 

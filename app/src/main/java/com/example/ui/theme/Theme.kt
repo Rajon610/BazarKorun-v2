@@ -168,3 +168,92 @@ fun BazarKorunTheme(
         content = content
     )
 }
+
+data class ProfilePalette(
+    val isDark: Boolean,
+    val pageBg: Color,
+    val cardBg: Color,
+    val cardAltBg: Color,
+    val headerGradientStart: Color,
+    val headerGradientEnd: Color,
+    val accent: Color,
+    val secondaryAccent: Color,
+    val textPrimary: Color,
+    val textMuted: Color,
+    val divider: Color,
+    val buttonContentOnAccent: Color
+)
+
+@Composable
+fun resolveProfilePalette(storeSettings: StoreSettings): ProfilePalette {
+    val mode = storeSettings.profileThemeMode.trim().lowercase()
+    val scheme = MaterialTheme.colorScheme
+    val appIsDark = scheme.background.luminance() < 0.35f
+
+    if (mode == "custom") {
+        val bg = parseHexColorOrNull(storeSettings.profileBgColorHex) ?: scheme.background
+        val card = parseHexColorOrNull(storeSettings.profileCardColorHex) ?: scheme.surface
+        val isDark = card.luminance() < 0.35f
+        val accent = parseHexColorOrNull(storeSettings.profileAccentColorHex)
+            ?: if (isDark) BinanceGold else scheme.primary
+        val cardAlt = if (isDark) lerp(card, Color.White, 0.06f) else lerp(card, accent, 0.07f)
+        val textPrimary = if (card.luminance() > 0.45f) SlateInk else BinanceTextPrimary
+        val textMuted = if (card.luminance() > 0.45f) SlateMuted else BinanceTextMuted
+        val divider = if (isDark) lerp(card, Color.White, 0.16f) else lerp(card, SlateInk, 0.16f)
+        val secondary = if (isDark) BinanceEmerald else scheme.secondary
+        val onAccent = if (accent.luminance() > 0.5f) Color(0xFF0B0E11) else PureWhite
+        return ProfilePalette(
+            isDark = isDark,
+            pageBg = bg,
+            cardBg = card,
+            cardAltBg = cardAlt,
+            headerGradientStart = bg,
+            headerGradientEnd = cardAlt,
+            accent = accent,
+            secondaryAccent = secondary,
+            textPrimary = textPrimary,
+            textMuted = textMuted,
+            divider = divider,
+            buttonContentOnAccent = onAccent
+        )
+    }
+
+    val useDark = when (mode) {
+        "dark" -> true
+        "light" -> false
+        else -> appIsDark
+    }
+
+    return if (useDark) {
+        ProfilePalette(
+            isDark = true,
+            pageBg = BinanceObsidian,
+            cardBg = BinanceCharcoal,
+            cardAltBg = BinanceCardAlt,
+            headerGradientStart = BinanceObsidian,
+            headerGradientEnd = BinanceCardAlt,
+            accent = BinanceGold,
+            secondaryAccent = BinanceEmerald,
+            textPrimary = BinanceTextPrimary,
+            textMuted = BinanceTextMuted,
+            divider = BinanceDivider,
+            buttonContentOnAccent = BinanceObsidian
+        )
+    } else {
+        ProfilePalette(
+            isDark = false,
+            pageBg = scheme.background,
+            cardBg = scheme.surface,
+            cardAltBg = lerp(scheme.surface, scheme.primary, 0.06f),
+            headerGradientStart = scheme.surface,
+            headerGradientEnd = lerp(scheme.surface, scheme.primary, 0.09f),
+            accent = scheme.primary,
+            secondaryAccent = scheme.secondary,
+            textPrimary = scheme.onSurface,
+            textMuted = scheme.onSurfaceVariant,
+            divider = scheme.outline.copy(alpha = 0.25f),
+            buttonContentOnAccent = scheme.onPrimary
+        )
+    }
+}
+

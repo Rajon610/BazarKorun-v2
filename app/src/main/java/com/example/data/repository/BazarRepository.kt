@@ -552,6 +552,24 @@ class BazarRepository(
                         "shopClosedMessage" to defaults.shopClosedMessage,
                         "homeProductsTitle" to defaults.homeProductsTitle,
                         "cartTitle" to defaults.cartTitle,
+                        "latestVersionCode" to defaults.latestVersionCode,
+                        "latestVersionName" to defaults.latestVersionName,
+                        "updateReleaseNotes" to defaults.updateReleaseNotes,
+                        "forceUpdate" to defaults.forceUpdate,
+                        "profileThemeMode" to defaults.profileThemeMode,
+                        "profileBgColorHex" to defaults.profileBgColorHex,
+                        "profileCardColorHex" to defaults.profileCardColorHex,
+                        "profileAccentColorHex" to defaults.profileAccentColorHex,
+                        "profileDefaultName" to defaults.profileDefaultName,
+                        "profileDefaultSubtitle" to defaults.profileDefaultSubtitle,
+                        "profileMenuTitle" to defaults.profileMenuTitle,
+                        "profileNoticeBtnLabel" to defaults.profileNoticeBtnLabel,
+                        "profileInviteBtnLabel" to defaults.profileInviteBtnLabel,
+                        "profileDeliveryCardTitle" to defaults.profileDeliveryCardTitle,
+                        "profileDeliveryCardSubtitle" to defaults.profileDeliveryCardSubtitle,
+                        "showProfileNoticeBtn" to defaults.showProfileNoticeBtn,
+                        "showProfileInviteBtn" to defaults.showProfileInviteBtn,
+                        "showProfileUpdateBtn" to defaults.showProfileUpdateBtn,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -1200,6 +1218,8 @@ class BazarRepository(
                 .ifEmpty { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER }
             val darkMode = settings.darkThemeMode.trim().lowercase()
                 .takeIf { it in listOf("system", "light", "dark") } ?: "system"
+            val profileMode = settings.profileThemeMode.trim().lowercase()
+                .takeIf { it in listOf("follow_app", "light", "dark", "custom") } ?: "follow_app"
             val payload = mapOf(
                 "shopOpen" to settings.shopOpen,
                 "announcementText" to settings.announcementText.trim().take(300),
@@ -1238,6 +1258,25 @@ class BazarRepository(
                 "latestVersionName" to settings.latestVersionName.trim().take(30).ifEmpty { "1.0" },
                 "updateReleaseNotes" to settings.updateReleaseNotes.trim().take(500),
                 "forceUpdate" to settings.forceUpdate,
+                "profileThemeMode" to profileMode,
+                "profileBgColorHex" to com.example.data.model.sanitizeHexColor(settings.profileBgColorHex, "#F4F9F5"),
+                "profileCardColorHex" to com.example.data.model.sanitizeHexColor(settings.profileCardColorHex, "#FFFFFF"),
+                "profileAccentColorHex" to com.example.data.model.sanitizeHexColor(settings.profileAccentColorHex, preset.primaryHex),
+                "profileDefaultName" to settings.profileDefaultName.trim().take(60).ifEmpty { "সম্মানিত ক্রেতা" },
+                "profileDefaultSubtitle" to settings.profileDefaultSubtitle.trim().take(100)
+                    .ifEmpty { "বাজার করুন মেম্বার • ফ্রি হোম ডেলিভারি" },
+                "profileMenuTitle" to settings.profileMenuTitle.trim().take(60).ifEmpty { "মেনু ও সেটিংস" },
+                "profileNoticeBtnLabel" to settings.profileNoticeBtnLabel.trim().take(80)
+                    .ifEmpty { "দোকানের ঘোষণা ও ফ্রি ডেলিভারি নোটিশ" },
+                "profileInviteBtnLabel" to settings.profileInviteBtnLabel.trim().take(80)
+                    .ifEmpty { "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)" },
+                "profileDeliveryCardTitle" to settings.profileDeliveryCardTitle.trim().take(80)
+                    .ifEmpty { "আমার ডেলিভারি তথ্য" },
+                "profileDeliveryCardSubtitle" to settings.profileDeliveryCardSubtitle.trim().take(220)
+                    .ifEmpty { "সাইন আপ ছাড়াই এখানে আপনার নাম, মোবাইল ও লোকেশন সংরক্ষণ করুন—অর্ডারের সময় স্বয়ংক্রিয়ভাবে পূরণ হবে।" },
+                "showProfileNoticeBtn" to settings.showProfileNoticeBtn,
+                "showProfileInviteBtn" to settings.showProfileInviteBtn,
+                "showProfileUpdateBtn" to settings.showProfileUpdateBtn,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             val existing = docRef.get().await()

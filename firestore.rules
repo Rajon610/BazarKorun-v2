@@ -189,6 +189,20 @@ service cloud.firestore {
              (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 30)) &&
              (!('updateReleaseNotes' in data) || (data.updateReleaseNotes is string && data.updateReleaseNotes.size() <= 500)) &&
              (!('forceUpdate' in data) || data.forceUpdate is bool) &&
+             (!('profileThemeMode' in data) || data.profileThemeMode in ['follow_app', 'light', 'dark', 'custom']) &&
+             (!('profileBgColorHex' in data) || (data.profileBgColorHex is string && data.profileBgColorHex.size() <= 12)) &&
+             (!('profileCardColorHex' in data) || (data.profileCardColorHex is string && data.profileCardColorHex.size() <= 12)) &&
+             (!('profileAccentColorHex' in data) || (data.profileAccentColorHex is string && data.profileAccentColorHex.size() <= 12)) &&
+             (!('profileDefaultName' in data) || (data.profileDefaultName is string && data.profileDefaultName.size() <= 60)) &&
+             (!('profileDefaultSubtitle' in data) || (data.profileDefaultSubtitle is string && data.profileDefaultSubtitle.size() <= 100)) &&
+             (!('profileMenuTitle' in data) || (data.profileMenuTitle is string && data.profileMenuTitle.size() <= 60)) &&
+             (!('profileNoticeBtnLabel' in data) || (data.profileNoticeBtnLabel is string && data.profileNoticeBtnLabel.size() <= 80)) &&
+             (!('profileInviteBtnLabel' in data) || (data.profileInviteBtnLabel is string && data.profileInviteBtnLabel.size() <= 80)) &&
+             (!('profileDeliveryCardTitle' in data) || (data.profileDeliveryCardTitle is string && data.profileDeliveryCardTitle.size() <= 80)) &&
+             (!('profileDeliveryCardSubtitle' in data) || (data.profileDeliveryCardSubtitle is string && data.profileDeliveryCardSubtitle.size() <= 220)) &&
+             (!('showProfileNoticeBtn' in data) || data.showProfileNoticeBtn is bool) &&
+             (!('showProfileInviteBtn' in data) || data.showProfileInviteBtn is bool) &&
+             (!('showProfileUpdateBtn' in data) || data.showProfileUpdateBtn is bool) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -358,7 +372,13 @@ service cloud.firestore {
                          'showNoticeBanner', 'noticeTitle', 'allCategoriesChipLabel',
                          'shopClosedMessage', 'homeProductsTitle', 'cartTitle',
                          'latestVersionCode', 'latestVersionName', 'updateReleaseNotes',
-                         'forceUpdate', 'updatedAt'
+                         'forceUpdate', 'profileThemeMode', 'profileBgColorHex',
+                         'profileCardColorHex', 'profileAccentColorHex',
+                         'profileDefaultName', 'profileDefaultSubtitle', 'profileMenuTitle',
+                         'profileNoticeBtnLabel', 'profileInviteBtnLabel',
+                         'profileDeliveryCardTitle', 'profileDeliveryCardSubtitle',
+                         'showProfileNoticeBtn', 'showProfileInviteBtn',
+                         'showProfileUpdateBtn', 'updatedAt'
                        ]);
       allow update: if isAdmin() &&
                        settingId == 'store' &&
@@ -375,7 +395,13 @@ service cloud.firestore {
                          'showNoticeBanner', 'noticeTitle', 'allCategoriesChipLabel',
                          'shopClosedMessage', 'homeProductsTitle', 'cartTitle',
                          'latestVersionCode', 'latestVersionName', 'updateReleaseNotes',
-                         'forceUpdate', 'updatedAt'
+                         'forceUpdate', 'profileThemeMode', 'profileBgColorHex',
+                         'profileCardColorHex', 'profileAccentColorHex',
+                         'profileDefaultName', 'profileDefaultSubtitle', 'profileMenuTitle',
+                         'profileNoticeBtnLabel', 'profileInviteBtnLabel',
+                         'profileDeliveryCardTitle', 'profileDeliveryCardSubtitle',
+                         'showProfileNoticeBtn', 'showProfileInviteBtn',
+                         'showProfileUpdateBtn', 'updatedAt'
                        ]);
       allow delete: if false;
     }
