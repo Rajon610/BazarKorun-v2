@@ -65,6 +65,7 @@ object LocalStoreConfigCache {
                 put("freeDeliveryMinOrderBdt", settings.freeDeliveryMinOrderBdt)
                 put("minOrderAmountBdt", settings.minOrderAmountBdt)
                 put("sduiLayoutJson", settings.sduiLayoutJson)
+                put("sectionCopyJson", settings.sectionCopyJson)
                 put("shopOpenLabel", settings.shopOpenLabel)
                 put("savedInfoCardTitle", settings.savedInfoCardTitle)
                 put("logoutButtonLabel", settings.logoutButtonLabel)
@@ -169,6 +170,7 @@ object LocalStoreConfigCache {
                 freeDeliveryMinOrderBdt = obj.optDouble("freeDeliveryMinOrderBdt", defaults.freeDeliveryMinOrderBdt).takeIf { !it.isNaN() } ?: 0.0,
                 minOrderAmountBdt = obj.optDouble("minOrderAmountBdt", defaults.minOrderAmountBdt).takeIf { !it.isNaN() } ?: 0.0,
                 sduiLayoutJson = obj.optString("sduiLayoutJson", defaults.sduiLayoutJson),
+                sectionCopyJson = obj.optString("sectionCopyJson", defaults.sectionCopyJson),
                 shopOpenLabel = obj.optString("shopOpenLabel", defaults.shopOpenLabel),
                 savedInfoCardTitle = obj.optString("savedInfoCardTitle", defaults.savedInfoCardTitle),
                 logoutButtonLabel = obj.optString("logoutButtonLabel", defaults.logoutButtonLabel),

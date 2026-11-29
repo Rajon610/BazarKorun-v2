@@ -42,16 +42,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
@@ -102,6 +106,7 @@ import com.example.ui.theme.BinanceCharcoal
 import com.example.ui.theme.BinanceObsidian
 import com.example.ui.theme.BinanceTextPrimary
 import com.example.ui.theme.VoiceRecordCrimson
+import com.example.util.AppSectionCopy
 import com.example.util.MediaHelper
 import com.example.util.VoiceNoteRecorder
 import kotlinx.coroutines.delay
@@ -118,6 +123,7 @@ private sealed interface PendingChatMedia {
 fun CustomerInboxScreen(
     isAuthenticated: Boolean,
     messages: List<ChatMessage>,
+    sectionCopy: AppSectionCopy = AppSectionCopy(),
     onSendMessage: (MessageType, String, String?, String?, String?) -> Unit,
     onMarkRead: () -> Unit,
     onAuthSuccess: () -> Unit,
@@ -146,8 +152,8 @@ fun CustomerInboxScreen(
     }
 
     ChatConversationPane(
-        headerTitle = "বাজার করুন — সাপোর্ট",
-        headerSubtitle = "টেক্সট, ছবি, ভিডিও ও অডিও পাঠাতে পারবেন",
+        headerTitle = sectionCopy.messagesTitle.ifBlank { "বাজার করুন — সাপোর্ট" },
+        headerSubtitle = sectionCopy.messagesSubtitle.ifBlank { "টেক্সট, ছবি, ভিডিও ও অডিও পাঠাতে পারবেন" },
         viewerRole = SenderRole.CUSTOMER,
         messages = messages,
         isThreadUnreadByAdmin = false,
@@ -165,8 +171,11 @@ fun AdminThreadsInboxScreen(
     threads: List<ChatThread>,
     selectedThreadId: String?,
     messages: List<ChatMessage>,
+    isBusy: Boolean = false,
     onSelectThread: (String?) -> Unit,
     onSetThreadSeen: (String, Boolean) -> Unit,
+    onCreateOrUpdateThread: (existingThreadId: String?, customerName: String, customerPhone: String, initialMessageText: String) -> Unit = { _, _, _, _ -> },
+    onDeleteThread: (String) -> Unit = {},
     onDeleteMessage: (String, String) -> Unit,
     onSendMessage: (String, String, String, MessageType, String, String?, String?, String?) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -174,6 +183,21 @@ fun AdminThreadsInboxScreen(
 ) {
     val activeThread = remember(threads, selectedThreadId) {
         threads.firstOrNull { it.id == selectedThreadId }
+    }
+    var searchQuery by remember { mutableStateOf("") }
+    var editingThread by remember { mutableStateOf<ChatThread?>(null) }
+    var showCreateThreadDialog by remember { mutableStateOf(false) }
+    var deletingThread by remember { mutableStateOf<ChatThread?>(null) }
+
+    val filteredThreads = remember(threads, searchQuery) {
+        val clean = searchQuery.trim().lowercase()
+        if (clean.isEmpty()) threads
+        else threads.filter {
+            it.customerName.lowercase().contains(clean) ||
+                it.customerPhone.lowercase().contains(clean) ||
+                it.lastMessageText.lowercase().contains(clean) ||
+                it.id.lowercase().contains(clean)
+        }
     }
 
     if (activeThread != null) {
@@ -210,19 +234,62 @@ fun AdminThreadsInboxScreen(
             modifier = modifier.fillMaxSize()
         ) {
             item {
-                Text(
-                    text = "কাস্টমার ইনবক্স (${threads.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "নতুন মেসেজ আসলে সাথে সাথে নোটিফিকেশন পাবেন",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "কাস্টমার ইনবক্স (${threads.size})",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "সার্চ করুন, নতুন মেসেজ পাঠান অথবা থ্রেড এডিট/ডিলিট করুন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                editingThread = null
+                                showCreateThreadDialog = true
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("admin_add_thread_button")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("নতুন মেসেজ")
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("নাম, মোবাইল বা মেসেজ লিখে খুঁজুন...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_threads_search")
+                    )
+                }
             }
 
-            if (threads.isEmpty()) {
+            if (filteredThreads.isEmpty()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(20.dp),
@@ -242,12 +309,15 @@ fun AdminThreadsInboxScreen(
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(44.dp)
                             )
-                            Text("এখনো কোনো কাস্টমার মেসেজ আসেনি", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (threads.isEmpty()) "এখনো কোনো কাস্টমার মেসেজ আসেনি" else "কোনো মেসেজ পাওয়া যায়নি",
+                                style = MaterialTheme.typography.titleMedium
+                            )
                         }
                     }
                 }
             } else {
-                items(threads, key = { it.id }) { thread ->
+                items(filteredThreads, key = { it.id }) { thread ->
                     val hasUnread = thread.unreadByAdmin > 0L
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -281,8 +351,18 @@ fun AdminThreadsInboxScreen(
                                 Text(
                                     text = thread.customerName.ifBlank { "কাস্টমার" },
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                if (thread.customerPhone.isNotBlank()) {
+                                    Text(
+                                        text = thread.customerPhone,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                }
                                 Text(
                                     text = thread.lastMessageText,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -322,11 +402,137 @@ fun AdminThreadsInboxScreen(
                                     tint = if (hasUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            IconButton(
+                                onClick = {
+                                    editingThread = thread
+                                    showCreateThreadDialog = true
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_edit_thread_${thread.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "থ্রেড এডিট",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = { deletingThread = thread },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("admin_delete_thread_${thread.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "থ্রেড ডিলিট",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showCreateThreadDialog) {
+        val target = editingThread
+        var nameText by remember(target?.id) { mutableStateOf(target?.customerName ?: "") }
+        var phoneText by remember(target?.id) { mutableStateOf(target?.customerPhone ?: "") }
+        var initialMsgText by remember(target?.id) { mutableStateOf(if (target == null) "" else target.lastMessageText) }
+
+        AlertDialog(
+            onDismissRequest = {
+                showCreateThreadDialog = false
+                editingThread = null
+            },
+            title = {
+                Text(
+                    text = if (target == null) "নতুন কাস্টমার মেসেজ শুরু করুন" else "মেসেজ থ্রেড এডিট করুন",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = nameText,
+                        onValueChange = { nameText = it },
+                        label = { Text("কাস্টমারের নাম *") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = phoneText,
+                        onValueChange = { phoneText = it },
+                        label = { Text("মোবাইল নাম্বার (ঐচ্ছিক)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = initialMsgText,
+                        onValueChange = { initialMsgText = it },
+                        label = { Text(if (target == null) "প্রথম মেসেজ / বার্তা" else "বার্তার সারসংক্ষেপ") },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (nameText.isBlank()) {
+                            onShowMessage("কাস্টমারের নাম লিখুন")
+                        } else {
+                            onCreateOrUpdateThread(
+                                target?.id,
+                                nameText.trim(),
+                                phoneText.trim(),
+                                initialMsgText.trim()
+                            )
+                            showCreateThreadDialog = false
+                            editingThread = null
+                        }
+                    },
+                    enabled = !isBusy
+                ) {
+                    Text(if (target == null) "তৈরি ও পাঠান" else "আপডেট করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showCreateThreadDialog = false
+                    editingThread = null
+                }) { Text("বাতিল") }
+            }
+        )
+    }
+
+    val threadToDelete = deletingThread
+    if (threadToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { deletingThread = null },
+            title = { Text("মেসেজ থ্রেড ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("${threadToDelete.customerName.ifBlank { "এই কাস্টমার" }}-এর থ্রেড ও সব মেসেজ স্থায়ীভাবে মুছে যাবে।")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteThread(threadToDelete.id)
+                        deletingThread = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("ডিলিট করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingThread = null }) { Text("বাতিল") }
+            }
+        )
     }
 }
 

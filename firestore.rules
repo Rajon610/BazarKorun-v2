@@ -40,7 +40,7 @@ service cloud.firestore {
              data.phone is string && data.phone.size() <= 20 &&
              data.email is string && data.email.size() <= 100 &&
              data.deliveryArea is string &&
-             data.deliveryArea in ['', 'পল্লী বিদ্যুৎ', 'কবরস্থান রোড', 'আর ই বি রোড', 'বটতলা'] &&
+             data.deliveryArea.size() <= 80 &&
              data.addressNote is string && data.addressNote.size() <= 200 &&
              (!('seenByAdmin' in data) || data.seenByAdmin is bool) &&
              (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 20)) &&
@@ -59,6 +59,8 @@ service cloud.firestore {
     function isValidCategory(data) {
       return data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
              data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 30 &&
+             (!('parentId' in data) || (data.parentId is string && data.parentId.size() <= 128)) &&
+             (!('level' in data) || (data.level is int && data.level >= 0 && data.level <= 2)) &&
              data.catalogScope == 'public' &&
              data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -69,15 +71,21 @@ service cloud.firestore {
       return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
              data.categoryId is string && isValidId(data.categoryId) &&
              data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 40 &&
+             (!('subCategoryId' in data) || (data.subCategoryId is string && data.subCategoryId.size() <= 128)) &&
              (!('subCategory' in data) || (data.subCategory is string && data.subCategory.size() <= 50)) &&
+             (!('subSubCategoryId' in data) || (data.subSubCategoryId is string && data.subSubCategoryId.size() <= 128)) &&
+             (!('subSubCategory' in data) || (data.subSubCategory is string && data.subSubCategory.size() <= 50)) &&
              (!('sortOrder' in data) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000)) &&
              (data.pricePerBaseUnit is int || data.pricePerBaseUnit is float) &&
              data.pricePerBaseUnit > 0 && data.pricePerBaseUnit <= 100000 &&
-             data.unitType in ['kg', 'piece', 'bunch'] &&
+             data.unitType in ['kg', 'half_kg', 'gram', 'piece', 'bunch', 'dozen', 'packet', 'liter', 'box'] &&
              data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 20 &&
+             (!('displayPriceQuantity' in data) || (data.displayPriceQuantity is int && data.displayPriceQuantity >= 0 && data.displayPriceQuantity <= 100000)) &&
+             (!('displayPriceUnit' in data) || (data.displayPriceUnit is string && data.displayPriceUnit.size() <= 20)) &&
+             (!('displayPriceLabel' in data) || (data.displayPriceLabel is string && data.displayPriceLabel.size() <= 40)) &&
              data.minQuantity is int && data.minQuantity >= 1 && data.minQuantity <= 10000 &&
              data.stepQuantity is int && data.stepQuantity >= 1 && data.stepQuantity <= 10000 &&
-             data.minQuantityUnit in ['gram', 'kg', 'piece', 'bunch'] &&
+             data.minQuantityUnit in ['gram', 'kg', 'piece', 'bunch', 'dozen', 'packet', 'ml', 'liter', 'box'] &&
              data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 50 &&
              (!('customImageBase64' in data) || (data.customImageBase64 is string && data.customImageBase64.size() <= 350000)) &&
              (!('galleryImagesBase64' in data) || (data.galleryImagesBase64 is list && data.galleryImagesBase64.size() <= 4)) &&
@@ -97,12 +105,12 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 60 &&
              data.customerPhone is string && data.customerPhone.size() >= 5 && data.customerPhone.size() <= 20 &&
-             data.deliveryArea in ['', 'পল্লী বিদ্যুৎ', 'কবরস্থান রোড', 'আর ই বি রোড', 'বটতলা'] &&
+             data.deliveryArea is string && data.deliveryArea.size() <= 80 &&
              data.addressNote is string && data.addressNote.size() <= 200 &&
              (!('latitude' in data) || ((data.latitude is float || data.latitude is int) && data.latitude >= -90 && data.latitude <= 90)) &&
              (!('longitude' in data) || ((data.longitude is float || data.longitude is int) && data.longitude >= -180 && data.longitude <= 180)) &&
              (!('locationAddress' in data) || (data.locationAddress is string && data.locationAddress.size() <= 300)) &&
-             data.paymentMethod in ['ক্যাশ অন ডেলিভারি', 'প্রিপেমেন্ট - বিকাশ (সেন্ড মানি)', 'প্রিপেমেন্ট - নগদ (সেন্ড মানি)', 'প্রিপেমেন্ট - রকেট (সেন্ড মানি)'] &&
+             data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 100 &&
              (!('paymentType' in data) || data.paymentType in ['COD', 'PREPAYMENT']) &&
              (!('paymentWallet' in data) || data.paymentWallet in ['', 'বিকাশ', 'নগদ', 'রকেট']) &&
              (!('paymentNumber' in data) || (data.paymentNumber is string && data.paymentNumber.size() <= 30)) &&
@@ -183,9 +191,23 @@ service cloud.firestore {
              data.get('freeDeliveryMinOrderBdt', 0) >= 0 && data.get('freeDeliveryMinOrderBdt', 0) <= 500000 &&
              (data.get('minOrderAmountBdt', 0) is int || data.get('minOrderAmountBdt', 0) is float) &&
              data.get('minOrderAmountBdt', 0) >= 0 && data.get('minOrderAmountBdt', 0) <= 500000 &&
-             data.get('sduiLayoutJson', '') is string && data.get('sduiLayoutJson', '').size() <= 8000 &&
+             data.get('sduiLayoutJson', '') is string && data.get('sduiLayoutJson', '').size() <= 16000 &&
+             data.get('sectionCopyJson', '') is string && data.get('sectionCopyJson', '').size() <= 8000 &&
              data.get('launchPopupEnabled', false) is bool &&
              data.get('launchPopupImageBase64', '') is string && data.get('launchPopupImageBase64', '').size() <= 300000 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidQrLink(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.description is string && data.description.size() <= 240 &&
+             data.targetUrl is string && data.targetUrl.size() <= 500 &&
+             (!('customImageBase64' in data) || (data.customImageBase64 is string && data.customImageBase64.size() <= 250000)) &&
+             data.placement in ['all', 'home', 'profile', 'payment'] &&
+             data.active is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.catalogScope == 'public' &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -215,10 +237,10 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isSignedIn() &&
                        isValidId(userId) &&
-                       request.auth.uid == userId &&
-                       incoming().userId == request.auth.uid &&
+                       ((request.auth.uid == userId && incoming().userId == request.auth.uid) || isAdmin()) &&
+                       incoming().userId == userId &&
                        incoming().keys().hasAll(['userId', 'name', 'phone', 'email', 'deliveryArea', 'addressNote', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'name', 'phone', 'email', 'deliveryArea', 'addressNote', 'referralCode', 'referredByCode', 'referralCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'phone', 'email', 'deliveryArea', 'addressNote', 'seenByAdmin', 'referralCode', 'referredByCode', 'referralCount', 'createdAt', 'updatedAt']) &&
                        isValidUser(incoming());
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
@@ -270,12 +292,12 @@ service cloud.firestore {
                        isValidId(categoryId) &&
                        isValidCategory(incoming()) &&
                        incoming().keys().hasAll(['name', 'iconKey', 'catalogScope', 'sortOrder', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['name', 'iconKey', 'catalogScope', 'sortOrder', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['name', 'iconKey', 'parentId', 'level', 'catalogScope', 'sortOrder', 'createdAt', 'updatedAt']);
       allow update: if isAdmin() &&
                        isValidId(categoryId) &&
                        isValidCategory(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'iconKey', 'sortOrder', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'iconKey', 'parentId', 'level', 'sortOrder', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(categoryId);
     }
 
@@ -286,14 +308,14 @@ service cloud.firestore {
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
                        incoming().keys().hasAll(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'description', 'benefits', 'nutrition', 'inStock', 'catalogScope', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'catalogScope', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategoryId', 'subCategory', 'subSubCategoryId', 'subSubCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'displayPriceQuantity', 'displayPriceUnit', 'displayPriceLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'catalogScope', 'createdAt', 'updatedAt']) &&
                        (exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) ||
                         existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId)));
       allow update: if isAdmin() &&
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategoryId', 'subCategory', 'subSubCategoryId', 'subSubCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'displayPriceQuantity', 'displayPriceUnit', 'displayPriceLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(productId);
     }
 
@@ -303,8 +325,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(orderId) &&
                        isValidOrder(incoming()) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().status == 'PENDING' &&
+                       ((incoming().userId == request.auth.uid && incoming().status == 'PENDING') || isAdmin()) &&
                        incoming().keys().hasAll(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'paymentMethod', 'deliveryChargeText', 'totalAmount', 'itemsSummary', 'items', 'status', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'latitude', 'longitude', 'locationAddress', 'paymentMethod', 'paymentType', 'paymentWallet', 'paymentNumber', 'paymentSenderPhone', 'paymentTransactionId', 'deliveryChargeText', 'deliveryFeeAmount', 'totalAmount', 'itemsSummary', 'items', 'status', 'seenByAdmin', 'createdAt', 'updatedAt']);
       allow update: if isSignedIn() &&
@@ -313,7 +334,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'seenByAdmin', 'updatedAt'])) ||
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'customerPhone', 'deliveryArea', 'addressNote', 'paymentMethod', 'paymentType', 'paymentWallet', 'paymentNumber', 'paymentSenderPhone', 'paymentTransactionId', 'deliveryChargeText', 'deliveryFeeAmount', 'totalAmount', 'itemsSummary', 'items', 'status', 'seenByAdmin', 'updatedAt'])) ||
                          (existing().userId == request.auth.uid && existing().status == 'PENDING' && incoming().status == 'CANCELLED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
                        );
       allow delete: if isAdmin() && isValidId(orderId);
@@ -404,6 +425,22 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(reviewId) && (resource.data.userId == request.auth.uid || isAdmin());
     }
 
+    match /qrLinks/{qrId} {
+      allow get: if isValidId(qrId);
+      allow list: if resource.data.catalogScope == 'public';
+      allow create: if isAdmin() &&
+                       isValidId(qrId) &&
+                       isValidQrLink(incoming()) &&
+                       incoming().keys().hasAll(['title', 'description', 'targetUrl', 'placement', 'active', 'sortOrder', 'catalogScope', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'targetUrl', 'customImageBase64', 'placement', 'active', 'sortOrder', 'catalogScope', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() &&
+                       isValidId(qrId) &&
+                       isValidQrLink(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'targetUrl', 'customImageBase64', 'placement', 'active', 'sortOrder', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(qrId);
+    }
+
     match /appSettings/{settingId} {
       allow get: if settingId == 'store';
       allow list: if false;
@@ -431,7 +468,7 @@ service cloud.firestore {
                          'showProfileNoticeBtn', 'showProfileInviteBtn',
                          'showProfileUpdateBtn', 'deliveryFeeBdt',
                          'freeDeliveryMinOrderBdt', 'minOrderAmountBdt',
-                         'sduiLayoutJson',
+                         'sduiLayoutJson', 'sectionCopyJson',
                          'shopOpenLabel', 'savedInfoCardTitle', 'logoutButtonLabel',
                          'tabHomeLabel', 'tabCategoriesLabel', 'tabCartLabel',
                          'tabMessagesLabel', 'tabProfileLabel', 'productSortMode',
@@ -468,7 +505,7 @@ service cloud.firestore {
                          'showProfileNoticeBtn', 'showProfileInviteBtn',
                          'showProfileUpdateBtn', 'deliveryFeeBdt',
                          'freeDeliveryMinOrderBdt', 'minOrderAmountBdt',
-                         'sduiLayoutJson',
+                         'sduiLayoutJson', 'sectionCopyJson',
                          'shopOpenLabel', 'savedInfoCardTitle', 'logoutButtonLabel',
                          'tabHomeLabel', 'tabCategoriesLabel', 'tabCartLabel',
                          'tabMessagesLabel', 'tabProfileLabel', 'productSortMode',

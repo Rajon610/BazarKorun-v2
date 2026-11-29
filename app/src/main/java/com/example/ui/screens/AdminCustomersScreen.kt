@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -74,12 +75,14 @@ fun AdminCustomersTab(
     isBusy: Boolean,
     onOpenCustomerThread: (String) -> Unit,
     onMarkCustomerSeen: (String, Boolean) -> Unit,
-    onUpdateCustomer: (userId: String, name: String, phone: String, email: String, addressNote: String) -> Unit,
+    onCreateCustomer: (name: String, phone: String, email: String, deliveryArea: String, addressNote: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdateCustomer: (userId: String, name: String, phone: String, email: String, addressNote: String, deliveryArea: String) -> Unit,
     onDeleteCustomer: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("all") }
+    var showAddCustomerDialog by remember { mutableStateOf(false) }
     var editingCustomer by remember { mutableStateOf<UserProfile?>(null) }
     var deletingCustomer by remember { mutableStateOf<UserProfile?>(null) }
 
@@ -131,11 +134,29 @@ fun AdminCustomersTab(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "গ্রাহক তালিকা (${users.size} জন)",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "গ্রাহক তালিকা (${users.size} জন)",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { showAddCustomerDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("admin_add_customer_button")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("নতুন গ্রাহক")
+                    }
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -425,12 +446,92 @@ fun AdminCustomersTab(
         }
     }
 
+    if (showAddCustomerDialog) {
+        var newName by remember { mutableStateOf("") }
+        var newPhone by remember { mutableStateOf("") }
+        var newEmail by remember { mutableStateOf("") }
+        var newArea by remember { mutableStateOf("") }
+        var newAddress by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showAddCustomerDialog = false },
+            title = { Text("নতুন গ্রাহক যোগ করুন", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("নাম *") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPhone,
+                        onValueChange = { newPhone = it },
+                        label = { Text("মোবাইল নাম্বার *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newEmail,
+                        onValueChange = { newEmail = it },
+                        label = { Text("ইমেইল (ঐচ্ছিক)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newArea,
+                        onValueChange = { newArea = it },
+                        label = { Text("এলাকা (যেমন: পল্লী বিদ্যুৎ)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newAddress,
+                        onValueChange = { newAddress = it },
+                        label = { Text("বিস্তারিত ঠিকানা") },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onCreateCustomer(
+                            newName.trim(),
+                            newPhone.trim(),
+                            newEmail.trim(),
+                            newArea.trim(),
+                            newAddress.trim()
+                        ) {
+                            showAddCustomerDialog = false
+                        }
+                    },
+                    enabled = !isBusy && newName.trim().isNotEmpty() && newPhone.trim().isNotEmpty()
+                ) {
+                    Text("যোগ করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddCustomerDialog = false }) { Text("বাতিল") }
+            }
+        )
+    }
+
     val customerToEdit = editingCustomer
     if (customerToEdit != null) {
         val uid = customerToEdit.userId.ifBlank { customerToEdit.id }
         var editName by remember(uid) { mutableStateOf(customerToEdit.name) }
         var editPhone by remember(uid) { mutableStateOf(customerToEdit.phone) }
         var editEmail by remember(uid) { mutableStateOf(customerToEdit.email) }
+        var editArea by remember(uid) { mutableStateOf(customerToEdit.deliveryArea) }
         var editAddress by remember(uid) { mutableStateOf(customerToEdit.addressNote) }
 
         AlertDialog(
@@ -465,6 +566,14 @@ fun AdminCustomersTab(
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                        value = editArea,
+                        onValueChange = { editArea = it },
+                        label = { Text("এলাকা (Delivery Area)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
                         value = editAddress,
                         onValueChange = { editAddress = it },
                         label = { Text("ঠিকানা") },
@@ -476,7 +585,7 @@ fun AdminCustomersTab(
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateCustomer(uid, editName, editPhone, editEmail, editAddress)
+                        onUpdateCustomer(uid, editName.trim(), editPhone.trim(), editEmail.trim(), editAddress.trim(), editArea.trim())
                         editingCustomer = null
                     },
                     enabled = !isBusy

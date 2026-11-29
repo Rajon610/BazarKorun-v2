@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,6 +105,7 @@ import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.model.PendingAppReviewDraft
 import com.example.data.model.PrepaymentWallet
+import com.example.data.model.QrLinkItem
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.formatTaka
@@ -113,7 +116,9 @@ import com.example.ui.theme.BinanceGold
 import com.example.ui.theme.ErrorCrimson
 import com.example.ui.theme.ProfilePalette
 import com.example.ui.theme.resolveProfilePalette
+import com.example.util.AppSectionCopy
 import com.example.util.AppUpdateInfo
+import com.example.util.MediaHelper
 import com.example.util.QrCodeGenerator
 
 private enum class SettingsModal {
@@ -138,6 +143,8 @@ fun ProfileScreen(
     myOrders: List<Order> = emptyList(),
     myReferralCount: Int = 0,
     appReviews: List<AppReview> = emptyList(),
+    sectionCopy: AppSectionCopy = AppSectionCopy(),
+    qrLinks: List<QrLinkItem> = emptyList(),
     storeSettings: StoreSettings,
     isAdmin: Boolean,
     isAdminMode: Boolean,
@@ -169,6 +176,7 @@ fun ProfileScreen(
     var showMenuSheet by remember { mutableStateOf(false) }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showAppReviewDialog by remember { mutableStateOf(false) }
+    var activeQrPreview by remember { mutableStateOf<QrLinkItem?>(null) }
     var activeModal by remember { mutableStateOf<SettingsModal?>(null) }
     var referralInput by remember { mutableStateOf("") }
 
@@ -711,7 +719,7 @@ fun ProfileScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "আমার অর্ডারসমূহ (${myOrders.size})",
+                                        text = "${sectionCopy.ordersSectionTitle.ifBlank { "আমার অর্ডারসমূহ" }} (${myOrders.size})",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = palette.textPrimary,
                                         fontWeight = FontWeight.Bold
@@ -720,6 +728,13 @@ fun ProfileScreen(
                                 TextButton(onClick = onOpenCartOrders) {
                                     Text("সব দেখুন", color = palette.accent)
                                 }
+                            }
+                            if (sectionCopy.ordersSectionDesc.isNotBlank()) {
+                                Text(
+                                    text = sectionCopy.ordersSectionDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted
+                                )
                             }
                             if (myOrders.isEmpty()) {
                                 Text(
@@ -816,7 +831,7 @@ fun ProfileScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "রেফার ও ইনভাইট করুন",
+                                        text = sectionCopy.referralTitle.ifBlank { "রেফার ও ইনভাইট করুন" },
                                         style = MaterialTheme.typography.titleMedium,
                                         color = palette.textPrimary,
                                         fontWeight = FontWeight.Bold
@@ -836,6 +851,13 @@ fun ProfileScreen(
                                         )
                                     }
                                 }
+                            }
+                            if (sectionCopy.referralDesc.isNotBlank()) {
+                                Text(
+                                    text = sectionCopy.referralDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted
+                                )
                             }
 
                             if (!isAuthenticated) {
@@ -967,13 +989,19 @@ fun ProfileScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = storeSettings.appReviewsSectionTitle.ifBlank { "বাজার করুন অ্যাপ রিভিউ" },
+                                text = sectionCopy.appReviewsHeadline.ifBlank {
+                                    storeSettings.appReviewsSectionTitle.ifBlank { "বাজার করুন অ্যাপ রিভিউ" }
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.textPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "আমাদের অ্যাপ সম্পর্কে আপনার নাম লিখে মতামত দিন (${appReviews.size} রিভিউ)",
+                                text = if (sectionCopy.appReviewsDesc.isNotBlank()) {
+                                    "${sectionCopy.appReviewsDesc} (${appReviews.size} রিভিউ)"
+                                } else {
+                                    "আমাদের অ্যাপ সম্পর্কে আপনার নাম লিখে মতামত দিন (${appReviews.size} রিভিউ)"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textMuted
                             )
@@ -989,6 +1017,96 @@ fun ProfileScreen(
                             Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("রিভিউ দিন")
+                        }
+                    }
+                }
+            }
+
+            // Custom QR Codes & Useful Links strip
+            val profileQrs = qrLinks
+                .filter { it.matchesPlacement("profile") }
+                .sortedBy { it.sortOrder }
+            if (profileQrs.isNotEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.cardBg,
+                        border = BorderStroke(1.dp, palette.divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .testTag("profile_qr_links_section")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Text(
+                                text = sectionCopy.qrSectionTitle.ifBlank { "QR কোড ও দরকারি লিংক" },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (sectionCopy.qrSectionDesc.isNotBlank()) {
+                                Text(
+                                    text = sectionCopy.qrSectionDesc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted
+                                )
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(profileQrs, key = { it.id }) { qrItem ->
+                                    val cBmp = remember(qrItem.customImageBase64) {
+                                        MediaHelper.decodeBase64ToBitmap(qrItem.customImageBase64)
+                                    }
+                                    val gBmp = remember(qrItem.targetUrl, cBmp) {
+                                        if (cBmp == null && qrItem.targetUrl.isNotBlank()) {
+                                            QrCodeGenerator.generateQrBitmap(qrItem.targetUrl, 220)
+                                        } else null
+                                    }
+                                    Surface(
+                                        onClick = { activeQrPreview = qrItem },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = palette.cardAltBg,
+                                        border = BorderStroke(1.dp, palette.divider),
+                                        modifier = Modifier.width(136.dp)
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(10.dp)
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = Color.White,
+                                                modifier = Modifier.size(84.dp)
+                                            ) {
+                                                val bmp = cBmp ?: gBmp
+                                                if (bmp != null) {
+                                                    Image(
+                                                        bitmap = bmp.asImageBitmap(),
+                                                        contentDescription = qrItem.title,
+                                                        contentScale = ContentScale.Fit,
+                                                        modifier = Modifier.fillMaxSize().padding(4.dp)
+                                                    )
+                                                } else {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(Icons.Rounded.QrCode2, contentDescription = qrItem.title, tint = palette.accent, modifier = Modifier.size(36.dp))
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = qrItem.title.ifBlank { "QR লিংক" },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = palette.textPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1343,6 +1461,8 @@ fun ProfileScreen(
             downloadUrl = resolvedDownloadUrl,
             customTitle = storeSettings.qrCustomTitle,
             customHint = storeSettings.qrCustomHint,
+            qrLinks = qrLinks.filter { it.matchesPlacement("profile") }.sortedBy { it.sortOrder },
+            onSelectQrLink = { activeQrPreview = it },
             onDismiss = { activeModal = null },
             onShowMessage = onShowMessage
         )
@@ -1407,6 +1527,15 @@ fun ProfileScreen(
         )
 
         null -> Unit
+    }
+
+    val previewQr = activeQrPreview
+    if (previewQr != null) {
+        QrLinkPreviewDialog(
+            item = previewQr,
+            onDismiss = { activeQrPreview = null },
+            onShowMessage = onShowMessage
+        )
     }
 }
 
@@ -1587,6 +1716,8 @@ private fun InviteAppDialog(
     downloadUrl: String,
     customTitle: String = "",
     customHint: String = "",
+    qrLinks: List<QrLinkItem> = emptyList(),
+    onSelectQrLink: (QrLinkItem) -> Unit = {},
     onDismiss: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -1753,6 +1884,47 @@ private fun InviteAppDialog(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                     )
+                }
+
+                if (qrLinks.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text(
+                        text = "অতিরিক্ত QR কোড ও লিংক (${qrLinks.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    qrLinks.forEach { qrItem ->
+                        Surface(
+                            onClick = { onSelectQrLink(qrItem) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = qrItem.title.ifBlank { "QR লিংক" },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (qrItem.targetUrl.isNotBlank()) {
+                                        Text(
+                                            text = qrItem.targetUrl,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Icon(Icons.Rounded.QrCode2, contentDescription = qrItem.title, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
                 }
             }
         },

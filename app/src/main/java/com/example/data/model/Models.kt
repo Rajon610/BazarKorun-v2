@@ -97,11 +97,219 @@ data class Category(
     @DocumentId val id: String = "",
     val name: String = "",
     val iconKey: String = "eco",
+    val parentId: String = "",
+    val level: Long = 0L,
     val catalogScope: String = "public",
     val sortOrder: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+object CategoryTreeHelper {
+    fun roots(categories: List<Category>): List<Category> {
+        val allIds = categories.map { it.id }.toSet()
+        return categories
+            .filter { it.parentId.isBlank() || it.level <= 0L || it.parentId !in allIds }
+            .sortedWith(compareBy<Category> { it.sortOrder }.thenBy { it.name.lowercase() })
+    }
+
+    fun childrenOf(categories: List<Category>, parentId: String): List<Category> =
+        categories
+            .filter { it.parentId == parentId }
+            .sortedWith(compareBy<Category> { it.sortOrder }.thenBy { it.name.lowercase() })
+
+    fun descendantIds(categories: List<Category>, rootId: String): Set<String> {
+        if (rootId.isBlank()) return emptySet()
+        val result = linkedSetOf(rootId)
+        val queue = ArrayDeque<String>()
+        queue.add(rootId)
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            for (child in categories) {
+                if (child.parentId == current && child.id.isNotBlank() && result.add(child.id)) {
+                    queue.add(child.id)
+                }
+            }
+        }
+        return result
+    }
+
+    fun breadcrumbNames(
+        categories: List<Category>,
+        categoryId: String,
+        subCategoryId: String = "",
+        subSubCategoryId: String = "",
+        fallbackCategoryName: String = "",
+        fallbackSubCategory: String = "",
+        fallbackSubSubCategory: String = ""
+    ): List<String> {
+        val byId = categories.associateBy { it.id }
+        val rootName = byId[categoryId]?.name?.takeIf { it.isNotBlank() } ?: fallbackCategoryName.trim()
+        val subName = byId[subCategoryId]?.name?.takeIf { it.isNotBlank() } ?: fallbackSubCategory.trim()
+        val subSubName = byId[subSubCategoryId]?.name?.takeIf { it.isNotBlank() } ?: fallbackSubSubCategory.trim()
+        return listOf(rootName, subName, subSubName)
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
+    fun productMatchesCategory(
+        product: Product,
+        selectedCategoryId: String?,
+        categories: List<Category>
+    ): Boolean {
+        if (selectedCategoryId.isNullOrBlank()) return true
+        val matchingIds = descendantIds(categories, selectedCategoryId)
+        if (product.categoryId in matchingIds ||
+            (product.subCategoryId.isNotBlank() && product.subCategoryId in matchingIds) ||
+            (product.subSubCategoryId.isNotBlank() && product.subSubCategoryId in matchingIds)
+        ) {
+            return true
+        }
+        val selectedNames = matchingIds.mapNotNull { id ->
+            categories.firstOrNull { it.id == id }?.name?.trim()?.lowercase()
+        }.toSet()
+        return (product.subCategory.isNotBlank() && product.subCategory.trim().lowercase() in selectedNames) ||
+            (product.subSubCategory.isNotBlank() && product.subSubCategory.trim().lowercase() in selectedNames)
+    }
+
+    fun flattenWithDepth(categories: List<Category>): List<Pair<Category, Int>> {
+        val ordered = mutableListOf<Pair<Category, Int>>()
+        val visited = hashSetOf<String>()
+        fun dfs(node: Category, depth: Int) {
+            if (node.id.isNotBlank() && !visited.add(node.id)) return
+            ordered.add(node to depth.coerceIn(0, 2))
+            if (depth < 2) {
+                childrenOf(categories, node.id).forEach { child -> dfs(child, depth + 1) }
+            }
+        }
+        roots(categories).forEach { root -> dfs(root, 0) }
+        categories.forEach { cat ->
+            if (cat.id !in visited) ordered.add(cat to cat.level.toInt().coerceIn(0, 2))
+        }
+        return ordered
+    }
+}
+
+data class UnitOption(
+    val key: String,
+    val labelBn: String,
+    val shortLabelBn: String,
+    val group: String
+)
+
+val SELLING_UNIT_OPTIONS = listOf(
+    UnitOption("kg", "কেজি (১ কেজি)", "কেজি", "mass"),
+    UnitOption("half_kg", "আধা কেজি (৫০০ গ্রাম)", "৫০০ গ্রাম", "mass"),
+    UnitOption("gram", "গ্রাম (প্রতি গ্রাম)", "গ্রাম", "mass"),
+    UnitOption("piece", "পিস (প্রতি পিস)", "পিস", "count"),
+    UnitOption("dozen", "ডজন (১২ পিস)", "ডজন", "count"),
+    UnitOption("bunch", "আঁটি (প্রতি আঁটি)", "আঁটি", "bunch"),
+    UnitOption("packet", "প্যাকেট (প্রতি প্যাকেট)", "প্যাকেট", "packet"),
+    UnitOption("liter", "লিটার (১ লিটার)", "লিটার", "volume"),
+    UnitOption("box", "বক্স / ঝুড়ি", "বক্স", "box")
+)
+
+val QUANTITY_UNIT_OPTIONS = listOf(
+    UnitOption("gram", "গ্রাম (g)", "গ্রাম", "mass"),
+    UnitOption("kg", "কেজি (kg)", "কেজি", "mass"),
+    UnitOption("piece", "পিস", "পিস", "count"),
+    UnitOption("dozen", "ডজন", "ডজন", "count"),
+    UnitOption("bunch", "আঁটি", "আঁটি", "bunch"),
+    UnitOption("packet", "প্যাকেট", "প্যাকেট", "packet"),
+    UnitOption("ml", "মিলি (ml)", "মিলি", "volume"),
+    UnitOption("liter", "লিটার (L)", "লিটার", "volume"),
+    UnitOption("box", "বক্স", "বক্স", "box")
+)
+
+val DISPLAY_PRICE_UNIT_OPTIONS = listOf(
+    UnitOption("gram", "গ্রাম (যেমন ৫০০/২৫০ গ্রাম)", "গ্রাম", "mass"),
+    UnitOption("half_kg", "আধা কেজি (৫০০ গ্রাম)", "আধা কেজি", "mass"),
+    UnitOption("kg", "কেজি", "কেজি", "mass"),
+    UnitOption("piece", "পিস", "পিস", "count"),
+    UnitOption("dozen", "ডজন", "ডজন", "count"),
+    UnitOption("bunch", "আঁটি", "আঁটি", "bunch"),
+    UnitOption("packet", "প্যাকেট", "প্যাকেট", "packet"),
+    UnitOption("ml", "মিলি (ml)", "মিলি", "volume"),
+    UnitOption("liter", "লিটার", "লিটার", "volume"),
+    UnitOption("box", "বক্স", "বক্স", "box")
+)
+
+fun unitFamily(unit: String): String = when (unit.trim().lowercase()) {
+    "gram", "half_kg", "kg" -> "mass"
+    "piece", "dozen" -> "count"
+    "ml", "liter" -> "volume"
+    "bunch" -> "bunch"
+    "packet" -> "packet"
+    "box" -> "box"
+    else -> unit.trim().lowercase()
+}
+
+fun unitToBaseFactor(unit: String): Double = when (unit.trim().lowercase()) {
+    "gram" -> 1.0
+    "half_kg" -> 500.0
+    "kg" -> 1000.0
+    "piece" -> 1.0
+    "dozen" -> 12.0
+    "ml" -> 1.0
+    "liter" -> 1000.0
+    else -> 1.0
+}
+
+fun computeUnitPrice(
+    pricePerBaseUnit: Double,
+    sellingUnitType: String,
+    targetQuantity: Long,
+    targetUnit: String
+): Double {
+    val safeQty = targetQuantity.coerceAtLeast(1L).toDouble()
+    val sell = sellingUnitType.trim().lowercase()
+    val target = targetUnit.trim().lowercase()
+    if (sell == target) return pricePerBaseUnit * safeQty
+    return if (unitFamily(sell) == unitFamily(target)) {
+        val sellFactor = unitToBaseFactor(sell)
+        val targetFactor = unitToBaseFactor(target)
+        pricePerBaseUnit * ((safeQty * targetFactor) / sellFactor)
+    } else {
+        pricePerBaseUnit * safeQty
+    }
+}
+
+fun formatUnitQuantity(qty: Int, unit: String): String {
+    return when (unit.trim().lowercase()) {
+        "gram" -> if (qty >= 1000 && qty % 1000 == 0) "${qty / 1000} kg" else "${qty}g"
+        "half_kg" -> if (qty == 1) "আধা কেজি (500g)" else "${qty * 500}g"
+        "kg" -> "$qty kg"
+        "piece" -> "$qty পিস"
+        "dozen" -> "$qty ডজন"
+        "bunch" -> "$qty আঁটি"
+        "packet" -> "$qty প্যাকেট"
+        "ml" -> if (qty >= 1000 && qty % 1000 == 0) "${qty / 1000} লিটার" else "${qty}ml"
+        "liter" -> "$qty লিটার"
+        "box" -> "$qty বক্স"
+        else -> "$qty"
+    }
+}
+
+fun formatDisplayUnitQuantity(qty: Int, unit: String): String {
+    val safeQty = qty.coerceAtLeast(1)
+    return when (unit.trim().lowercase()) {
+        "gram" -> when (safeQty) {
+            500 -> "৫০০ গ্রাম (আধা কেজি)"
+            1000 -> "১ কেজি"
+            else -> "$safeQty গ্রাম"
+        }
+        "half_kg" -> if (safeQty == 1) "আধা কেজি (৫০০ গ্রাম)" else "${safeQty * 500} গ্রাম"
+        "kg" -> "$safeQty কেজি"
+        "piece" -> "$safeQty পিস"
+        "dozen" -> "$safeQty ডজন"
+        "bunch" -> "$safeQty আঁটি"
+        "packet" -> "$safeQty প্যাকেট"
+        "ml" -> "$safeQty মিলি"
+        "liter" -> "$safeQty লিটার"
+        "box" -> "$safeQty বক্স"
+        else -> "$safeQty $unit"
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -110,14 +318,20 @@ data class Product(
     val name: String = "",
     val categoryId: String = "",
     val categoryName: String = "",
+    val subCategoryId: String = "",
     val subCategory: String = "",
+    val subSubCategoryId: String = "",
+    val subSubCategory: String = "",
     val sortOrder: Long = 0L,
     val pricePerBaseUnit: Double = 0.0,
-    val unitType: String = "kg", // "kg", "piece", "bunch"
+    val unitType: String = "kg", // "kg", "half_kg", "gram", "piece", "bunch", "dozen", "packet", "liter", "box"
     val unitLabel: String = "কেজি",
+    val displayPriceQuantity: Long = 0L,
+    val displayPriceUnit: String = "",
+    val displayPriceLabel: String = "",
     val minQuantity: Long = 250L,
     val stepQuantity: Long = 250L,
-    val minQuantityUnit: String = "gram", // "gram", "kg", "piece", "bunch"
+    val minQuantityUnit: String = "gram", // "gram", "kg", "piece", "bunch", "dozen", "packet", "ml", "liter", "box"
     val imageKey: String = "veg_roots",
     val customImageBase64: String? = null,
     val galleryImagesBase64: List<String> = emptyList(),
@@ -140,12 +354,15 @@ data class Product(
         }
         return list.take(5)
     }
+
     fun calculateBasePriceForQuantity(qty: Int): Int {
         val safeQty = qty.coerceAtLeast(minQuantity.toInt().coerceAtLeast(1))
-        val raw = when {
-            minQuantityUnit == "gram" && unitType == "kg" -> pricePerBaseUnit * (safeQty / 1000.0)
-            else -> pricePerBaseUnit * safeQty
-        }
+        val raw = computeUnitPrice(
+            pricePerBaseUnit = pricePerBaseUnit,
+            sellingUnitType = unitType,
+            targetQuantity = safeQty.toLong(),
+            targetUnit = minQuantityUnit
+        )
         return raw.roundToInt().coerceAtLeast(1)
     }
 
@@ -166,19 +383,25 @@ data class Product(
         return "${formatQuantity(offerMinQuantity.toInt())}+ নিলে ৳${offerDiscountAmount.roundToInt()} ছাড়"
     }
 
-    fun formatQuantity(qty: Int): String {
-        return when (minQuantityUnit) {
-            "gram" -> if (qty >= 1000 && qty % 1000 == 0) "${qty / 1000} kg" else "${qty}g"
-            "kg" -> "$qty kg"
-            "piece" -> "$qty পিস"
-            "bunch" -> "$qty আঁটি"
-            else -> "$qty"
-        }
-    }
+    fun formatQuantity(qty: Int): String = formatUnitQuantity(qty, minQuantityUnit)
 
     fun minQuantityBadge(): String = "সর্বনিম্ন ${formatQuantity(minQuantity.toInt().coerceAtLeast(1))}"
 
-    fun priceHeadline(): String = "৳${pricePerBaseUnit.roundToInt()} / $unitLabel"
+    fun priceHeadline(): String {
+        if (displayPriceQuantity > 0L && displayPriceUnit.isNotBlank()) {
+            val computed = computeUnitPrice(
+                pricePerBaseUnit = pricePerBaseUnit,
+                sellingUnitType = unitType,
+                targetQuantity = displayPriceQuantity,
+                targetUnit = displayPriceUnit
+            ).roundToInt().coerceAtLeast(1)
+            val customUnitText = displayPriceLabel.trim().ifBlank {
+                formatDisplayUnitQuantity(displayPriceQuantity.toInt(), displayPriceUnit)
+            }
+            return "৳$computed / $customUnitText"
+        }
+        return "৳${pricePerBaseUnit.roundToInt()} / $unitLabel"
+    }
 }
 
 data class CartItem(
@@ -278,6 +501,28 @@ data class OfferBanner(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class QrLinkItem(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val targetUrl: String = "",
+    val customImageBase64: String? = null,
+    val placement: String = "all", // "all", "home", "profile", "payment"
+    val active: Boolean = true,
+    val sortOrder: Long = 0L,
+    val catalogScope: String = "public",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun matchesPlacement(screenKey: String): Boolean {
+        if (!active) return false
+        val p = placement.trim().lowercase()
+        return p == "all" || p == screenKey.trim().lowercase()
+    }
+}
 
 enum class AppThemePreset(
     val key: String,
@@ -430,6 +675,7 @@ data class StoreSettings(
     val freeDeliveryMinOrderBdt: Double = 0.0,
     val minOrderAmountBdt: Double = 0.0,
     val sduiLayoutJson: String = "",
+    val sectionCopyJson: String = "",
     val shopOpenLabel: String = "ডেলিভারি সার্ভিস চালু আছে",
     val savedInfoCardTitle: String = "সংরক্ষিত কাস্টমার তথ্য",
     val logoutButtonLabel: String = "Logout (লগ আউট)",
@@ -645,6 +891,39 @@ fun sortProducts(products: List<Product>, rawMode: String): List<Product> {
             compareByDescending<Product> { it.createdAt?.seconds ?: 0L }.thenBy { it.sortOrder }
         )
     }
+}
+
+fun computePackPriceFromUnitRate(
+    baseRate: Double,
+    sellingUnitType: String,
+    minQty: Long,
+    minQtyUnit: String
+): Double {
+    if (baseRate <= 0.0) return 0.0
+    val safeQty = minQty.coerceAtLeast(1L)
+    return computeUnitPrice(
+        pricePerBaseUnit = baseRate,
+        sellingUnitType = sellingUnitType,
+        targetQuantity = safeQty,
+        targetUnit = minQtyUnit
+    ).let { (it * 100.0).roundToInt() / 100.0 }
+}
+
+fun computeUnitRateFromPack(
+    packPrice: Double,
+    sellingUnitType: String,
+    minQty: Long,
+    minQtyUnit: String
+): Double {
+    if (packPrice <= 0.0) return 0.0
+    val unitWeightForOne = computeUnitPrice(
+        pricePerBaseUnit = 1.0,
+        sellingUnitType = sellingUnitType,
+        targetQuantity = minQty.coerceAtLeast(1L),
+        targetUnit = minQtyUnit
+    )
+    if (unitWeightForOne <= 0.0) return packPrice
+    return ((packPrice / unitWeightForOne) * 100.0).roundToInt() / 100.0
 }
 
 fun computePackPriceFromKgRate(kgRate: Double, minQty: Long, minQtyUnit: String): Double {

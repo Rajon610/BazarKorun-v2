@@ -5,7 +5,10 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
@@ -72,12 +77,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.data.auth.onGoogleSignInClicked
@@ -89,13 +97,17 @@ import com.example.data.model.OrderStatus
 import com.example.data.model.PendingOrderDraft
 import com.example.data.model.PrepaymentWallet
 import com.example.data.model.ProductReview
+import com.example.data.model.QrLinkItem
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.formatTaka
 import com.example.data.model.normalizeCustomerPhoneDigits
 import com.example.ui.components.ProductThumbnail
+import com.example.util.AppSectionCopy
 import com.example.util.CapturedLocation
 import com.example.util.LocationHelper
+import com.example.util.MediaHelper
+import com.example.util.QrCodeGenerator
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -110,6 +122,8 @@ fun CartCheckoutScreen(
     defaultName: String,
     myOrders: List<Order>,
     productReviews: List<ProductReview> = emptyList(),
+    sectionCopy: AppSectionCopy = AppSectionCopy(),
+    qrLinks: List<QrLinkItem> = emptyList(),
     isBusy: Boolean,
     onIncrement: (String) -> Unit,
     onDecrement: (String) -> Unit,
@@ -200,6 +214,7 @@ fun CartCheckoutScreen(
     var locationError by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
     var reviewTargetOrder by remember { mutableStateOf<Order?>(null) }
+    var activeQrPreview by remember { mutableStateOf<QrLinkItem?>(null) }
 
     val sendMoneyNumber = storeSettings.numberForWallet(selectedWallet)
 
@@ -321,11 +336,28 @@ fun CartCheckoutScreen(
         modifier = modifier.fillMaxSize()
     ) {
         item {
-            Text(
-                text = storeSettings.cartTitle.ifBlank { "আমার বাজারের কার্ট" },
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = storeSettings.cartTitle.ifBlank { "আমার বাজারের কার্ট" },
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (sectionCopy.cartHeadline.isNotBlank()) {
+                    Text(
+                        text = sectionCopy.cartHeadline,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (sectionCopy.cartDescription.isNotBlank()) {
+                    Text(
+                        text = sectionCopy.cartDescription,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         if (cartItems.isEmpty()) {
@@ -806,12 +838,14 @@ fun CartCheckoutScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = "পেমেন্ট পদ্ধতি নির্বাচন করুন",
+                                            text = sectionCopy.checkoutTitle.ifBlank { "পেমেন্ট পদ্ধতি নির্বাচন করুন" },
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "ডিফল্ট ক্যাশ অন ডেলিভারি অথবা বিকাশ / নগদ / রকেট বেছে নিন",
+                                            text = sectionCopy.checkoutDescription.ifBlank {
+                                                "ডিফল্ট ক্যাশ অন ডেলিভারি অথবা বিকাশ / নগদ / রকেট বেছে নিন"
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1012,8 +1046,75 @@ fun CartCheckoutScreen(
                         )
                     }
                 }
-            }
-        }
+
+                                val paymentQrs = remember(qrLinks) {
+                                    qrLinks.filter { it.matchesPlacement("payment") }.sortedBy { it.sortOrder }
+                                }
+                                if (paymentQrs.isNotEmpty()) {
+                                    HorizontalDivider()
+                                    Text(
+                                        text = sectionCopy.qrSectionTitle.ifBlank { "পেমেন্ট QR কোড ও লিংক" },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(paymentQrs, key = { it.id }) { qrItem ->
+                                            val cBmp = remember(qrItem.customImageBase64) {
+                                                MediaHelper.decodeBase64ToBitmap(qrItem.customImageBase64)
+                                            }
+                                            val gBmp = remember(qrItem.targetUrl, cBmp) {
+                                                if (cBmp == null && qrItem.targetUrl.isNotBlank()) {
+                                                    QrCodeGenerator.generateQrBitmap(qrItem.targetUrl, 200)
+                                                } else null
+                                            }
+                                            Surface(
+                                                onClick = { activeQrPreview = qrItem },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                                                modifier = Modifier
+                                                    .width(126.dp)
+                                                    .testTag("payment_qr_card_${qrItem.id}")
+                                            ) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    modifier = Modifier.padding(8.dp)
+                                                ) {
+                                                    val bmp = cBmp ?: gBmp
+                                                    if (bmp != null) {
+                                                        Image(
+                                                            bitmap = bmp.asImageBitmap(),
+                                                            contentDescription = qrItem.title,
+                                                            contentScale = ContentScale.Fit,
+                                                            modifier = Modifier.size(72.dp)
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.QrCode2,
+                                                            contentDescription = qrItem.title,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(44.dp)
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = qrItem.title.ifBlank { "পেমেন্ট QR" },
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
         if (formError != null) {
             Text(
@@ -1160,18 +1261,27 @@ fun CartCheckoutScreen(
         if (isAuthenticated && myOrders.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.ReceiptLong,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "আমার অর্ডারসমূহ (${myOrders.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${sectionCopy.ordersSectionTitle.ifBlank { "আমার অর্ডারসমূহ" }} (${myOrders.size})",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (sectionCopy.ordersSectionDesc.isNotBlank()) {
+                        Text(
+                            text = sectionCopy.ordersSectionDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             items(myOrders, key = { it.id }) { order ->
@@ -1292,6 +1402,15 @@ fun CartCheckoutScreen(
                     onDone
                 )
             },
+            onShowMessage = onShowMessage
+        )
+    }
+
+    val previewQr = activeQrPreview
+    if (previewQr != null) {
+        QrLinkPreviewDialog(
+            item = previewQr,
+            onDismiss = { activeQrPreview = null },
             onShowMessage = onShowMessage
         )
     }

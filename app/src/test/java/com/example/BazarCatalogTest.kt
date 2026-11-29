@@ -541,6 +541,143 @@ class BazarCatalogTest {
         assertEquals("৳40 ডেলিভারি চার্জ", settings.resolveDeliveryChargeText(300.0))
         assertEquals(settings.freeDeliveryBadgeText, settings.resolveDeliveryChargeText(500.0))
     }
+
+    @Test
+    fun `category tree helper builds 3-level hierarchy, descendants, breadcrumbs, and matches`() {
+        val root = com.example.data.model.Category(id = "c_root", name = "পাতা ও শাক", level = 0L, sortOrder = 1L)
+        val sub = com.example.data.model.Category(id = "c_sub", name = "দেশি শাক", parentId = "c_root", level = 1L, sortOrder = 1L)
+        val subSub = com.example.data.model.Category(id = "c_subsub", name = "লাল শাক", parentId = "c_sub", level = 2L, sortOrder = 1L)
+        val other = com.example.data.model.Category(id = "c_other", name = "মসলা", level = 0L, sortOrder = 2L)
+        val tree = listOf(other, subSub, sub, root)
+
+        val roots = com.example.data.model.CategoryTreeHelper.roots(tree)
+        assertEquals(listOf("c_root", "c_other"), roots.map { it.id })
+        assertEquals(listOf("c_sub"), com.example.data.model.CategoryTreeHelper.childrenOf(tree, "c_root").map { it.id })
+        assertEquals(listOf("c_subsub"), com.example.data.model.CategoryTreeHelper.childrenOf(tree, "c_sub").map { it.id })
+        assertEquals(setOf("c_root", "c_sub", "c_subsub"), com.example.data.model.CategoryTreeHelper.descendantIds(tree, "c_root"))
+
+        val flat = com.example.data.model.CategoryTreeHelper.flattenWithDepth(tree)
+        assertEquals(listOf("c_root" to 0, "c_sub" to 1, "c_subsub" to 2, "c_other" to 0), flat.map { it.first.id to it.second })
+
+        val product = DefaultCatalog.products.first().copy(
+            categoryId = "c_root",
+            categoryName = "পাতা ও শাক",
+            subCategoryId = "c_sub",
+            subCategory = "দেশি শাক",
+            subSubCategoryId = "c_subsub",
+            subSubCategory = "লাল শাক"
+        )
+        assertTrue(com.example.data.model.CategoryTreeHelper.productMatchesCategory(product, "c_root", tree))
+        assertTrue(com.example.data.model.CategoryTreeHelper.productMatchesCategory(product, "c_sub", tree))
+        assertTrue(com.example.data.model.CategoryTreeHelper.productMatchesCategory(product, "c_subsub", tree))
+        assertTrue(!com.example.data.model.CategoryTreeHelper.productMatchesCategory(product, "c_other", tree))
+        assertEquals(
+            listOf("পাতা ও শাক", "দেশি শাক", "লাল শাক"),
+            com.example.data.model.CategoryTreeHelper.breadcrumbNames(
+                tree,
+                product.categoryId,
+                product.subCategoryId,
+                product.subSubCategoryId
+            )
+        )
+    }
+
+    @Test
+    fun `selling units and custom display price headline convert accurately`() {
+        assertTrue(com.example.data.model.SELLING_UNIT_OPTIONS.size >= 8)
+
+        // 120 BDT/kg displayed as 500 gram (half kg) -> ৳60 / আধা কেজি (৫০০ গ্রাম)
+        val tomato = DefaultCatalog.products.first { it.id == "prod_tomato" }.copy(
+            pricePerBaseUnit = 120.0,
+            unitType = "kg",
+            unitLabel = "কেজি",
+            displayPriceQuantity = 500L,
+            displayPriceUnit = "gram",
+            displayPriceLabel = ""
+        )
+        assertEquals("৳60 / ৫০০ গ্রাম (আধা কেজি)", tomato.priceHeadline())
+
+        // 50 BDT per half_kg -> 250g pack should cost 25 BDT
+        val packPriceHalfKg = com.example.data.model.computePackPriceFromUnitRate(50.0, "half_kg", 250L, "gram")
+        assertEquals(25.0, packPriceHalfKg, 0.01)
+        assertEquals(50.0, com.example.data.model.computeUnitRateFromPack(25.0, "half_kg", 250L, "gram"), 0.01)
+
+        // 120 BDT/dozen -> 6 pieces should cost 60 BDT
+        val sixPieces = com.example.data.model.computeUnitPrice(120.0, "dozen", 6L, "piece")
+        assertEquals(60.0, sixPieces, 0.01)
+    }
+
+    @Test
+    fun `customer intent engine analyzes searches, taps, and orders to rank personalized products`() {
+        val snapshot = com.example.data.local.CustomerBehaviorSnapshot(
+            searchTerms = listOf("লাল শাক অফার"),
+            categoryTaps = mapOf("cat_leafy" to 3),
+            viewedProductIds = listOf("prod_potato"),
+            cartedProductIds = listOf("prod_spinach")
+        )
+        val categories = DefaultCatalog.categories
+        val products = DefaultCatalog.products
+        val banners = DefaultCatalog.offerBanners
+        val orders = listOf(
+            Order(
+                id = "ord_hist",
+                items = listOf(mapOf("productId" to "prod_tomato", "name" to "টমেটো"))
+            )
+        )
+
+        val bundle = com.example.util.CustomerIntentEngine.analyze(
+            snapshot = snapshot,
+            products = products,
+            categories = categories,
+            banners = banners,
+            myOrders = orders,
+            customHeadline = "কাস্টম পছন্দ হেডলাইন"
+        )
+        assertTrue(bundle.isPersonalizedFromActivity)
+        assertEquals("কাস্টম পছন্দ হেডলাইন", bundle.mindsetHeadline)
+        assertTrue(bundle.traits.isNotEmpty())
+        assertTrue(bundle.recommendedProducts.isNotEmpty())
+        assertTrue(bundle.recommendedBanners.isNotEmpty())
+        assertTrue(bundle.recommendedProducts.any { it.product.id == "prod_spinach" || it.product.id == "prod_tomato" })
+    }
+
+    @Test
+    fun `section copy codec, sdui personalized sections, and qr placement matching work accurately`() {
+        val copy = com.example.util.AppSectionCopy(
+            personalizedTitle = "স্পেশাল পছন্দ",
+            categoriesScreenTitle = "সব ক্যাটাগরি",
+            cartHeadline = "দ্রুত চেকআউট",
+            qrSectionTitle = "আমাদের QR লিংক"
+        )
+        val copyJson = com.example.util.SectionCopyCodec.toJson(copy)
+        val reparsedCopy = com.example.util.SectionCopyCodec.parseOrDefault(copyJson)
+        assertEquals("স্পেশাল পছন্দ", reparsedCopy.personalizedTitle)
+        assertEquals("সব ক্যাটাগরি", reparsedCopy.categoriesScreenTitle)
+        assertEquals("দ্রুত চেকআউট", reparsedCopy.cartHeadline)
+        assertEquals("আমাদের QR লিংক", reparsedCopy.qrSectionTitle)
+
+        val sections = com.example.util.SduiEngine.defaultLayout()
+        assertTrue(sections.any { it.type == com.example.util.SduiSectionType.PERSONALIZED_FOR_YOU })
+        assertTrue(sections.any { it.type == com.example.util.SduiSectionType.QR_LINKS })
+        val edited = sections.map {
+            if (it.type == com.example.util.SduiSectionType.PERSONALIZED_FOR_YOU) {
+                it.copy(headline = "আপনার পছন্দের তালিকা", description = "সার্চ অনুযায়ী সাজানো")
+            } else it
+        }
+        val reparsedSections = com.example.util.SduiEngine.parseOrDefault(com.example.util.SduiEngine.toJson(edited))
+        val personalizedSec = reparsedSections.first { it.type == com.example.util.SduiSectionType.PERSONALIZED_FOR_YOU }
+        assertEquals("আপনার পছন্দের তালিকা", personalizedSec.headline)
+        assertEquals("সার্চ অনুযায়ী সাজানো", personalizedSec.description)
+
+        val homeQr = com.example.data.model.QrLinkItem(id = "q1", title = "হোম QR", placement = "home", active = true)
+        val allQr = com.example.data.model.QrLinkItem(id = "q2", title = "সব পেজ QR", placement = "all", active = true)
+        val disabledQr = com.example.data.model.QrLinkItem(id = "q3", title = "বন্ধ QR", placement = "all", active = false)
+        assertTrue(homeQr.matchesPlacement("home"))
+        assertTrue(!homeQr.matchesPlacement("payment"))
+        assertTrue(allQr.matchesPlacement("profile"))
+        assertTrue(allQr.matchesPlacement("payment"))
+        assertTrue(!disabledQr.matchesPlacement("home"))
+    }
 }
 
 

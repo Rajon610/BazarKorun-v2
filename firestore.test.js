@@ -720,7 +720,7 @@ test("Customers can place Prepayment Send Money orders and Admin can save prepay
     })
   );
 
-  // Invalid payment method rejected
+  // Empty payment method rejected
   await assertFails(
     aliceDb.collection("orders").doc("ord_bad_pay").set({
       userId: ALICE_UID,
@@ -728,7 +728,7 @@ test("Customers can place Prepayment Send Money orders and Admin can save prepay
       customerPhone: "01712345678",
       deliveryArea: "",
       addressNote: "বাড়ি ৪৫",
-      paymentMethod: "অজানা পেমেন্ট",
+      paymentMethod: "",
       deliveryChargeText: "ফ্রি ডেলিভারি",
       totalAmount: 240,
       itemsSummary: "আলু (2 kg) - ৳110",
@@ -975,6 +975,7 @@ test("Product reviews require DELIVERED order ownership; App reviews & referrals
     adminDb.collection("appSettings").doc("store").set({
       shopOpen: true,
       announcementText: "স্বাগতম!",
+      sectionCopyJson: JSON.stringify({ homeSearchEmptyTitle: "কোনো পণ্য মেলেনি" }),
       shopOpenLabel: "ডেলিভারি সার্ভিস চালু আছে",
       savedInfoCardTitle: "সংরক্ষিত কাস্টমার তথ্য",
       logoutButtonLabel: "Logout (লগ আউট)",
@@ -1009,6 +1010,170 @@ test("Product reviews require DELIVERED order ownership; App reviews & referrals
     })
   );
 });
+
+test("3-level nested categories, expanded selling/display units, manual admin orders & customers, and qrLinks CRUD", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  // 3-level nested category hierarchy
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_l0").set({
+      name: "তাজা সবজি",
+      iconKey: "eco",
+      parentId: "",
+      level: 0,
+      catalogScope: "public",
+      sortOrder: 1,
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_l1").set({
+      name: "শাক-পাতা",
+      iconKey: "eco",
+      parentId: "cat_l0",
+      level: 1,
+      catalogScope: "public",
+      sortOrder: 2,
+      createdAt: pastDate(9000),
+      updatedAt: pastDate(9000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_l2").set({
+      name: "দেশি লাল শাক",
+      iconKey: "grass",
+      parentId: "cat_l1",
+      level: 2,
+      catalogScope: "public",
+      sortOrder: 3,
+      createdAt: pastDate(8000),
+      updatedAt: pastDate(8000),
+    })
+  );
+
+  // Product with half_kg selling unit and custom 250g display price
+  await assertSucceeds(
+    adminDb.collection("products").doc("prod_nested").set({
+      name: "অর্গানিক লাল শাক",
+      categoryId: "cat_l0",
+      categoryName: "তাজা সবজি",
+      subCategoryId: "cat_l1",
+      subCategory: "শাক-পাতা",
+      subSubCategoryId: "cat_l2",
+      subSubCategory: "দেশি লাল শাক",
+      sortOrder: 1,
+      pricePerBaseUnit: 40,
+      unitType: "half_kg",
+      unitLabel: "আধা কেজি",
+      displayPriceQuantity: 250,
+      displayPriceUnit: "gram",
+      displayPriceLabel: "২৫০ গ্রাম",
+      minQuantity: 250,
+      stepQuantity: 250,
+      minQuantityUnit: "gram",
+      imageKey: "veg_leafy",
+      description: "",
+      benefits: "",
+      nutrition: "",
+      inStock: true,
+      catalogScope: "public",
+      createdAt: pastDate(7000),
+      updatedAt: pastDate(7000),
+    })
+  );
+
+  // Admin creates a manual customer and a manual order & edits it
+  await assertSucceeds(
+    adminDb.collection("users").doc("manual_cust_1").set({
+      userId: "manual_cust_1",
+      name: "কামরুল ইসলাম",
+      phone: "01799887766",
+      email: "",
+      deliveryArea: "বটতলা মোড়",
+      addressNote: "বাসা ১৪, রোড ২",
+      seenByAdmin: true,
+      createdAt: pastDate(6000),
+      updatedAt: pastDate(6000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_manual_1").set({
+      userId: "manual_cust_1",
+      customerName: "কামরুল ইসলাম",
+      customerPhone: "01799887766",
+      deliveryArea: "বটতলা মোড়",
+      addressNote: "বাসা ১৪, রোড ২",
+      paymentMethod: "ক্যাশ অন ডেলিভারি",
+      paymentType: "COD",
+      deliveryChargeText: "৳20 ডেলিভারি চার্জ",
+      deliveryFeeAmount: 20,
+      totalAmount: 180,
+      itemsSummary: "অর্গানিক লাল শাক (১ কেজি) - ৳160",
+      items: [{ productId: "prod_nested", name: "অর্গানিক লাল শাক", quantityText: "১ কেজি", subtotal: 160 }],
+      status: "CONFIRMED",
+      seenByAdmin: true,
+      createdAt: pastDate(5000),
+      updatedAt: pastDate(5000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_manual_1").update({
+      customerName: "মোঃ কামরুল ইসলাম",
+      totalAmount: 200,
+      itemsSummary: "অর্গানিক লাল শাক + টমেটো",
+      status: "DELIVERING",
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Admin CRUD for qrLinks; non-admin can read public qrLinks but cannot write
+  await assertFails(
+    aliceDb.collection("qrLinks").doc("qr_1").set({
+      title: "Fake QR",
+      description: "Test",
+      targetUrl: "https://example.com",
+      placement: "all",
+      active: true,
+      sortOrder: 0,
+      catalogScope: "public",
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("qrLinks").doc("qr_1").set({
+      title: "অফিসিয়াল পেজ ও পেমেন্ট QR",
+      description: "স্ক্যান করে সরাসরি ভিজিট করুন",
+      targetUrl: "https://facebook.com/bazarkorun",
+      customImageBase64: "ZmFrZXFy",
+      placement: "all",
+      active: true,
+      sortOrder: 0,
+      catalogScope: "public",
+      createdAt: pastDate(4000),
+      updatedAt: pastDate(4000),
+    })
+  );
+  await assertSucceeds(unauthDb.collection("qrLinks").where("catalogScope", "==", "public").get());
+  await assertSucceeds(
+    adminDb.collection("qrLinks").doc("qr_1").update({
+      title: "আপডেটেড QR",
+      placement: "profile",
+      updatedAt: pastDate(3000),
+    })
+  );
+  await assertSucceeds(adminDb.collection("qrLinks").doc("qr_1").delete());
+});
+
 
 
 

@@ -115,6 +115,8 @@ fun VegetableProductCard(
     onDecrement: () -> Unit,
     ratingSummary: RatingSummary? = null,
     showRatingBadge: Boolean = true,
+    categoryBreadcrumb: String? = null,
+    reasonBadge: String? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -227,10 +229,26 @@ fun VegetableProductCard(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val categorySubtitle = if (product.subCategory.isNotBlank()) {
-                    "${product.categoryName} • ${product.subCategory}"
-                } else {
-                    product.categoryName
+                if (!reasonBadge.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = reasonBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                val categorySubtitle = categoryBreadcrumb?.takeIf { it.isNotBlank() } ?: buildString {
+                    append(product.categoryName)
+                    if (product.subCategory.isNotBlank()) append(" • ${product.subCategory}")
+                    if (product.subSubCategory.isNotBlank()) append(" • ${product.subSubCategory}")
                 }
                 Text(
                     text = categorySubtitle,

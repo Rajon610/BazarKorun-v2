@@ -52,15 +52,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Science
@@ -80,6 +86,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -110,12 +117,15 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,10 +137,12 @@ import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.model.AppReview
 import com.example.data.model.CartItem
 import com.example.data.model.Category
+import com.example.data.model.CategoryTreeHelper
 import com.example.data.model.OfferBanner
 import com.example.data.model.PendingAppReviewDraft
 import com.example.data.model.Product
 import com.example.data.model.ProductReview
+import com.example.data.model.QrLinkItem
 import com.example.data.model.RatingSummary
 import com.example.data.model.StoreSettings
 import com.example.data.model.formatTaka
@@ -139,8 +151,11 @@ import com.example.ui.components.VegetableProductCard
 import com.example.ui.components.categoryIconFor
 import com.example.ui.components.drawableResForKey
 import com.example.ui.theme.parseHexColorOrNull
+import com.example.util.AppSectionCopy
 import com.example.util.AppUpdateInfo
 import com.example.util.MediaHelper
+import com.example.util.PersonalizedRecommendationBundle
+import com.example.util.QrCodeGenerator
 import com.example.util.SduiActionType
 import com.example.util.SduiEngine
 import com.example.util.SduiSectionType
@@ -158,6 +173,9 @@ fun HomeScreen(
     selectedCategoryId: String?,
     productRatings: Map<String, RatingSummary> = emptyMap(),
     appReviews: List<AppReview> = emptyList(),
+    sectionCopy: AppSectionCopy = AppSectionCopy(),
+    personalizedBundle: PersonalizedRecommendationBundle? = null,
+    qrLinks: List<QrLinkItem> = emptyList(),
     isAuthenticated: Boolean = false,
     defaultReviewerName: String = "",
     updateInfo: AppUpdateInfo? = null,
@@ -167,6 +185,9 @@ fun HomeScreen(
     onAddProduct: (Product) -> Unit,
     onIncrement: (String) -> Unit,
     onDecrement: (String) -> Unit,
+    onTrackSearch: (String) -> Unit = {},
+    onTrackCategory: (String?) -> Unit = {},
+    onTrackProductView: (Product) -> Unit = {},
     onSubmitAppReview: (reviewerName: String, rating: Int, comment: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
     onPendingGuestAppReviewSubmit: (PendingAppReviewDraft) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
@@ -175,6 +196,7 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showAppReviewDialog by remember { mutableStateOf(false) }
+    var activeQrPreview by remember { mutableStateOf<QrLinkItem?>(null) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val cartQtyMap = remember(cartItems) {
@@ -183,14 +205,27 @@ fun HomeScreen(
     val sduiSections = remember(storeSettings.sduiLayoutJson) {
         SduiEngine.parseOrDefault(storeSettings.sduiLayoutJson)
     }
+    val personalizedReasonMap = remember(personalizedBundle) {
+        personalizedBundle?.recommendedProducts?.associate { it.product.id to it.reasonTag }.orEmpty()
+    }
 
     val trimmedQuery = if (storeSettings.showSearchBar) searchQuery.trim() else ""
-    val filteredProducts = remember(products, selectedCategoryId, trimmedQuery) {
+    LaunchedEffect(trimmedQuery) {
+        if (trimmedQuery.length >= 2) {
+            delay(650L)
+            onTrackSearch(trimmedQuery)
+        }
+    }
+
+    val filteredProducts = remember(products, categories, selectedCategoryId, trimmedQuery) {
         products.filter { prod ->
-            val matchesCat = selectedCategoryId == null || prod.categoryId == selectedCategoryId
+            val matchesCat = CategoryTreeHelper.productMatchesCategory(prod, selectedCategoryId, categories)
             val matchesQuery = trimmedQuery.isBlank() ||
                 prod.name.contains(trimmedQuery, ignoreCase = true) ||
-                prod.categoryName.contains(trimmedQuery, ignoreCase = true)
+                prod.categoryName.contains(trimmedQuery, ignoreCase = true) ||
+                prod.subCategory.contains(trimmedQuery, ignoreCase = true) ||
+                prod.subSubCategory.contains(trimmedQuery, ignoreCase = true) ||
+                prod.description.contains(trimmedQuery, ignoreCase = true)
             matchesCat && matchesQuery
         }
     }
@@ -233,7 +268,10 @@ fun HomeScreen(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
-                        onSearch = { keyboardController?.hide() }
+                        onSearch = {
+                            if (trimmedQuery.length >= 2) onTrackSearch(trimmedQuery)
+                            keyboardController?.hide()
+                        }
                     ),
                     shape = RoundedCornerShape(18.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -368,15 +406,64 @@ fun HomeScreen(
                         SduiSectionType.OFFER_BANNERS -> {
                             if (trimmedQuery.isBlank() && storeSettings.showOfferBanners) {
                                 item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
-                                    HeroBannerSlideshow(
-                                        banners = banners,
-                                        onBannerClick = { banner ->
-                                            val linked = banner.linkedProductId?.let { id ->
-                                                products.firstOrNull { it.id == id }
+                                    val displayBanners = remember(banners, personalizedBundle) {
+                                        val rec = personalizedBundle?.recommendedBanners.orEmpty()
+                                        if (rec.isNotEmpty()) rec else banners
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (section.headline.isNotBlank() || section.description.isNotBlank()) {
+                                            Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+                                                if (section.headline.isNotBlank()) {
+                                                    Text(
+                                                        text = section.headline,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                if (section.description.isNotBlank()) {
+                                                    Text(
+                                                        text = section.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
-                                            if (linked != null) {
-                                                onProductClick(linked)
+                                        }
+                                        HeroBannerSlideshow(
+                                            banners = displayBanners,
+                                            onBannerClick = { banner ->
+                                                val linked = banner.linkedProductId?.let { id ->
+                                                    products.firstOrNull { it.id == id }
+                                                }
+                                                if (linked != null) {
+                                                    onTrackProductView(linked)
+                                                    onProductClick(linked)
+                                                }
                                             }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        SduiSectionType.PERSONALIZED_FOR_YOU -> {
+                            val bundle = personalizedBundle
+                            if (bundle != null && bundle.recommendedProducts.isNotEmpty() && trimmedQuery.isBlank()) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    HomePersonalizedSection(
+                                        sectionTitle = section.title.takeIf { it.isNotBlank() }
+                                            ?: sectionCopy.personalizedTitle,
+                                        headline = section.headline.ifBlank { bundle.mindsetHeadline },
+                                        description = section.description.ifBlank { bundle.mindsetDescription },
+                                        bundle = bundle,
+                                        cartQtyMap = cartQtyMap,
+                                        onProductClick = { prod ->
+                                            onTrackProductView(prod)
+                                            onProductClick(prod)
+                                        },
+                                        onAddClick = { prod ->
+                                            onTrackProductView(prod)
+                                            onAddProduct(prod)
                                         }
                                     )
                                 }
@@ -385,43 +472,151 @@ fun HomeScreen(
 
                         SduiSectionType.CATEGORIES -> {
                             item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    item {
-                                        FilterChip(
-                                            selected = selectedCategoryId == null,
-                                            onClick = { onSelectCategory(null) },
-                                            label = { Text(storeSettings.allCategoriesChipLabel.ifBlank { "সব সবজি" }) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                            ),
-                                            modifier = Modifier.testTag("filter_all_categories")
-                                        )
+                                val rootCategories = remember(categories) { CategoryTreeHelper.roots(categories) }
+                                val selectedNode = remember(categories, selectedCategoryId) {
+                                    categories.firstOrNull { it.id == selectedCategoryId }
+                                }
+                                val activeRootId = remember(categories, selectedNode) {
+                                    when {
+                                        selectedNode == null -> null
+                                        selectedNode.level <= 0L || selectedNode.parentId.isBlank() -> selectedNode.id
+                                        selectedNode.level == 1L -> selectedNode.parentId
+                                        else -> {
+                                            val parent = categories.firstOrNull { it.id == selectedNode.parentId }
+                                            parent?.parentId?.takeIf { it.isNotBlank() } ?: parent?.id
+                                        }
                                     }
-                                    items(categories, key = { it.id }) { cat ->
-                                        FilterChip(
-                                            selected = selectedCategoryId == cat.id,
-                                            onClick = {
-                                                onSelectCategory(if (selectedCategoryId == cat.id) null else cat.id)
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = categoryIconFor(cat.iconKey),
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
+                                }
+                                val level1Children = remember(categories, activeRootId) {
+                                    if (activeRootId != null) CategoryTreeHelper.childrenOf(categories, activeRootId)
+                                    else emptyList()
+                                }
+                                val activeLevel1Id = remember(categories, selectedNode, level1Children) {
+                                    when {
+                                        selectedNode == null -> null
+                                        selectedNode.level == 1L -> selectedNode.id
+                                        selectedNode.level >= 2L -> selectedNode.parentId
+                                        else -> null
+                                    }
+                                }
+                                val level2Children = remember(categories, activeLevel1Id) {
+                                    if (activeLevel1Id != null) CategoryTreeHelper.childrenOf(categories, activeLevel1Id)
+                                    else emptyList()
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (section.headline.isNotBlank() || section.description.isNotBlank()) {
+                                        Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+                                            if (section.headline.isNotBlank()) {
+                                                Text(
+                                                    text = section.headline,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
                                                 )
-                                            },
-                                            label = { Text(cat.name) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
-                                            ),
-                                            modifier = Modifier.testTag("filter_cat_${cat.id}")
-                                        )
+                                            }
+                                            if (section.description.isNotBlank()) {
+                                                Text(
+                                                    text = section.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        item {
+                                            FilterChip(
+                                                selected = selectedCategoryId == null,
+                                                onClick = {
+                                                    onTrackCategory(null)
+                                                    onSelectCategory(null)
+                                                },
+                                                label = { Text(storeSettings.allCategoriesChipLabel.ifBlank { "সব সবজি" }) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                                ),
+                                                modifier = Modifier.testTag("filter_all_categories")
+                                            )
+                                        }
+                                        items(rootCategories, key = { it.id }) { cat ->
+                                            val isSelected = selectedCategoryId == cat.id || activeRootId == cat.id
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    val next = if (selectedCategoryId == cat.id) null else cat.id
+                                                    onTrackCategory(next)
+                                                    onSelectCategory(next)
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = categoryIconFor(cat.iconKey),
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                },
+                                                label = { Text(cat.name) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                                                ),
+                                                modifier = Modifier.testTag("filter_cat_${cat.id}")
+                                            )
+                                        }
+                                    }
+
+                                    if (level1Children.isNotEmpty()) {
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            items(level1Children, key = { it.id }) { subCat ->
+                                                val subSel = selectedCategoryId == subCat.id || activeLevel1Id == subCat.id
+                                                FilterChip(
+                                                    selected = subSel,
+                                                    onClick = {
+                                                        val next = if (selectedCategoryId == subCat.id) activeRootId else subCat.id
+                                                        onTrackCategory(next)
+                                                        onSelectCategory(next)
+                                                    },
+                                                    label = { Text(subCat.name) },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                                        selectedLabelColor = Color.White
+                                                    ),
+                                                    modifier = Modifier.testTag("filter_subcat_${subCat.id}")
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (level2Children.isNotEmpty()) {
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            items(level2Children, key = { it.id }) { subSubCat ->
+                                                val subSubSel = selectedCategoryId == subSubCat.id
+                                                FilterChip(
+                                                    selected = subSubSel,
+                                                    onClick = {
+                                                        val next = if (subSubSel) activeLevel1Id else subSubCat.id
+                                                        onTrackCategory(next)
+                                                        onSelectCategory(next)
+                                                    },
+                                                    label = { Text("↳ ${subSubCat.name}") },
+                                                    colors = FilterChipDefaults.filterChipColors(
+                                                        selectedContainerColor = MaterialTheme.colorScheme.tertiary,
+                                                        selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                                                    ),
+                                                    modifier = Modifier.testTag("filter_subsubcat_${subSubCat.id}")
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -500,32 +695,51 @@ fun HomeScreen(
                         }
 
                         SduiSectionType.PRODUCTS_HEADER -> {
-                            if (storeSettings.homeProductsTitle.isNotBlank()) {
+                            val headerTitle = section.headline.ifBlank {
+                                storeSettings.homeProductsTitle.ifBlank {
+                                    section.title.takeIf {
+                                        it.isNotBlank() && it != SduiSectionType.PRODUCTS_HEADER.labelBn
+                                    }.orEmpty()
+                                }
+                            }
+                            if (headerTitle.isNotBlank() || section.description.isNotBlank()) {
                                 item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(top = 2.dp)
                                     ) {
-                                        Text(
-                                            text = storeSettings.homeProductsTitle,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
-                                                text = storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                text = headerTitle.ifBlank { "সবজির তালিকা" },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.primaryContainer
+                                            ) {
+                                                Text(
+                                                    text = storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                        if (section.description.isNotBlank()) {
+                                            Text(
+                                                text = section.description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
@@ -569,26 +783,54 @@ fun HomeScreen(
                                                 modifier = Modifier.size(48.dp)
                                             )
                                             Text(
-                                                text = "কোনো সবজি পাওয়া যায়নি",
+                                                text = sectionCopy.emptySearchTitle.ifBlank { "কোনো সবজি পাওয়া যায়নি" },
                                                 style = MaterialTheme.typography.titleMedium
                                             )
                                             Text(
-                                                text = "অন্য ক্যাটাগরি নির্বাচন করুন বা সার্চ পরিবর্তন করুন",
+                                                text = sectionCopy.emptySearchDesc.ifBlank { "অন্য ক্যাটাগরি নির্বাচন করুন বা সার্চ পরিবর্তন করুন" },
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center
                                             )
                                         }
                                     }
                                 }
                             } else {
                                 items(filteredProducts, key = { it.id }) { product ->
+                                    val breadcrumb = remember(
+                                        categories,
+                                        product.categoryId,
+                                        product.subCategoryId,
+                                        product.subSubCategoryId,
+                                        product.categoryName,
+                                        product.subCategory,
+                                        product.subSubCategory
+                                    ) {
+                                        CategoryTreeHelper.breadcrumbNames(
+                                            categories = categories,
+                                            categoryId = product.categoryId,
+                                            subCategoryId = product.subCategoryId,
+                                            subSubCategoryId = product.subSubCategoryId,
+                                            fallbackCategoryName = product.categoryName,
+                                            fallbackSubCategory = product.subCategory,
+                                            fallbackSubSubCategory = product.subSubCategory
+                                        ).joinToString(" • ")
+                                    }
                                     VegetableProductCard(
                                         product = product,
                                         cartQuantity = cartQtyMap[product.id] ?: 0,
                                         ratingSummary = productRatings[product.id],
                                         showRatingBadge = storeSettings.showProductRatings,
-                                        onCardClick = { onProductClick(product) },
-                                        onAddClick = { onAddProduct(product) },
+                                        categoryBreadcrumb = breadcrumb,
+                                        reasonBadge = personalizedReasonMap[product.id],
+                                        onCardClick = {
+                                            onTrackProductView(product)
+                                            onProductClick(product)
+                                        },
+                                        onAddClick = {
+                                            onTrackProductView(product)
+                                            onAddProduct(product)
+                                        },
                                         onIncrement = { onIncrement(product.id) },
                                         onDecrement = { onDecrement(product.id) }
                                     )
@@ -600,9 +842,30 @@ fun HomeScreen(
                             if (storeSettings.showAppReviewsSection && trimmedQuery.isBlank()) {
                                 item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
                                     HomeAppReviewsSection(
-                                        title = storeSettings.appReviewsSectionTitle.ifBlank { "বাজার করুন অ্যাপ রিভিউ" },
+                                        title = section.title.takeIf {
+                                            it.isNotBlank() && it != SduiSectionType.APP_REVIEWS.labelBn
+                                        } ?: storeSettings.appReviewsSectionTitle.ifBlank { "বাজার করুন অ্যাপ রিভিউ" },
+                                        headline = section.headline.ifBlank { sectionCopy.appReviewsHeadline },
+                                        description = section.description.ifBlank { sectionCopy.appReviewsDesc },
                                         appReviews = appReviews,
                                         onWriteReviewClick = { showAppReviewDialog = true }
+                                    )
+                                }
+                            }
+                        }
+
+                        SduiSectionType.QR_LINKS -> {
+                            val homeQrLinks = qrLinks
+                                .filter { it.matchesPlacement("home") }
+                                .sortedBy { it.sortOrder }
+                            if (homeQrLinks.isNotEmpty() && trimmedQuery.isBlank()) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    HomeQrLinksSection(
+                                        title = section.title.takeIf { it.isNotBlank() } ?: sectionCopy.qrSectionTitle,
+                                        headline = section.headline,
+                                        description = section.description.ifBlank { sectionCopy.qrSectionDesc },
+                                        qrLinks = homeQrLinks,
+                                        onQrClick = { activeQrPreview = it }
                                     )
                                 }
                             }
@@ -617,11 +880,15 @@ fun HomeScreen(
                                             when (section.actionType) {
                                                 SduiActionType.FILTER_CATEGORY -> {
                                                     if (section.actionTarget.isNotBlank()) {
+                                                        onTrackCategory(section.actionTarget)
                                                         onSelectCategory(section.actionTarget)
                                                     }
                                                 }
                                                 SduiActionType.OPEN_PRODUCT -> {
-                                                    products.firstOrNull { it.id == section.actionTarget }?.let(onProductClick)
+                                                    products.firstOrNull { it.id == section.actionTarget }?.let {
+                                                        onTrackProductView(it)
+                                                        onProductClick(it)
+                                                    }
                                                 }
                                                 SduiActionType.OPEN_NOTICE -> showNoticeDialog = true
                                                 SduiActionType.OPEN_UPDATE -> onUpdateAppClick()
@@ -664,9 +931,24 @@ fun HomeScreen(
                                                         color = MaterialTheme.colorScheme.onSurface
                                                     )
                                                 }
+                                                if (section.headline.isNotBlank()) {
+                                                    Text(
+                                                        text = section.headline,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = accentColor,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
                                                 if (section.subtitle.isNotBlank()) {
                                                     Text(
                                                         text = section.subtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                if (section.description.isNotBlank()) {
+                                                    Text(
+                                                        text = section.description,
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -765,6 +1047,15 @@ fun HomeScreen(
                 }
             },
             onPendingGuestDraft = onPendingGuestAppReviewSubmit,
+            onShowMessage = onShowMessage
+        )
+    }
+
+    val previewQr = activeQrPreview
+    if (previewQr != null) {
+        QrLinkPreviewDialog(
+            item = previewQr,
+            onDismiss = { activeQrPreview = null },
             onShowMessage = onShowMessage
         )
     }
@@ -995,84 +1286,198 @@ fun HeroBannerSlideshow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoriesScreen(
     categories: List<Category>,
     products: List<Product>,
+    sectionCopy: AppSectionCopy = AppSectionCopy(),
     onCategorySelected: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val rootCategories = remember(categories) { CategoryTreeHelper.roots(categories) }
+    var collapsedRootIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxSize()
     ) {
         item {
-            Text(
-                text = "সবজির ক্যাটাগরি",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "আপনার পছন্দের ক্যাটাগরিতে ট্যাপ করে টাটকা সবজি দেখুন",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = sectionCopy.categoriesScreenTitle.ifBlank { "সবজির ক্যাটাগরি" },
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (sectionCopy.categoriesScreenHeadline.isNotBlank()) {
+                    Text(
+                        text = sectionCopy.categoriesScreenHeadline,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    text = sectionCopy.categoriesScreenDescription.ifBlank {
+                        "আপনার পছন্দের ক্যাটাগরিতে ট্যাপ করে টাটকা সবজি দেখুন"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
-        items(categories, key = { it.id }) { category ->
-            val count = products.count { it.categoryId == category.id }
+        items(rootCategories, key = { it.id }) { category ->
+            val count = products.count { CategoryTreeHelper.productMatchesCategory(it, category.id, categories) }
+            val subCategories = remember(categories, category.id) {
+                CategoryTreeHelper.childrenOf(categories, category.id)
+            }
+            val isExpanded = category.id !in collapsedRootIds && subCategories.isNotEmpty()
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable { onCategorySelected(category.id) }
                     .testTag("category_row_${category.id}")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { onCategorySelected(category.id) }
+                            .padding(16.dp)
                     ) {
-                        Icon(
-                            imageVector = categoryIconFor(category.iconKey),
-                            contentDescription = category.name,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                        ) {
+                            Icon(
+                                imageVector = categoryIconFor(category.iconKey),
+                                contentDescription = category.name,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = category.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = buildString {
+                                    append("$count টি টাটকা সবজি")
+                                    if (subCategories.isNotEmpty()) {
+                                        append(" • ${subCategories.size} টি সাব-ক্যাটাগরি")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "$count",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        if (subCategories.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    collapsedRootIds = if (category.id in collapsedRootIds) {
+                                        collapsedRootIds - category.id
+                                    } else {
+                                        collapsedRootIds + category.id
+                                    }
+                                },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = "সাব-ক্যাটাগরি দেখুন"
+                                )
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = category.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "$count টি টাটকা সবজি পাওয়া যাচ্ছে",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = "$count",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+
+                    AnimatedVisibility(visible = isExpanded && subCategories.isNotEmpty()) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                        ) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            subCategories.forEach { subCat ->
+                                val subCount = products.count {
+                                    CategoryTreeHelper.productMatchesCategory(it, subCat.id, categories)
+                                }
+                                val subSubCats = CategoryTreeHelper.childrenOf(categories, subCat.id)
+                                Surface(
+                                    onClick = { onCategorySelected(subCat.id) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("subcategory_row_${subCat.id}")
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(12.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "↳ ${subCat.name}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = "$subCount টি",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (subSubCats.isNotEmpty()) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                subSubCats.forEach { subSub ->
+                                                    val sCount = products.count {
+                                                        CategoryTreeHelper.productMatchesCategory(it, subSub.id, categories)
+                                                    }
+                                                    FilterChip(
+                                                        selected = false,
+                                                        onClick = { onCategorySelected(subSub.id) },
+                                                        label = { Text("${subSub.name} ($sCount)") },
+                                                        modifier = Modifier.testTag("subsubcategory_chip_${subSub.id}")
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1080,10 +1485,11 @@ fun CategoriesScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProductDetailSheet(
     product: Product,
+    categories: List<Category> = emptyList(),
     initialCartQty: Int,
     productReviews: List<ProductReview> = emptyList(),
     ratingSummary: RatingSummary? = null,
@@ -1143,33 +1549,38 @@ fun ProductDetailSheet(
                     }
                 }
 
-                Row(
+                val breadcrumbs = remember(categories, product) {
+                    CategoryTreeHelper.breadcrumbNames(
+                        categories = categories,
+                        categoryId = product.categoryId,
+                        subCategoryId = product.subCategoryId,
+                        subSubCategoryId = product.subSubCategoryId,
+                        fallbackCategoryName = product.categoryName,
+                        fallbackSubCategory = product.subCategory,
+                        fallbackSubSubCategory = product.subSubCategory
+                    )
+                }
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(12.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primary
-                    ) {
-                        Text(
-                            text = product.categoryName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                    if (product.subCategory.isNotBlank()) {
+                    breadcrumbs.forEachIndexed { idx, label ->
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.secondary
+                            color = when (idx) {
+                                0 -> MaterialTheme.colorScheme.primary
+                                1 -> MaterialTheme.colorScheme.secondary
+                                else -> MaterialTheme.colorScheme.tertiary
+                            }
                         ) {
                             Text(
-                                text = product.subCategory,
+                                text = label,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                     }
@@ -1502,6 +1913,8 @@ fun ProductDetailSheet(
 @Composable
 private fun HomeAppReviewsSection(
     title: String,
+    headline: String = "",
+    description: String = "",
     appReviews: List<AppReview>,
     onWriteReviewClick: () -> Unit
 ) {
@@ -1531,9 +1944,16 @@ private fun HomeAppReviewsSection(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    if (headline.isNotBlank()) {
+                        Text(
+                            text = headline,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Text(
                         text = if (appReviews.isEmpty()) {
-                            "প্রথম রিভিউটি আপনিই দিন!"
+                            description.ifBlank { "প্রথম রিভিউটি আপনিই দিন!" }
                         } else {
                             "★ $avgRating (${appReviews.size} জন কাস্টমার রিভিউ)"
                         },
@@ -1878,4 +2298,401 @@ private fun DetailInfoSection(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomePersonalizedSection(
+    sectionTitle: String,
+    headline: String,
+    description: String,
+    bundle: PersonalizedRecommendationBundle,
+    cartQtyMap: Map<String, Int>,
+    onProductClick: (Product) -> Unit,
+    onAddClick: (Product) -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_personalized_section")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = headline,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (description.isNotBlank()) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (bundle.traits.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    bundle.traits.forEach { trait ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+                        ) {
+                            Text(
+                                text = trait.labelBn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(bundle.recommendedProducts, key = { it.product.id }) { item ->
+                    val prod = item.product
+                    val inCartQty = cartQtyMap[prod.id] ?: 0
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .width(156.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onProductClick(prod) }
+                            .testTag("personalized_product_${prod.id}")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(86.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            ) {
+                                ProductThumbnail(
+                                    imageKey = prod.imageKey,
+                                    customImageBase64 = prod.customImageBase64,
+                                    contentDescription = prod.name,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.92f),
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                ) {
+                                    Text(
+                                        text = item.reasonTag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = prod.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = prod.priceHeadline(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Button(
+                                onClick = { onAddClick(prod) },
+                                enabled = prod.inStock,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 40.dp)
+                            ) {
+                                Text(
+                                    text = if (inCartQty > 0) "কার্টে: ${prod.formatQuantity(inCartQty)}" else "+ কার্টে নিন",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeQrLinksSection(
+    title: String,
+    headline: String,
+    description: String,
+    qrLinks: List<QrLinkItem>,
+    onQrClick: (QrLinkItem) -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_qr_links_section")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(14.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title.ifBlank { "QR কোড ও দরকারি লিংক" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (headline.isNotBlank()) {
+                    Text(
+                        text = headline,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (description.isNotBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(qrLinks, key = { it.id }) { item ->
+                    val customBmp = remember(item.customImageBase64) {
+                        MediaHelper.decodeBase64ToBitmap(item.customImageBase64)
+                    }
+                    val genBmp = remember(item.targetUrl, customBmp) {
+                        if (customBmp == null && item.targetUrl.isNotBlank()) {
+                            QrCodeGenerator.generateQrBitmap(item.targetUrl, 240)
+                        } else null
+                    }
+                    Surface(
+                        onClick = { onQrClick(item) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .width(150.dp)
+                            .testTag("home_qr_card_${item.id}")
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White,
+                                modifier = Modifier.size(96.dp)
+                            ) {
+                                val bmp = customBmp ?: genBmp
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = item.title,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize().padding(6.dp)
+                                    )
+                                } else {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.QrCode2,
+                                            contentDescription = item.title,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(44.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = item.title.ifBlank { "QR লিংক" },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            if (item.description.isNotBlank()) {
+                                Text(
+                                    text = item.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QrLinkPreviewDialog(
+    item: QrLinkItem,
+    onDismiss: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val customBmp = remember(item.customImageBase64) {
+        MediaHelper.decodeBase64ToBitmap(item.customImageBase64)
+    }
+    val genBmp = remember(item.targetUrl, customBmp) {
+        if (customBmp == null && item.targetUrl.isNotBlank()) {
+            QrCodeGenerator.generateQrBitmap(item.targetUrl, 520)
+        } else null
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        },
+        title = {
+            Text(item.title.ifBlank { "QR কোড ও লিংক" }, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (item.description.isNotBlank()) {
+                    Text(
+                        text = item.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                val bmp = customBmp ?: genBmp
+                if (bmp != null) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(210.dp)
+                    ) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(10.dp)
+                        )
+                    }
+                }
+                if (item.targetUrl.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = item.targetUrl,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(item.targetUrl))
+                                onShowMessage("লিংক কপি হয়েছে")
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("কপি")
+                        }
+                        Button(
+                            onClick = { openExternalSocialUri(context, item.targetUrl, onShowMessage) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("খুলুন")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("বন্ধ করুন") }
+        }
+    )
 }

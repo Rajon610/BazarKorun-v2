@@ -11,8 +11,7 @@
         "email": { "type": "string", "description": "Customer Google account email" },
         "deliveryArea": {
           "type": "string",
-          "enum": ["", "পল্লী বিদ্যুৎ", "কবরস্থান রোড", "আর ই বি রোড", "বটতলা"],
-          "description": "Free delivery zone"
+          "description": "Delivery zone or area name"
         },
         "addressNote": { "type": "string", "description": "Detailed house/road address" },
         "seenByAdmin": { "type": "boolean", "description": "Admin seen marker" },
@@ -42,6 +41,8 @@
       "properties": {
         "name": { "type": "string", "description": "Category name in Bengali" },
         "iconKey": { "type": "string", "description": "Icon identifier" },
+        "parentId": { "type": "string", "description": "Optional parent category ID for nested hierarchy" },
+        "level": { "type": "integer", "description": "Hierarchy depth: 0=root, 1=sub-category, 2=sub-sub-category" },
         "catalogScope": { "type": "string", "enum": ["public"], "description": "Public catalog scope" },
         "sortOrder": { "type": "integer", "description": "Sort order" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
@@ -51,20 +52,26 @@
     },
     "Product": {
       "title": "Product",
-      "description": "Fresh vegetable product with minimum order quantity and nutrition details",
+      "description": "Fresh vegetable product with minimum order quantity, selling unit, display unit, and nutrition details",
       "type": "object",
       "properties": {
         "name": { "type": "string", "description": "Vegetable name" },
         "categoryId": { "type": "string", "description": "Referenced category ID" },
         "categoryName": { "type": "string", "description": "Denormalized category name" },
+        "subCategoryId": { "type": "string", "description": "Optional sub-category ID" },
         "subCategory": { "type": "string", "description": "Optional sub-category label" },
+        "subSubCategoryId": { "type": "string", "description": "Optional sub-sub-category ID" },
+        "subSubCategory": { "type": "string", "description": "Optional sub-sub-category label" },
         "sortOrder": { "type": "integer", "description": "Custom display order in catalog" },
-        "pricePerBaseUnit": { "type": "number", "description": "Price in BDT per 1 kg or 1 piece/bunch" },
-        "unitType": { "type": "string", "enum": ["kg", "piece", "bunch"], "description": "Base pricing unit" },
+        "pricePerBaseUnit": { "type": "number", "description": "Price in BDT per base selling unit" },
+        "unitType": { "type": "string", "enum": ["kg", "half_kg", "gram", "piece", "bunch", "dozen", "packet", "liter", "box"], "description": "Base pricing unit" },
         "unitLabel": { "type": "string", "description": "Display unit label" },
+        "displayPriceQuantity": { "type": "integer", "description": "Custom quantity for headline display price (0 = use base unit)" },
+        "displayPriceUnit": { "type": "string", "description": "Custom unit for headline display price (e.g. gram, kg, half_kg, piece)" },
+        "displayPriceLabel": { "type": "string", "description": "Optional custom label shown beside headline price" },
         "minQuantity": { "type": "integer", "description": "Minimum purchase quantity" },
         "stepQuantity": { "type": "integer", "description": "Cart increment step" },
-        "minQuantityUnit": { "type": "string", "enum": ["gram", "kg", "piece", "bunch"], "description": "Unit for minQuantity" },
+        "minQuantityUnit": { "type": "string", "enum": ["gram", "kg", "piece", "bunch", "dozen", "packet", "ml", "liter", "box"], "description": "Unit for minQuantity" },
         "imageKey": { "type": "string", "description": "Bundled drawable key" },
         "customImageBase64": { "type": "string", "description": "Optional compressed JPEG base64 image" },
         "galleryImagesBase64": { "type": "array", "description": "Optional up to 4 additional gallery base64 images" },
@@ -95,8 +102,7 @@
         "customerPhone": { "type": "string", "description": "Customer phone" },
         "deliveryArea": {
           "type": "string",
-          "enum": ["", "পল্লী বিদ্যুৎ", "কবরস্থান রোড", "আর ই বি রোড", "বটতলা"],
-          "description": "Selected delivery zone or blank"
+          "description": "Selected delivery zone, custom area, or blank"
         },
         "addressNote": { "type": "string", "description": "Address details" },
         "latitude": { "type": "number", "description": "Optional GPS latitude captured at checkout" },
@@ -104,7 +110,7 @@
         "locationAddress": { "type": "string", "description": "Optional reverse-geocoded delivery location label" },
         "paymentMethod": {
           "type": "string",
-          "enum": ["ক্যাশ অন ডেলিভারি", "প্রিপেমেন্ট - বিকাশ (সেন্ড মানি)", "প্রিপেমেন্ট - নগদ (সেন্ড মানি)", "প্রিপেমেন্ট - রকেট (সেন্ড মানি)"]
+          "description": "Selected payment method title"
         },
         "paymentType": { "type": "string", "enum": ["COD", "PREPAYMENT"] },
         "paymentWallet": { "type": "string", "enum": ["", "বিকাশ", "নগদ", "রকেট"] },
@@ -249,6 +255,7 @@
         "freeDeliveryMinOrderBdt": { "type": "number", "description": "Minimum subtotal for automatic free delivery (0 = none)" },
         "minOrderAmountBdt": { "type": "number", "description": "Minimum allowed order subtotal in BDT (0 = none)" },
         "sduiLayoutJson": { "type": "string", "description": "Server-Driven UI JSON layout definition for Home sections and custom promo cards" },
+        "sectionCopyJson": { "type": "string", "description": "JSON map of customizable names, headlines, titles, and descriptions for every app screen and section" },
         "shopOpenLabel": { "type": "string" },
         "savedInfoCardTitle": { "type": "string" },
         "logoutButtonLabel": { "type": "string" },
@@ -324,6 +331,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["refereeUid", "referrerCode", "createdAt"]
+    },
+    "QrLinkItem": {
+      "title": "QrLinkItem",
+      "description": "Admin-managed QR code and target link displayed across Home, Profile, and Payment screens",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "targetUrl": { "type": "string" },
+        "customImageBase64": { "type": "string" },
+        "placement": { "type": "string", "enum": ["all", "home", "profile", "payment"] },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "catalogScope": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "targetUrl", "placement", "active", "sortOrder", "catalogScope", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -374,6 +399,10 @@
     "/referrals/{refUid}": {
       "schema": { "$ref": "#/entities/ReferralRecord" },
       "description": "Zero-PII referral attribution records"
+    },
+    "/qrLinks/{qrId}": {
+      "schema": { "$ref": "#/entities/QrLinkItem" },
+      "description": "Admin-managed QR codes and links"
     }
   }
 }

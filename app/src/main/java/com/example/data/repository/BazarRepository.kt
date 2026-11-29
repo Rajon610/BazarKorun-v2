@@ -20,6 +20,7 @@ import com.example.data.model.PrepaymentWallet
 import com.example.data.model.Product
 import com.example.data.model.ProductReview
 import com.example.data.model.ProductSortMode
+import com.example.data.model.QrLinkItem
 import com.example.data.model.SenderRole
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
@@ -122,6 +123,25 @@ class BazarRepository(
                 .map { snapshot ->
                     snapshot.toObjects(
                         OfferBanner::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.sortOrder }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeQrLinks(): Flow<List<QrLinkItem>> = flow {
+        val path = "qrLinks"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("catalogScope", "public")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        QrLinkItem::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).sortedBy { it.sortOrder }
                 }
@@ -646,6 +666,7 @@ class BazarRepository(
                         "freeDeliveryMinOrderBdt" to defaults.freeDeliveryMinOrderBdt,
                         "minOrderAmountBdt" to defaults.minOrderAmountBdt,
                         "sduiLayoutJson" to defaults.sduiLayoutJson,
+                        "sectionCopyJson" to defaults.sectionCopyJson,
                         "shopOpenLabel" to defaults.shopOpenLabel,
                         "savedInfoCardTitle" to defaults.savedInfoCardTitle,
                         "logoutButtonLabel" to defaults.logoutButtonLabel,
@@ -689,12 +710,20 @@ class BazarRepository(
         }
     }
 
-    suspend fun addCategory(name: String, iconKey: String, sortOrder: Long): Result<String> {
+    suspend fun addCategory(
+        name: String,
+        iconKey: String,
+        sortOrder: Long,
+        parentId: String = "",
+        level: Long = 0L
+    ): Result<String> {
         var docPath = "categories"
         return try {
             requireUserId()
             val cleanName = name.trim().take(40)
             require(cleanName.isNotEmpty()) { "ক্যাটাগরির নাম লিখুন" }
+            val cleanParent = parentId.trim().take(128)
+            val resolvedLevel = if (cleanParent.isBlank()) 0L else level.coerceIn(1L, 2L)
             val catId = newCleanId("cat")
             val docRef = db.collection("categories").document(catId)
             docPath = docRef.path
@@ -702,6 +731,8 @@ class BazarRepository(
                 mapOf(
                     "name" to cleanName,
                     "iconKey" to iconKey.trim().ifEmpty { "eco" }.take(30),
+                    "parentId" to cleanParent,
+                    "level" to resolvedLevel,
                     "catalogScope" to "public",
                     "sortOrder" to sortOrder.coerceIn(0L, 1000L),
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -720,7 +751,9 @@ class BazarRepository(
     suspend fun updateCategory(
         categoryId: String,
         name: String,
-        iconKey: String
+        iconKey: String,
+        parentId: String? = null,
+        level: Long? = null
     ): Result<Unit> {
         val docPath = "categories/$categoryId"
         return try {
@@ -728,13 +761,17 @@ class BazarRepository(
             require(categoryId.isNotBlank()) { "Invalid categoryId" }
             val cleanName = name.trim().take(40)
             require(cleanName.isNotEmpty()) { "ক্যাটাগরির নাম লিখুন" }
-            db.collection("categories").document(categoryId).update(
-                mapOf(
-                    "name" to cleanName,
-                    "iconKey" to iconKey.trim().ifEmpty { "eco" }.take(30),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val payload = mutableMapOf<String, Any>(
+                "name" to cleanName,
+                "iconKey" to iconKey.trim().ifEmpty { "eco" }.take(30),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (parentId != null) {
+                val cleanParent = parentId.trim().take(128).takeIf { it != categoryId }.orEmpty()
+                payload["parentId"] = cleanParent
+                payload["level"] = if (cleanParent.isBlank()) 0L else (level ?: 1L).coerceIn(1L, 2L)
+            }
+            db.collection("categories").document(categoryId).update(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -784,11 +821,17 @@ class BazarRepository(
         name: String,
         categoryId: String,
         categoryName: String,
+        subCategoryId: String = "",
         subCategory: String = "",
+        subSubCategoryId: String = "",
+        subSubCategory: String = "",
         sortOrder: Long = 0L,
         pricePerBaseUnit: Double,
         unitType: String,
         unitLabel: String,
+        displayPriceQuantity: Long = 0L,
+        displayPriceUnit: String = "",
+        displayPriceLabel: String = "",
         minQuantity: Long,
         stepQuantity: Long,
         minQuantityUnit: String,
@@ -810,8 +853,15 @@ class BazarRepository(
             require(cleanName.isNotEmpty()) { "সবজির নাম লিখুন" }
             require(categoryId.isNotBlank()) { "ক্যাটাগরি নির্বাচন করুন" }
             require(pricePerBaseUnit > 0 && pricePerBaseUnit <= 100000) { "সঠিক দাম লিখুন" }
+            val validUnitTypes = setOf("kg", "half_kg", "gram", "piece", "bunch", "dozen", "packet", "liter", "box")
+            val validMinUnits = setOf("gram", "kg", "piece", "bunch", "dozen", "packet", "ml", "liter", "box")
+            val safeUnitType = unitType.trim().lowercase().takeIf { it in validUnitTypes } ?: "kg"
+            val safeMinUnit = minQuantityUnit.trim().lowercase().takeIf { it in validMinUnits } ?: "gram"
             val safeMin = minQuantity.coerceIn(1L, 10000L)
             val safeStep = stepQuantity.coerceIn(1L, 10000L)
+            val safeDisplayQty = displayPriceQuantity.coerceIn(0L, 100000L)
+            val safeDisplayUnit = if (safeDisplayQty > 0L) displayPriceUnit.trim().lowercase().take(20) else ""
+            val safeDisplayLabel = if (safeDisplayQty > 0L) displayPriceLabel.trim().take(40) else ""
             val safeGallery = galleryImagesBase64
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && it.length <= 210000 }
@@ -826,14 +876,20 @@ class BazarRepository(
                 "name" to cleanName,
                 "categoryId" to categoryId,
                 "categoryName" to categoryName.trim().take(40).ifEmpty { "সবজি" },
+                "subCategoryId" to subCategoryId.trim().take(128),
                 "subCategory" to subCategory.trim().take(50),
+                "subSubCategoryId" to subSubCategoryId.trim().take(128),
+                "subSubCategory" to subSubCategory.trim().take(50),
                 "sortOrder" to sortOrder.coerceIn(0L, 10000L),
                 "pricePerBaseUnit" to pricePerBaseUnit,
-                "unitType" to unitType,
+                "unitType" to safeUnitType,
                 "unitLabel" to unitLabel.trim().take(20).ifEmpty { "কেজি" },
+                "displayPriceQuantity" to safeDisplayQty,
+                "displayPriceUnit" to safeDisplayUnit,
+                "displayPriceLabel" to safeDisplayLabel,
                 "minQuantity" to safeMin,
                 "stepQuantity" to safeStep,
-                "minQuantityUnit" to minQuantityUnit,
+                "minQuantityUnit" to safeMinUnit,
                 "imageKey" to imageKey.take(50).ifEmpty { "veg_roots" },
                 "customImageBase64" to customImageBase64?.takeIf { it.length <= 350000 },
                 "galleryImagesBase64" to safeGallery,
@@ -1072,12 +1128,192 @@ class BazarRepository(
         }
     }
 
+    suspend fun createManualOrderByAdmin(
+        customerName: String,
+        customerPhone: String,
+        deliveryArea: String,
+        addressNote: String,
+        itemsSummary: String,
+        totalAmount: Double,
+        deliveryFeeAmount: Double,
+        deliveryChargeText: String,
+        paymentMethod: String,
+        status: OrderStatus
+    ): Result<String> {
+        var docPath = "orders"
+        return try {
+            val adminUid = requireUserId()
+            val cleanName = customerName.trim().take(60)
+            val cleanPhone = customerPhone.trim().take(20)
+            val cleanSummary = itemsSummary.trim().take(1500)
+            require(cleanName.isNotEmpty()) { "গ্রাহকের নাম লিখুন" }
+            require(cleanPhone.length >= 5) { "সঠিক মোবাইল নাম্বার লিখুন (কমপক্ষে ৫ অক্ষর)" }
+            require(cleanSummary.isNotEmpty()) { "সবজির বিবরণ লিখুন" }
+            require(totalAmount > 0.0 && totalAmount <= 500000.0) { "সঠিক মোট টাকা লিখুন" }
+
+            val cleanArea = deliveryArea.trim().take(80)
+            val cleanAddress = addressNote.trim().take(200)
+            val cleanFee = deliveryFeeAmount.takeIf { !it.isNaN() }?.coerceIn(0.0, 50000.0) ?: 0.0
+            val cleanChargeText = deliveryChargeText.trim().take(60).ifEmpty {
+                if (cleanFee <= 0.0) "ফ্রি ডেলিভারি" else "৳${cleanFee.toInt()} ডেলিভারি চার্জ"
+            }
+            val cleanPayment = paymentMethod.trim().take(100).ifEmpty { PrepaymentWallet.COD_PAYMENT_METHOD }
+            val lineMaps = listOf(
+                mapOf(
+                    "productId" to "manual",
+                    "name" to cleanSummary.take(80),
+                    "quantityText" to "ম্যানুয়াল অর্ডার",
+                    "subtotal" to totalAmount.toLong()
+                )
+            )
+            val orderId = newCleanId("ord")
+            val docRef = db.collection("orders").document(orderId)
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "userId" to adminUid,
+                    "customerName" to cleanName,
+                    "customerPhone" to cleanPhone,
+                    "deliveryArea" to cleanArea,
+                    "addressNote" to cleanAddress,
+                    "paymentMethod" to cleanPayment,
+                    "paymentType" to if (cleanPayment.contains("প্রিপেমেন্ট")) "PREPAYMENT" else "COD",
+                    "paymentWallet" to "",
+                    "deliveryChargeText" to cleanChargeText,
+                    "deliveryFeeAmount" to cleanFee,
+                    "totalAmount" to totalAmount,
+                    "itemsSummary" to cleanSummary,
+                    "items" to lineMaps,
+                    "status" to status.name,
+                    "seenByAdmin" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(orderId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateOrderByAdmin(
+        orderId: String,
+        customerName: String,
+        customerPhone: String,
+        deliveryArea: String,
+        addressNote: String,
+        itemsSummary: String,
+        totalAmount: Double,
+        deliveryFeeAmount: Double,
+        deliveryChargeText: String,
+        paymentMethod: String,
+        status: OrderStatus
+    ): Result<Unit> {
+        val docPath = "orders/$orderId"
+        return try {
+            requireUserId()
+            require(orderId.isNotBlank()) { "Invalid orderId" }
+            val cleanName = customerName.trim().take(60)
+            val cleanPhone = customerPhone.trim().take(20)
+            val cleanSummary = itemsSummary.trim().take(1500)
+            require(cleanName.isNotEmpty()) { "গ্রাহকের নাম লিখুন" }
+            require(cleanPhone.length >= 5) { "সঠিক মোবাইল নাম্বার লিখুন" }
+            require(cleanSummary.isNotEmpty()) { "সবজির বিবরণ লিখুন" }
+            require(totalAmount > 0.0 && totalAmount <= 500000.0) { "সঠিক মোট টাকা লিখুন" }
+
+            val cleanFee = deliveryFeeAmount.takeIf { !it.isNaN() }?.coerceIn(0.0, 50000.0) ?: 0.0
+            val cleanChargeText = deliveryChargeText.trim().take(60).ifEmpty {
+                if (cleanFee <= 0.0) "ফ্রি ডেলিভারি" else "৳${cleanFee.toInt()} ডেলিভারি চার্জ"
+            }
+            val cleanPayment = paymentMethod.trim().take(100).ifEmpty { PrepaymentWallet.COD_PAYMENT_METHOD }
+
+            val docRef = db.collection("orders").document(orderId)
+            val snap = docRef.get().await()
+            val existingItems = snap.get("items") as? List<*>
+            val payload = mutableMapOf<String, Any>(
+                "customerName" to cleanName,
+                "customerPhone" to cleanPhone,
+                "deliveryArea" to deliveryArea.trim().take(80),
+                "addressNote" to addressNote.trim().take(200),
+                "paymentMethod" to cleanPayment,
+                "deliveryChargeText" to cleanChargeText,
+                "deliveryFeeAmount" to cleanFee,
+                "totalAmount" to totalAmount,
+                "itemsSummary" to cleanSummary,
+                "status" to status.name,
+                "seenByAdmin" to true,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingItems.isNullOrEmpty()) {
+                payload["items"] = listOf(
+                    mapOf(
+                        "productId" to "manual",
+                        "name" to cleanSummary.take(80),
+                        "quantityText" to "আপডেট",
+                        "subtotal" to totalAmount.toLong()
+                    )
+                )
+            }
+            docRef.update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createCustomerByAdmin(
+        name: String,
+        phone: String,
+        email: String,
+        deliveryArea: String,
+        addressNote: String
+    ): Result<String> {
+        var docPath = "users"
+        return try {
+            requireUserId()
+            val cleanName = name.trim().take(60)
+            require(cleanName.isNotEmpty()) { "গ্রাহকের নাম লিখুন" }
+            val uid = newCleanId("cust")
+            val docRef = db.collection("users").document(uid)
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "name" to cleanName,
+                    "phone" to phone.trim().take(20),
+                    "email" to email.trim().take(100),
+                    "deliveryArea" to deliveryArea.trim().take(80),
+                    "addressNote" to addressNote.trim().take(200),
+                    "seenByAdmin" to true,
+                    "referralCode" to resolveReferralCode(uid),
+                    "referredByCode" to "",
+                    "referralCount" to 0L,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(uid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateCustomerByAdmin(
         userId: String,
         name: String,
         phone: String,
         email: String,
-        addressNote: String
+        addressNote: String,
+        deliveryArea: String = ""
     ): Result<Unit> {
         val docPath = "users/$userId"
         return try {
@@ -1090,7 +1326,7 @@ class BazarRepository(
                     "name" to cleanName,
                     "phone" to phone.trim().take(20),
                     "email" to email.trim().take(100),
-                    "deliveryArea" to "",
+                    "deliveryArea" to deliveryArea.trim().take(80),
                     "addressNote" to addressNote.trim().take(200),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1289,6 +1525,102 @@ class BazarRepository(
         }
     }
 
+    suspend fun createOrUpdateThreadByAdmin(
+        existingThreadId: String?,
+        customerName: String,
+        customerPhone: String,
+        initialMessageText: String
+    ): Result<String> {
+        var docPath = "threads"
+        return try {
+            val adminUid = requireUserId()
+            val cleanName = customerName.trim().take(60)
+            val cleanPhone = customerPhone.trim().take(20)
+            val cleanMsg = initialMessageText.trim().take(1000)
+            require(cleanName.isNotEmpty()) { "গ্রাহকের নাম লিখুন" }
+
+            val threadId = existingThreadId?.trim()?.takeIf { it.isNotEmpty() } ?: newCleanId("thr")
+            val threadRef = db.collection("threads").document(threadId)
+            docPath = threadRef.path
+            val snap = threadRef.get().await()
+
+            if (!snap.exists()) {
+                val preview = cleanMsg.ifEmpty { "অ্যাডমিন থেকে নতুন কথোপকথন শুরু" }.take(300)
+                threadRef.set(
+                    mapOf(
+                        "userId" to threadId,
+                        "customerName" to cleanName,
+                        "customerPhone" to cleanPhone,
+                        "lastMessageText" to preview,
+                        "lastMessageType" to MessageType.TEXT.name,
+                        "lastSenderRole" to SenderRole.ADMIN.name,
+                        "unreadByAdmin" to 0L,
+                        "unreadByCustomer" to if (cleanMsg.isNotEmpty()) 1L else 0L,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val updates = mutableMapOf<String, Any>(
+                    "customerName" to cleanName,
+                    "customerPhone" to cleanPhone,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanMsg.isNotEmpty()) {
+                    val curUnreadCust = snap.getLong("unreadByCustomer") ?: 0L
+                    updates["lastMessageText"] = cleanMsg.take(300)
+                    updates["lastMessageType"] = MessageType.TEXT.name
+                    updates["lastSenderRole"] = SenderRole.ADMIN.name
+                    updates["unreadByAdmin"] = 0L
+                    updates["unreadByCustomer"] = (curUnreadCust + 1L).coerceAtMost(9999L)
+                }
+                threadRef.update(updates).await()
+            }
+
+            if (cleanMsg.isNotEmpty()) {
+                val msgRef = threadRef.collection("messages").document(newCleanId("msg"))
+                msgRef.set(
+                    mapOf(
+                        "threadUserId" to threadId,
+                        "senderId" to adminUid,
+                        "senderRole" to SenderRole.ADMIN.name,
+                        "messageType" to MessageType.TEXT.name,
+                        "text" to cleanMsg,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(threadId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteThreadByAdmin(threadId: String): Result<Unit> {
+        val docPath = "threads/$threadId"
+        return try {
+            requireUserId()
+            require(threadId.isNotBlank()) { "Invalid threadId" }
+            val threadRef = db.collection("threads").document(threadId)
+            val msgs = threadRef.collection("messages").get().await()
+            msgs.documents.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+            threadRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveBanner(
         existingBannerId: String?,
         title: String,
@@ -1372,6 +1704,80 @@ class BazarRepository(
         }
     }
 
+    suspend fun saveQrLink(
+        existingQrId: String?,
+        title: String,
+        description: String,
+        targetUrl: String,
+        customImageBase64: String?,
+        placement: String,
+        active: Boolean,
+        sortOrder: Long
+    ): Result<Unit> {
+        var docPath = "qrLinks"
+        return try {
+            requireUserId()
+            val cleanTitle = title.trim().take(80)
+            require(cleanTitle.isNotEmpty()) { "QR / লিংকের নাম লিখুন" }
+            val cleanDesc = description.trim().take(240)
+            val cleanUrl = targetUrl.trim().take(500)
+            val cleanImg = customImageBase64?.trim()?.takeIf { it.isNotEmpty() && it.length <= 250000 }
+            require(cleanUrl.isNotEmpty() || cleanImg != null) { "URL লিংক লিখুন অথবা QR ছবি আপলোড করুন" }
+            val cleanPlacement = placement.trim().lowercase()
+                .takeIf { it in listOf("all", "home", "profile", "payment") } ?: "all"
+
+            val payload = mutableMapOf<String, Any?>(
+                "title" to cleanTitle,
+                "description" to cleanDesc,
+                "targetUrl" to cleanUrl,
+                "customImageBase64" to cleanImg,
+                "placement" to cleanPlacement,
+                "active" to active,
+                "sortOrder" to sortOrder.coerceIn(0L, 1000L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingQrId.isNullOrBlank()) {
+                val qrId = newCleanId("qr")
+                val docRef = db.collection("qrLinks").document(qrId)
+                docPath = docRef.path
+                payload["catalogScope"] = "public"
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                @Suppress("UNCHECKED_CAST")
+                docRef.set(payload.filterValues { it != null } as Map<String, Any>).await()
+            } else {
+                val docRef = db.collection("qrLinks").document(existingQrId)
+                docPath = docRef.path
+                val updatePayload = payload.filterValues { it != null }.toMutableMap()
+                if (cleanImg == null) {
+                    updatePayload["customImageBase64"] = FieldValue.delete()
+                }
+                @Suppress("UNCHECKED_CAST")
+                docRef.update(updatePayload as Map<String, Any>).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteQrLink(qrId: String): Result<Unit> {
+        val docPath = "qrLinks/$qrId"
+        return try {
+            requireUserId()
+            require(qrId.isNotBlank()) { "Invalid qrId" }
+            db.collection("qrLinks").document(qrId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveStoreSettings(settings: StoreSettings): Result<Unit> {
         val docRef = db.collection("appSettings").document("store")
         val docPath = docRef.path
@@ -1444,7 +1850,8 @@ class BazarRepository(
                 "deliveryFeeBdt" to (settings.deliveryFeeBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 50000.0) ?: 0.0),
                 "freeDeliveryMinOrderBdt" to (settings.freeDeliveryMinOrderBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 500000.0) ?: 0.0),
                 "minOrderAmountBdt" to (settings.minOrderAmountBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 500000.0) ?: 0.0),
-                "sduiLayoutJson" to settings.sduiLayoutJson.trim().take(8000),
+                "sduiLayoutJson" to settings.sduiLayoutJson.trim().take(16000),
+                "sectionCopyJson" to settings.sectionCopyJson.trim().take(8000),
                 "shopOpenLabel" to settings.shopOpenLabel.trim().take(80).ifEmpty { "ডেলিভারি সার্ভিস চালু আছে" },
                 "savedInfoCardTitle" to settings.savedInfoCardTitle.trim().take(80).ifEmpty { "সংরক্ষিত কাস্টমার তথ্য" },
                 "logoutButtonLabel" to settings.logoutButtonLabel.trim().take(60).ifEmpty { "Logout (লগ আউট)" },

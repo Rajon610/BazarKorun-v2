@@ -110,6 +110,7 @@ import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.auth.resumePendingGoogleOAuthIfAny
 import com.example.data.auth.signOutUser
+import com.example.data.local.LocalCustomerBehaviorStore
 import com.example.data.local.LocalCustomerPrefs
 import com.example.data.local.LocalStoreConfigCache
 import com.example.data.local.SavedCustomerInfo
@@ -127,6 +128,7 @@ import com.example.data.model.PendingAppReviewDraft
 import com.example.data.model.PendingOrderDraft
 import com.example.data.model.Product
 import com.example.data.model.ProductReview
+import com.example.data.model.QrLinkItem
 import com.example.data.model.RatingSummary
 import com.example.data.model.SenderRole
 import com.example.data.model.StoreSettings
@@ -149,7 +151,11 @@ import com.example.ui.theme.BinanceObsidian
 import com.example.ui.theme.parseHexColorOrNull
 import com.example.util.AppUpdateHelper
 import com.example.util.AppUpdateInfo
+import com.example.util.CustomerIntentEngine
 import com.example.util.MediaHelper
+import com.example.util.SduiEngine
+import com.example.util.SduiSectionType
+import com.example.util.SectionCopyCodec
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -369,6 +375,11 @@ private fun GuestBazarShell(
             ?: flowOf(DefaultCatalog.offerBanners)
     }.collectAsStateWithLifecycle(initialValue = DefaultCatalog.offerBanners)
 
+    val liveQrLinks by remember(publicRepo) {
+        publicRepo?.observeQrLinks()?.catch { emit(emptyList()) }
+            ?: flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
     val liveStoreSettings by remember(publicRepo) {
         publicRepo?.observeStoreSettings()?.catch { emit(storeSettings) }
             ?: flowOf(storeSettings)
@@ -396,9 +407,11 @@ private fun GuestBazarShell(
     }
 
     BazarScaffoldShell(
+        behaviorUserKey = "guest",
         categories = liveCategories.ifEmpty { DefaultCatalog.categories },
         products = liveProducts.ifEmpty { DefaultCatalog.products },
         banners = liveBanners.ifEmpty { DefaultCatalog.offerBanners },
+        qrLinks = liveQrLinks,
         storeSettings = liveStoreSettings,
         productReviews = liveProductReviews,
         appReviews = liveAppReviews,
@@ -443,27 +456,34 @@ private fun GuestBazarShell(
         onToggleAdminMode = {},
         onSelectAdminSubTab = {},
         onSeedDefaultCatalog = {},
-        onAddCategory = { _, _, _ -> },
-        onUpdateCategory = { _, _, _ -> },
+        onAddCategory = { _, _, _, _, _ -> },
+        onUpdateCategory = { _, _, _, _, _ -> },
         onReorderCategory = { _, _ -> },
         onDeleteCategory = {},
-        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
         onReorderProduct = { _, _ -> },
         onDeleteProduct = {},
         onUpdateOrderStatus = { _, _ -> },
         onMarkOrderSeen = { _, _ -> },
+        onCreateManualOrder = { _, _, _, _, _, _, _, _, _, _, _ -> },
+        onUpdateOrderByAdmin = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
         onDeleteOrder = {},
-        onUpdateCustomer = { _, _, _, _, _ -> },
+        onCreateCustomer = { _, _, _, _, _, _ -> },
+        onUpdateCustomer = { _, _, _, _, _, _ -> },
         onMarkCustomerSeen = { _, _ -> },
         onDeleteCustomer = {},
         onSelectAdminThread = {},
         onSetThreadSeen = { _, _ -> },
+        onCreateOrUpdateThread = { _, _, _, _ -> },
+        onDeleteThread = {},
         onDeleteMessage = { _, _ -> },
         onSendCustomerMessage = { _, _, _, _, _ -> },
         onSendAdminMessage = { _, _, _, _, _, _, _, _ -> },
         onSaveStoreSettings = { _ -> },
         onSaveBanner = { _, _, _, _, _, _, _, _, _, _, _ -> },
         onDeleteBanner = {},
+        onSaveQrLink = { _, _, _, _, _, _, _, _, _ -> },
+        onDeleteQrLink = {},
         onGrantAdminAccess = { _, _ -> },
         onRevokeAdminAccess = {},
         onMarkCustomerThreadRead = {},
@@ -610,6 +630,7 @@ private fun AuthenticatedBazarShell(
     val categoriesState by viewModel.categoriesState.collectAsStateWithLifecycle()
     val productsState by viewModel.productsState.collectAsStateWithLifecycle()
     val bannersState by viewModel.bannersState.collectAsStateWithLifecycle()
+    val qrLinksState by viewModel.qrLinksState.collectAsStateWithLifecycle()
     val storeSettingsState by viewModel.storeSettingsState.collectAsStateWithLifecycle()
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
     val productReviewsState by viewModel.productReviewsState.collectAsStateWithLifecycle()
@@ -631,6 +652,7 @@ private fun AuthenticatedBazarShell(
     val categories = (categoriesState as? UiState.Success)?.data ?: DefaultCatalog.categories
     val products = (productsState as? UiState.Success)?.data ?: DefaultCatalog.products
     val banners = (bannersState as? UiState.Success)?.data ?: DefaultCatalog.offerBanners
+    val qrLinks = (qrLinksState as? UiState.Success)?.data ?: emptyList()
     val storeSettings = (storeSettingsState as? UiState.Success)?.data ?: initialStoreSettings
     val userProfile = (profileState as? UiState.Success)?.data
     val productReviews = (productReviewsState as? UiState.Success)?.data ?: emptyList()
@@ -647,9 +669,11 @@ private fun AuthenticatedBazarShell(
     val scope = rememberCoroutineScope()
 
     BazarScaffoldShell(
+        behaviorUserKey = user.uid,
         categories = categories,
         products = products,
         banners = banners,
+        qrLinks = qrLinks,
         storeSettings = storeSettings,
         productReviews = productReviews,
         appReviews = appReviews,
@@ -710,21 +734,27 @@ private fun AuthenticatedBazarShell(
         onToggleAdminMode = { viewModel.setAdminMode(it) },
         onSelectAdminSubTab = { adminSubTab = it },
         onSeedDefaultCatalog = { viewModel.seedDefaultCatalog() },
-        onAddCategory = { n, i, s -> viewModel.addCategory(n, i, s) },
-        onUpdateCategory = { id, n, i -> viewModel.updateCategory(id, n, i) },
+        onAddCategory = { n, i, s, pId, lvl -> viewModel.addCategory(n, i, s, pId, lvl) },
+        onUpdateCategory = { id, n, i, pId, lvl -> viewModel.updateCategory(id, n, i, pId, lvl) },
         onReorderCategory = { id, s -> viewModel.reorderCategory(id, s) },
         onDeleteCategory = { viewModel.deleteCategory(it) },
-        onSaveProduct = { id, n, cId, cName, subCat, sortOrd, price, uType, uLabel, minQ, stepQ, minUnit, imgK, b64, gallery, desc, ben, nut, stock, offerMinQ, offerDisc, offerLbl, onDone ->
+        onSaveProduct = { id, n, cId, cName, subCatId, subCat, subSubCatId, subSubCat, sortOrd, price, uType, uLabel, dispQty, dispUnit, dispLabel, minQ, stepQ, minUnit, imgK, b64, gallery, desc, ben, nut, stock, offerMinQ, offerDisc, offerLbl, onDone ->
             viewModel.saveProduct(
                 existingProductId = id,
                 name = n,
                 categoryId = cId,
                 categoryName = cName,
+                subCategoryId = subCatId,
                 subCategory = subCat,
+                subSubCategoryId = subSubCatId,
+                subSubCategory = subSubCat,
                 sortOrder = sortOrd,
                 pricePerBaseUnit = price,
                 unitType = uType,
                 unitLabel = uLabel,
+                displayPriceQuantity = dispQty,
+                displayPriceUnit = dispUnit,
+                displayPriceLabel = dispLabel,
                 minQuantity = minQ,
                 stepQuantity = stepQ,
                 minQuantityUnit = minUnit,
@@ -745,14 +775,52 @@ private fun AuthenticatedBazarShell(
         onDeleteProduct = { viewModel.deleteProduct(it) },
         onUpdateOrderStatus = { id, st -> viewModel.updateOrderStatus(id, st) },
         onMarkOrderSeen = { id, seen -> viewModel.markOrderSeen(id, seen) },
+        onCreateManualOrder = { cName, cPhone, dArea, addrNote, itemsSum, totalAmt, delFee, delText, payMethod, status, onDone ->
+            viewModel.createManualOrderByAdmin(
+                customerName = cName,
+                customerPhone = cPhone,
+                deliveryArea = dArea,
+                addressNote = addrNote,
+                itemsSummary = itemsSum,
+                totalAmount = totalAmt,
+                deliveryFeeAmount = delFee,
+                deliveryChargeText = delText,
+                paymentMethod = payMethod,
+                status = status,
+                onDone = onDone
+            )
+        },
+        onUpdateOrderByAdmin = { oId, cName, cPhone, dArea, addrNote, itemsSum, totalAmt, delFee, delText, payMethod, status, onDone ->
+            viewModel.updateOrderByAdmin(
+                orderId = oId,
+                customerName = cName,
+                customerPhone = cPhone,
+                deliveryArea = dArea,
+                addressNote = addrNote,
+                itemsSummary = itemsSum,
+                totalAmount = totalAmt,
+                deliveryFeeAmount = delFee,
+                deliveryChargeText = delText,
+                paymentMethod = payMethod,
+                status = status,
+                onDone = onDone
+            )
+        },
         onDeleteOrder = { viewModel.deleteOrder(it) },
-        onUpdateCustomer = { uid, name, phone, email, addr ->
-            viewModel.updateCustomerByAdmin(uid, name, phone, email, addr)
+        onCreateCustomer = { name, phone, email, area, addr, onDone ->
+            viewModel.createCustomerByAdmin(name, phone, email, area, addr, onDone)
+        },
+        onUpdateCustomer = { uid, name, phone, email, addr, area ->
+            viewModel.updateCustomerByAdmin(uid, name, phone, email, addr, area)
         },
         onMarkCustomerSeen = { uid, seen -> viewModel.markCustomerSeen(uid, seen) },
         onDeleteCustomer = { viewModel.deleteCustomerByAdmin(it) },
         onSelectAdminThread = { viewModel.selectAdminThread(it) },
         onSetThreadSeen = { tId, seen -> viewModel.setThreadSeenStatus(tId, seen) },
+        onCreateOrUpdateThread = { existingId, cName, cPhone, initMsg ->
+            viewModel.createOrUpdateThreadByAdmin(existingId, cName, cPhone, initMsg)
+        },
+        onDeleteThread = { viewModel.deleteThreadByAdmin(it) },
         onDeleteMessage = { tId, msgId -> viewModel.deleteMessage(tId, msgId) },
         onSendCustomerMessage = { type, text, b64, uri, mediaName ->
             val customerName = userProfile?.name?.ifBlank { user.displayName ?: "কাস্টমার" }
@@ -790,6 +858,10 @@ private fun AuthenticatedBazarShell(
             viewModel.saveBanner(id, t, s, b, img, b64, pId, acc, act, ord, done)
         },
         onDeleteBanner = { viewModel.deleteBanner(it) },
+        onSaveQrLink = { existingId, title, desc, url, b64, placement, active, sortOrd, done ->
+            viewModel.saveQrLink(existingId, title, desc, url, b64, placement, active, sortOrd, done)
+        },
+        onDeleteQrLink = { viewModel.deleteQrLink(it) },
         onGrantAdminAccess = { uid, em -> viewModel.grantAdminAccess(uid, em) },
         onRevokeAdminAccess = { viewModel.revokeAdminAccess(it) },
         onMarkCustomerThreadRead = { viewModel.markCustomerThreadRead() },
@@ -822,9 +894,11 @@ private fun AuthenticatedBazarShell(
 
 @Composable
 private fun BazarScaffoldShell(
+    behaviorUserKey: String,
     categories: List<Category>,
     products: List<Product>,
     banners: List<OfferBanner>,
+    qrLinks: List<QrLinkItem>,
     storeSettings: StoreSettings,
     productReviews: List<ProductReview>,
     appReviews: List<AppReview>,
@@ -863,24 +937,30 @@ private fun BazarScaffoldShell(
     onToggleAdminMode: (Boolean) -> Unit,
     onSelectAdminSubTab: (AdminSubTab) -> Unit,
     onSeedDefaultCatalog: () -> Unit,
-    onAddCategory: (String, String, Long) -> Unit,
-    onUpdateCategory: (String, String, String) -> Unit,
+    onAddCategory: (String, String, Long, String, Long) -> Unit,
+    onUpdateCategory: (String, String, String, String?, Long?) -> Unit,
     onReorderCategory: (String, Long) -> Unit,
     onDeleteCategory: (String) -> Unit,
     onSaveProduct: (
-        String?, String, String, String, String, Long, Double, String, String, Long, Long, String,
+        String?, String, String, String, String, String, String, String, Long,
+        Double, String, String, Long, String, String, Long, Long, String,
         String, String?, List<String>, String, String, String, Boolean, Long, Double, String, () -> Unit
     ) -> Unit,
     onReorderProduct: (String, Long) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onUpdateOrderStatus: (String, OrderStatus) -> Unit,
     onMarkOrderSeen: (String, Boolean) -> Unit,
+    onCreateManualOrder: (String, String, String, String, String, Double, Double, String, String, OrderStatus, () -> Unit) -> Unit,
+    onUpdateOrderByAdmin: (String, String, String, String, String, String, Double, Double, String, String, OrderStatus, () -> Unit) -> Unit,
     onDeleteOrder: (String) -> Unit,
-    onUpdateCustomer: (String, String, String, String, String) -> Unit,
+    onCreateCustomer: (String, String, String, String, String, () -> Unit) -> Unit,
+    onUpdateCustomer: (String, String, String, String, String, String) -> Unit,
     onMarkCustomerSeen: (String, Boolean) -> Unit,
     onDeleteCustomer: (String) -> Unit,
     onSelectAdminThread: (String?) -> Unit,
     onSetThreadSeen: (String, Boolean) -> Unit,
+    onCreateOrUpdateThread: (String?, String, String, String) -> Unit,
+    onDeleteThread: (String) -> Unit,
     onDeleteMessage: (String, String) -> Unit,
     onSendCustomerMessage: (MessageType, String, String?, String?, String?) -> Unit,
     onSendAdminMessage: (String, String, String, MessageType, String, String?, String?, String?) -> Unit,
@@ -889,6 +969,8 @@ private fun BazarScaffoldShell(
         String?, String, String, String, String, String?, String?, String, Boolean, Long, () -> Unit
     ) -> Unit,
     onDeleteBanner: (String) -> Unit,
+    onSaveQrLink: (String?, String, String, String, String?, String, Boolean, Long, () -> Unit) -> Unit,
+    onDeleteQrLink: (String) -> Unit,
     onGrantAdminAccess: (String, String) -> Unit,
     onRevokeAdminAccess: (String) -> Unit,
     onMarkCustomerThreadRead: () -> Unit,
@@ -920,11 +1002,45 @@ private fun BazarScaffoldShell(
     var updatePromptDismissed by remember { mutableStateOf(false) }
     var forceShowUpdateDialog by remember { mutableStateOf(false) }
 
+    var behaviorSnapshot by remember(behaviorUserKey) {
+        mutableStateOf(LocalCustomerBehaviorStore.loadSnapshot(context, behaviorUserKey))
+    }
+
     val sortedProducts = remember(products, storeSettings.productSortMode) {
         sortProducts(products, storeSettings.productSortMode)
     }
     val productRatings: Map<String, RatingSummary> = remember(productReviews) {
         computeProductRatingsMap(productReviews)
+    }
+    val sectionCopy = remember(storeSettings.sectionCopyJson) {
+        SectionCopyCodec.parseOrDefault(storeSettings.sectionCopyJson)
+    }
+    val sduiSections = remember(storeSettings.sduiLayoutJson) {
+        SduiEngine.parseOrDefault(storeSettings.sduiLayoutJson)
+    }
+    val personalizedSection = remember(sduiSections) {
+        sduiSections.firstOrNull { it.type == SduiSectionType.PERSONALIZED_FOR_YOU }
+    }
+    val personalizedBundle = remember(
+        behaviorSnapshot,
+        sortedProducts,
+        categories,
+        banners,
+        myOrders,
+        personalizedSection,
+        sectionCopy
+    ) {
+        CustomerIntentEngine.analyze(
+            snapshot = behaviorSnapshot,
+            products = sortedProducts,
+            categories = categories,
+            banners = banners,
+            myOrders = myOrders,
+            customHeadline = personalizedSection?.headline?.takeIf { it.isNotBlank() }
+                ?: sectionCopy.personalizedHeadline,
+            customDescription = personalizedSection?.description?.takeIf { it.isNotBlank() }
+                ?: sectionCopy.personalizedDescription
+        )
     }
     val visibleTabs = remember(
         storeSettings.showCategoriesTab,
@@ -1049,6 +1165,7 @@ private fun BazarScaffoldShell(
                         categories = categories,
                         products = products,
                         banners = banners,
+                        qrLinks = qrLinks,
                         storeSettings = storeSettings,
                         orders = adminOrders,
                         users = adminUsers,
@@ -1069,17 +1186,24 @@ private fun BazarScaffoldShell(
                         onDeleteProduct = onDeleteProduct,
                         onUpdateOrderStatus = onUpdateOrderStatus,
                         onMarkOrderSeen = onMarkOrderSeen,
+                        onCreateManualOrder = onCreateManualOrder,
+                        onUpdateOrderByAdmin = onUpdateOrderByAdmin,
                         onDeleteOrder = onDeleteOrder,
+                        onCreateCustomer = onCreateCustomer,
                         onUpdateCustomer = onUpdateCustomer,
                         onMarkCustomerSeen = onMarkCustomerSeen,
                         onDeleteCustomer = onDeleteCustomer,
                         onSelectThread = onSelectAdminThread,
                         onSetThreadSeen = onSetThreadSeen,
+                        onCreateOrUpdateThread = onCreateOrUpdateThread,
+                        onDeleteThread = onDeleteThread,
                         onDeleteMessage = onDeleteMessage,
                         onSendAdminMessage = onSendAdminMessage,
                         onSaveStoreSettings = onSaveStoreSettings,
                         onSaveBanner = onSaveBanner,
                         onDeleteBanner = onDeleteBanner,
+                        onSaveQrLink = onSaveQrLink,
+                        onDeleteQrLink = onDeleteQrLink,
                         onGrantAdminAccess = onGrantAdminAccess,
                         onRevokeAdminAccess = onRevokeAdminAccess,
                         onDeleteProductReview = onDeleteProductReview,
@@ -1096,6 +1220,9 @@ private fun BazarScaffoldShell(
                             cartItems = cartItems,
                             productRatings = productRatings,
                             appReviews = appReviews,
+                            sectionCopy = sectionCopy,
+                            personalizedBundle = personalizedBundle,
+                            qrLinks = qrLinks,
                             isAuthenticated = isAuthenticated,
                             defaultReviewerName = userProfile?.name?.ifBlank { defaultName } ?: savedCustomerInfo.name.ifBlank { defaultName },
                             selectedCategoryId = selectedCategoryId,
@@ -1105,11 +1232,55 @@ private fun BazarScaffoldShell(
                                     forceShowUpdateDialog = true
                                 }
                             },
-                            onSelectCategory = { selectedCategoryId = it },
-                            onProductClick = { detailProduct = it },
-                            onAddProduct = onAddCartProduct,
+                            onSelectCategory = { catId ->
+                                selectedCategoryId = catId
+                                behaviorSnapshot = LocalCustomerBehaviorStore.recordCategoryTap(
+                                    context,
+                                    behaviorUserKey,
+                                    catId
+                                )
+                            },
+                            onProductClick = { prod ->
+                                detailProduct = prod
+                                behaviorSnapshot = LocalCustomerBehaviorStore.recordProductView(
+                                    context,
+                                    behaviorUserKey,
+                                    prod.id
+                                )
+                            },
+                            onAddProduct = { prod ->
+                                onAddCartProduct(prod)
+                                behaviorSnapshot = LocalCustomerBehaviorStore.recordAddToCart(
+                                    context,
+                                    behaviorUserKey,
+                                    prod.id
+                                )
+                            },
                             onIncrement = onIncrementCart,
                             onDecrement = onDecrementCart,
+                            onTrackSearch = { query ->
+                                if (query.trim().length >= 2) {
+                                    behaviorSnapshot = LocalCustomerBehaviorStore.recordSearch(
+                                        context,
+                                        behaviorUserKey,
+                                        query
+                                    )
+                                }
+                            },
+                            onTrackCategory = { catId ->
+                                behaviorSnapshot = LocalCustomerBehaviorStore.recordCategoryTap(
+                                    context,
+                                    behaviorUserKey,
+                                    catId
+                                )
+                            },
+                            onTrackProductView = { prod ->
+                                behaviorSnapshot = LocalCustomerBehaviorStore.recordProductView(
+                                    context,
+                                    behaviorUserKey,
+                                    prod.id
+                                )
+                            },
                             onSubmitAppReview = onSubmitAppReview,
                             onPendingGuestAppReviewSubmit = onPendingGuestAppReviewSubmit,
                             onShowMessage = onShowMessage
@@ -1118,8 +1289,14 @@ private fun BazarScaffoldShell(
                         AppTab.CATEGORIES -> CategoriesScreen(
                             categories = categories,
                             products = sortedProducts,
+                            sectionCopy = sectionCopy,
                             onCategorySelected = { catId ->
                                 selectedCategoryId = catId
+                                behaviorSnapshot = LocalCustomerBehaviorStore.recordCategoryTap(
+                                    context,
+                                    behaviorUserKey,
+                                    catId
+                                )
                                 currentTab = AppTab.HOME
                             }
                         )
@@ -1133,6 +1310,8 @@ private fun BazarScaffoldShell(
                             defaultName = defaultName,
                             myOrders = myOrders,
                             productReviews = productReviews,
+                            sectionCopy = sectionCopy,
+                            qrLinks = qrLinks,
                             isBusy = isBusy,
                             onIncrement = onIncrementCart,
                             onDecrement = onDecrementCart,
@@ -1150,6 +1329,7 @@ private fun BazarScaffoldShell(
                         AppTab.MESSAGES -> CustomerInboxScreen(
                             isAuthenticated = isAuthenticated,
                             messages = activeMessages,
+                            sectionCopy = sectionCopy,
                             onSendMessage = onSendCustomerMessage,
                             onMarkRead = onMarkCustomerThreadRead,
                             onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
@@ -1167,6 +1347,8 @@ private fun BazarScaffoldShell(
                             myOrders = myOrders,
                             myReferralCount = myReferralCount,
                             appReviews = appReviews,
+                            sectionCopy = sectionCopy,
+                            qrLinks = qrLinks,
                             storeSettings = storeSettings,
                             isAdmin = isAdmin,
                             isAdminMode = isAdminMode,
@@ -1247,6 +1429,7 @@ private fun BazarScaffoldShell(
             }
             ProductDetailSheet(
                 product = activeDetail,
+                categories = categories,
                 initialCartQty = currentCartQty,
                 productReviews = reviewsForProduct,
                 ratingSummary = productRatings[activeDetail.id],
@@ -1254,6 +1437,13 @@ private fun BazarScaffoldShell(
                 onDismiss = { detailProduct = null },
                 onAddOrUpdateCart = { qty ->
                     onSetCartQuantity(activeDetail, qty)
+                    if (qty > 0) {
+                        behaviorSnapshot = LocalCustomerBehaviorStore.recordAddToCart(
+                            context,
+                            behaviorUserKey,
+                            activeDetail.id
+                        )
+                    }
                 }
             )
         }
