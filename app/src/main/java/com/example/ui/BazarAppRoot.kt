@@ -136,6 +136,8 @@ import com.example.data.model.UserProfile
 import com.example.data.model.computeProductRatingsMap
 import com.example.data.model.sortProducts
 import com.example.data.repository.BazarRepository
+import com.example.ui.components.CategoryMenuBarStrip
+import com.example.ui.components.CategoryMenuDrawerOverlay
 import com.example.ui.components.FloatingAlertBanner
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.CartCheckoutScreen
@@ -995,6 +997,7 @@ private fun BazarScaffoldShell(
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
     var detailProduct by remember { mutableStateOf<Product?>(null) }
+    var isCategoryDrawerOpen by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1081,7 +1084,11 @@ private fun BazarScaffoldShell(
         AppUpdateHelper.mergeUpdateInfo(storeUpdateInfo, githubUpdateInfo)
     }
 
-    if (currentTab != AppTab.HOME && !isAdminMode) {
+    LaunchedEffect(isAdminMode) {
+        if (isAdminMode) isCategoryDrawerOpen = false
+    }
+
+    if (currentTab != AppTab.HOME && !isAdminMode && !isCategoryDrawerOpen) {
         BackHandler { currentTab = AppTab.HOME }
     }
     if (isAdminMode) {
@@ -1090,20 +1097,40 @@ private fun BazarScaffoldShell(
 
     val adminUnreadTotal = remember(adminThreads) { adminThreads.sumOf { it.unreadByAdmin }.toInt() }
     val customerUnread = (myThread?.unreadByCustomer ?: 0L).toInt()
+    val selectedCategoryName = remember(categories, selectedCategoryId) {
+        categories.firstOrNull { it.id == selectedCategoryId }?.name
+    }
 
     BazarKorunTheme(storeSettings = storeSettings) {
-        Scaffold(
-            contentWindowInsets = WindowInsets.navigationBars,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                FullWidthBrandHeader(
-                    storeSettings = storeSettings,
-                    isAdmin = isAdmin,
-                    isAdminMode = isAdminMode,
-                    adminUnreadTotal = adminUnreadTotal,
-                    onToggleAdminMode = { onToggleAdminMode(!isAdminMode) }
-                )
-            },
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                contentWindowInsets = WindowInsets.navigationBars,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        FullWidthBrandHeader(
+                            storeSettings = storeSettings,
+                            isAdmin = isAdmin,
+                            isAdminMode = isAdminMode,
+                            adminUnreadTotal = adminUnreadTotal,
+                            onToggleAdminMode = { onToggleAdminMode(!isAdminMode) }
+                        )
+                        if (!isAdminMode) {
+                            CategoryMenuBarStrip(
+                                menuTitle = sectionCopy.categoriesScreenTitle.ifBlank { "পণ্য তালিকা" },
+                                selectedCategoryName = selectedCategoryName,
+                                cartCount = cartItems.size,
+                                onOpenDrawer = { isCategoryDrawerOpen = true },
+                                onOpenCart = {
+                                    isCategoryDrawerOpen = false
+                                    if (AppTab.CART in visibleTabs) {
+                                        currentTab = AppTab.CART
+                                    }
+                                }
+                            )
+                        }
+                    }
+                },
             bottomBar = {
                 if (!isAdminMode) {
                     NavigationBar {
@@ -1553,6 +1580,25 @@ private fun BazarScaffoldShell(
             LaunchAnnouncementPopup(
                 settings = storeSettings,
                 onDismiss = onDismissLaunchPopup
+            )
+        }
+
+            CategoryMenuDrawerOverlay(
+                visible = isCategoryDrawerOpen && !isAdminMode,
+                categories = categories,
+                products = sortedProducts,
+                selectedCategoryId = selectedCategoryId,
+                allCategoriesLabel = storeSettings.allCategoriesChipLabel.ifBlank { "সব পণ্য" },
+                onSelectCategory = { catId ->
+                    selectedCategoryId = catId
+                    behaviorSnapshot = LocalCustomerBehaviorStore.recordCategoryTap(
+                        context,
+                        behaviorUserKey,
+                        catId
+                    )
+                    currentTab = AppTab.HOME
+                },
+                onDismiss = { isCategoryDrawerOpen = false }
             )
         }
     }

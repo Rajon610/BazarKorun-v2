@@ -1333,6 +1333,9 @@ fun CategoriesScreen(
             val subCategories = remember(categories, category.id) {
                 CategoryTreeHelper.childrenOf(categories, category.id)
             }
+            val repProduct = remember(products, categories, category.id) {
+                products.firstOrNull { CategoryTreeHelper.productMatchesCategory(it, category.id, categories) }
+            }
             val isExpanded = category.id !in collapsedRootIds && subCategories.isNotEmpty()
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -1355,15 +1358,26 @@ fun CategoriesScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(54.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(MaterialTheme.colorScheme.primaryContainer)
                         ) {
-                            Icon(
-                                imageVector = categoryIconFor(category.iconKey),
-                                contentDescription = category.name,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp)
-                            )
+                            if (repProduct != null) {
+                                ProductThumbnail(
+                                    imageKey = repProduct.imageKey,
+                                    customImageBase64 = repProduct.customImageBase64,
+                                    contentDescription = category.name,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(14.dp))
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = categoryIconFor(category.iconKey),
+                                    contentDescription = category.name,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
