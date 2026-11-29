@@ -32,6 +32,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -39,14 +41,21 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -89,10 +98,13 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.DefaultCatalog
 import com.example.data.model.AdminRecord
+import com.example.data.model.AppReview
 import com.example.data.model.AppThemePreset
 import com.example.data.model.OfferBanner
 import com.example.data.model.PrepaymentWallet
 import com.example.data.model.Product
+import com.example.data.model.ProductReview
+import com.example.data.model.ProductSortMode
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.repository.BazarRepository
@@ -101,7 +113,12 @@ import com.example.ui.components.drawableResForKey
 import com.example.ui.theme.parseHexColorOrNull
 import com.example.util.MediaHelper
 import com.example.util.QrCodeGenerator
+import com.example.util.SduiActionType
+import com.example.util.SduiEngine
+import com.example.util.SduiSection
+import com.example.util.SduiSectionType
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -111,6 +128,8 @@ fun AdminControlsTab(
     products: List<Product>,
     users: List<UserProfile>,
     adminRecords: List<AdminRecord>,
+    productReviews: List<ProductReview> = emptyList(),
+    appReviews: List<AppReview> = emptyList(),
     isBusy: Boolean,
     onSaveStoreSettings: (StoreSettings) -> Unit,
     onSaveBanner: (
@@ -129,9 +148,14 @@ fun AdminControlsTab(
     onDeleteBanner: (String) -> Unit,
     onGrantAdminAccess: (uid: String, email: String) -> Unit,
     onRevokeAdminAccess: (uid: String) -> Unit,
+    onDeleteProductReview: (String) -> Unit = {},
+    onDeleteAppReview: (String) -> Unit = {},
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var draft by remember(storeSettings) {
         mutableStateOf(
             storeSettings.copy(
@@ -157,9 +181,30 @@ fun AdminControlsTab(
     var githubApkFileInput by remember { mutableStateOf("app-debug.apk") }
     var expandPaymentSection by remember { mutableStateOf(true) }
     var expandThemeSection by remember { mutableStateOf(true) }
-    var expandProfileSection by remember { mutableStateOf(true) }
+    var expandProfileSection by remember { mutableStateOf(false) }
     var expandUiTextSection by remember { mutableStateOf(false) }
+    var expandSduiSection by remember { mutableStateOf(false) }
+    var expandDeliverySection by remember { mutableStateOf(false) }
+    var expandSocialSection by remember { mutableStateOf(false) }
+    var expandPopupSection by remember { mutableStateOf(false) }
     var expandUpdateSection by remember { mutableStateOf(false) }
+    var showAddPromoDialog by remember { mutableStateOf(false) }
+
+    val popupImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val b64 = MediaHelper.compressGalleryImageToBase64(context, uri)
+                if (b64 != null) {
+                    draft = draft.copy(launchPopupImageBase64 = b64)
+                    onShowMessage("পপ-আপ ছবি যুক্ত হয়েছে")
+                } else {
+                    onShowMessage("ছবি বেশি বড়, অন্য ছবি দিন")
+                }
+            }
+        }
+    }
 
     var editingBanner by remember { mutableStateOf<OfferBanner?>(null) }
     var showBannerEditor by remember { mutableStateOf(false) }
@@ -208,7 +253,11 @@ fun AdminControlsTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (draft.shopOpen) "দোকান এখন খোলা আছে" else "দোকান সাময়িকভাবে বন্ধ",
+                                text = if (draft.shopOpen) {
+                                    draft.shopOpenLabel.ifBlank { "ডেলিভারি সার্ভিস চালু আছে" }
+                                } else {
+                                    "ডেলিভারি সার্ভিস সাময়িকভাবে বন্ধ"
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (draft.shopOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
@@ -229,6 +278,16 @@ fun AdminControlsTab(
                             modifier = Modifier.testTag("admin_shop_open_switch")
                         )
                     }
+
+                    OutlinedTextField(
+                        value = draft.shopOpenLabel,
+                        onValueChange = { draft = draft.copy(shopOpenLabel = it) },
+                        label = { Text("সার্ভিস চালু থাকার লেখা (স্ট্যাটাস)") },
+                        placeholder = { Text("ডেলিভারি সার্ভিস চালু আছে") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     OutlinedTextField(
                         value = draft.announcementText,
@@ -932,6 +991,574 @@ fun AdminControlsTab(
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    OutlinedTextField(
+                                        value = draft.savedInfoCardTitle,
+                                        onValueChange = { draft = draft.copy(savedInfoCardTitle = it) },
+                                        label = { Text("সেভ করা ঠিকানা কার্ডের শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.logoutButtonLabel,
+                                        onValueChange = { draft = draft.copy(logoutButtonLabel = it) },
+                                        label = { Text("লগ আউট বাটনের লেখা") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.appReviewsSectionTitle,
+                                        onValueChange = { draft = draft.copy(appReviewsSectionTitle = it) },
+                                        label = { Text("অ্যাপ রিভিউ সেকশনের শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.qrCustomTitle,
+                                        onValueChange = { draft = draft.copy(qrCustomTitle = it) },
+                                        label = { Text("QR ইনভাইট কার্ডের শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.qrCustomHint,
+                                        onValueChange = { draft = draft.copy(qrCustomHint = it) },
+                                        label = { Text("QR কোডের নিচের নির্দেশনা") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    HorizontalDivider()
+                                    Text(
+                                        text = "নিচের নেভিগেশন ট্যাবের নাম ও প্রদর্শন:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = draft.tabHomeLabel,
+                                            onValueChange = { draft = draft.copy(tabHomeLabel = it) },
+                                            label = { Text("হোম ট্যাব") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.tabCategoriesLabel,
+                                            onValueChange = { draft = draft.copy(tabCategoriesLabel = it) },
+                                            label = { Text("ক্যাটাগরি ট্যাব") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = draft.tabCartLabel,
+                                            onValueChange = { draft = draft.copy(tabCartLabel = it) },
+                                            label = { Text("কার্ট ট্যাব") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.tabMessagesLabel,
+                                            onValueChange = { draft = draft.copy(tabMessagesLabel = it) },
+                                            label = { Text("মেসেজ ট্যাব") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = draft.tabProfileLabel,
+                                        onValueChange = { draft = draft.copy(tabProfileLabel = it) },
+                                        label = { Text("প্রোফাইল ('আমি') ট্যাব") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    AdminToggleRow("নিচে 'ক্যাটাগরি' ট্যাব দেখান", draft.showCategoriesTab) {
+                                        draft = draft.copy(showCategoriesTab = it)
+                                    }
+                                    AdminToggleRow("নিচে 'কার্ট' ট্যাব দেখান", draft.showCartTab) {
+                                        draft = draft.copy(showCartTab = it)
+                                    }
+                                    AdminToggleRow("নিচে 'মেসেজ' ট্যাব দেখান", draft.showMessagesTab) {
+                                        draft = draft.copy(showMessagesTab = it)
+                                    }
+                                    AdminToggleRow("প্রোফাইলে 'আমার অর্ডারসমূহ' দেখান", draft.showProfileOrdersSection) {
+                                        draft = draft.copy(showProfileOrdersSection = it)
+                                    }
+                                    AdminToggleRow("প্রোফাইলে 'রেফার ও ইনভাইট' দেখান", draft.showReferralSection) {
+                                        draft = draft.copy(showReferralSection = it)
+                                    }
+                                    AdminToggleRow("সবজি কার্ডে স্টার রেটিং ব্যাজ দেখান", draft.showProductRatings) {
+                                        draft = draft.copy(showProductRatings = it)
+                                    }
+                                    AdminToggleRow("হোমে 'অ্যাপ রিভিউ' সেকশন দেখান", draft.showAppReviewsSection) {
+                                        draft = draft.copy(showAppReviewsSection = it)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Server-Driven UI (SDUI) Home Section Order & Show/Hide Manager
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_sdui_layout_section")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "SDUI হোম লেআউট ও সেকশন সাজানো",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandSduiSection = !expandSduiSection }) {
+                                    Icon(
+                                        imageVector = if (expandSduiSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "SDUI লেআউট"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandSduiSection) {
+                                val sections = remember(draft.sduiLayoutJson) {
+                                    SduiEngine.parseOrDefault(draft.sduiLayoutJson)
+                                }
+                                val commitSections: (List<SduiSection>) -> Unit = { updatedList ->
+                                    draft = draft.copy(sduiLayoutJson = SduiEngine.toJson(updatedList))
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "হোম স্ক্রিনের প্রতিটি সেকশন উপরে/নিচে নিন, লুকান অথবা নতুন প্রোমো কার্ড যোগ করুন:",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    sections.forEachIndexed { idx, sec ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "${idx + 1}. ${sec.title.ifBlank { sec.type.labelBn }}",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (sec.type == SduiSectionType.PROMO_CARD && sec.subtitle.isNotBlank()) {
+                                                        Text(
+                                                            text = sec.subtitle,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        if (idx > 0) {
+                                                            val copy = sections.toMutableList()
+                                                            val item = copy.removeAt(idx)
+                                                            copy.add(idx - 1, item)
+                                                            commitSections(copy)
+                                                        }
+                                                    },
+                                                    enabled = idx > 0,
+                                                    modifier = Modifier.size(34.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "উপরে নিন", modifier = Modifier.size(16.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        if (idx < sections.lastIndex) {
+                                                            val copy = sections.toMutableList()
+                                                            val item = copy.removeAt(idx)
+                                                            copy.add(idx + 1, item)
+                                                            commitSections(copy)
+                                                        }
+                                                    },
+                                                    enabled = idx < sections.lastIndex,
+                                                    modifier = Modifier.size(34.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "নিচে নিন", modifier = Modifier.size(16.dp))
+                                                }
+                                                Switch(
+                                                    checked = sec.visible,
+                                                    onCheckedChange = { vis ->
+                                                        commitSections(
+                                                            sections.mapIndexed { i, item ->
+                                                                if (i == idx) item.copy(visible = vis) else item
+                                                            }
+                                                        )
+                                                    }
+                                                )
+                                                if (sec.type == SduiSectionType.PROMO_CARD) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            commitSections(sections.filterIndexed { i, _ -> i != idx })
+                                                        },
+                                                        modifier = Modifier.size(34.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.Delete, contentDescription = "মুছুন", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Button(
+                                            onClick = { showAddPromoDialog = true },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("admin_add_sdui_promo_button")
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("নতুন প্রোমো কার্ড")
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                commitSections(SduiEngine.defaultLayout())
+                                                onShowMessage("ডিফল্ট লেআউট রিসেট হয়েছে (সেভ বাটনে চাপুন)")
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text("রিসেট")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Delivery Rules & Product Sort Mode
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_delivery_rules_section")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalShipping,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "ডেলিভারি চার্জ ও সবজি সাজানোর নিয়ম",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandDeliverySection = !expandDeliverySection }) {
+                                    Icon(
+                                        imageVector = if (expandDeliverySection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "ডেলিভারি নিয়ম"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandDeliverySection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = if (draft.deliveryFeeBdt > 0.0) draft.deliveryFeeBdt.roundToInt().toString() else "",
+                                            onValueChange = { raw ->
+                                                val v = raw.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
+                                                draft = draft.copy(deliveryFeeBdt = v)
+                                            },
+                                            label = { Text("ডেলিভারি চার্জ (৳)") },
+                                            placeholder = { Text("0 = ফ্রি") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = if (draft.freeDeliveryMinOrderBdt > 0.0) draft.freeDeliveryMinOrderBdt.roundToInt().toString() else "",
+                                            onValueChange = { raw ->
+                                                val v = raw.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
+                                                draft = draft.copy(freeDeliveryMinOrderBdt = v)
+                                            },
+                                            label = { Text("ফ্রি ডেলিভারি সীমা (৳)") },
+                                            placeholder = { Text("যেমন: 500") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = if (draft.minOrderAmountBdt > 0.0) draft.minOrderAmountBdt.roundToInt().toString() else "",
+                                        onValueChange = { raw ->
+                                            val v = raw.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
+                                            draft = draft.copy(minOrderAmountBdt = v)
+                                        },
+                                        label = { Text("সর্বনিম্ন অর্ডার পরিমাণ (৳) — 0 হলে কোনো শর্ত নেই") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    AdminToggleRow("কার্ট পেজে ডেলিভারি নিয়ম ব্যানার দেখান", draft.showCartDeliveryRuleBanner) {
+                                        draft = draft.copy(showCartDeliveryRuleBanner = it)
+                                    }
+                                    Text(
+                                        text = "প্রিভিউ: ${draft.adminDeliveryRuleSummary()}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    HorizontalDivider()
+                                    Text(
+                                        text = "সবজি সাজানোর ক্রম (Sorting):",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        ProductSortMode.entries.forEach { mode ->
+                                            FilterChip(
+                                                selected = ProductSortMode.fromKey(draft.productSortMode) == mode,
+                                                onClick = { draft = draft.copy(productSortMode = mode.key) },
+                                                label = { Text(mode.labelBn) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Social Media Links Section
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "সোশ্যাল মিডিয়া ও যোগাযোগ লিংক",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandSocialSection = !expandSocialSection }) {
+                                    Icon(
+                                        imageVector = if (expandSocialSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "সোশ্যাল লিংক"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandSocialSection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AdminToggleRow("হোম ও প্রোফাইলে সোশ্যাল বাটন দেখান", draft.showSocialLinks) {
+                                        draft = draft.copy(showSocialLinks = it)
+                                    }
+                                    OutlinedTextField(
+                                        value = draft.socialFacebookUrl,
+                                        onValueChange = { draft = draft.copy(socialFacebookUrl = it) },
+                                        label = { Text("Facebook পেজ / প্রোফাইল লিংক") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.socialWhatsAppNumber,
+                                        onValueChange = { draft = draft.copy(socialWhatsAppNumber = it) },
+                                        label = { Text("WhatsApp নাম্বার (যেমন: 017XXXXXXXX)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.socialYouTubeUrl,
+                                        onValueChange = { draft = draft.copy(socialYouTubeUrl = it) },
+                                        label = { Text("YouTube চ্যানেল লিংক") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.socialWebsiteUrl,
+                                        onValueChange = { draft = draft.copy(socialWebsiteUrl = it) },
+                                        label = { Text("ওয়েবসাইট লিংক (ঐচ্ছিক)") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Cold-Start Launch Popup Announcement Control
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "লঞ্চ পপ-আপ ব্যানার (অ্যাপ খুললেই)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandPopupSection = !expandPopupSection }) {
+                                    Icon(
+                                        imageVector = if (expandPopupSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "লঞ্চ পপ-আপ"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandPopupSection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AdminToggleRow("অ্যাপ চালুর সাথে সাথে পপ-আপ দেখান", draft.launchPopupEnabled) {
+                                        draft = draft.copy(launchPopupEnabled = it)
+                                    }
+                                    OutlinedTextField(
+                                        value = draft.launchPopupTitle,
+                                        onValueChange = { draft = draft.copy(launchPopupTitle = it) },
+                                        label = { Text("পপ-আপ শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.launchPopupMessage,
+                                        onValueChange = { draft = draft.copy(launchPopupMessage = it) },
+                                        label = { Text("পপ-আপ বার্তা") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.launchPopupCtaText,
+                                        onValueChange = { draft = draft.copy(launchPopupCtaText = it) },
+                                        label = { Text("বাটনের লেখা") },
+                                        placeholder = { Text("ঠিক আছে") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                popupImagePicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("পপ-আপ ছবি আপলোড")
+                                        }
+                                        if (!draft.launchPopupImageBase64.isNullOrBlank()) {
+                                            OutlinedButton(
+                                                onClick = { draft = draft.copy(launchPopupImageBase64 = null) },
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Text("ছবি মুছুন", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    }
+                                    val popupBmp = remember(draft.launchPopupImageBase64) {
+                                        MediaHelper.decodeBase64ToBitmap(draft.launchPopupImageBase64)
+                                    }
+                                    if (popupBmp != null) {
+                                        Image(
+                                            bitmap = popupBmp.asImageBitmap(),
+                                            contentDescription = "পপ-আপ ছবি প্রিভিউ",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(120.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1287,11 +1914,159 @@ fun AdminControlsTab(
             }
         }
 
+        // 4. Customer Reviews Moderation (Product Reviews & App Reviews)
+        item {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.RateReview,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "গ্রাহকের রিভিউ নিয়ন্ত্রণ (সবজি ${productReviews.size} • অ্যাপ ${appReviews.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (productReviews.isEmpty() && appReviews.isEmpty()) {
+                        Text(
+                            text = "এখনো কোনো গ্রাহক রিভিউ দেয়নি।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (appReviews.isNotEmpty()) {
+                        Text(
+                            text = "অ্যাপ রিভিউ (${appReviews.size}):",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        appReviews.take(12).forEach { rev ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = rev.reviewerName.ifBlank { "ক্রেতা" },
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Icon(Icons.Rounded.Star, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                text = " ${rev.rating}/5",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        if (rev.comment.isNotBlank()) {
+                                            Text(
+                                                text = rev.comment,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { onDeleteAppReview(rev.id) }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "অ্যাপ রিভিউ ডিলিট", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (productReviews.isNotEmpty()) {
+                        Text(
+                            text = "সবজির রিভিউ (${productReviews.size}):",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        productReviews.take(15).forEach { rev ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = "${rev.productName.ifBlank { rev.productId }} • ${rev.reviewerName.ifBlank { "ক্রেতা" }}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Icon(Icons.Rounded.Star, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                text = " ${rev.rating}/5",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        if (rev.comment.isNotBlank()) {
+                                            Text(
+                                                text = rev.comment,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { onDeleteProductReview(rev.id) }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "সবজি রিভিউ ডিলিট", tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             ApkShaFingerprintCard(onCopiedMessage = onShowMessage)
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+
+    if (showAddPromoDialog) {
+        SduiPromoCardDialog(
+            categories = products.map { it.categoryId to it.categoryName }.distinctBy { it.first },
+            products = products,
+            onDismiss = { showAddPromoDialog = false },
+            onAdd = { newCard ->
+                val current = SduiEngine.parseOrDefault(draft.sduiLayoutJson)
+                draft = draft.copy(sduiLayoutJson = SduiEngine.toJson(current + newCard))
+                showAddPromoDialog = false
+                onShowMessage("নতুন প্রোমো কার্ড যুক্ত হয়েছে (লাইভ করতে সেভ করুন)")
+            }
+        )
     }
 
     if (showBannerEditor) {
@@ -1557,6 +2332,156 @@ private fun HexColorField(
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
         modifier = modifier
+    )
+}
+
+@Composable
+private fun AdminToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SduiPromoCardDialog(
+    categories: List<Pair<String, String>>,
+    products: List<Product>,
+    onDismiss: () -> Unit,
+    onAdd: (SduiSection) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var subtitle by remember { mutableStateOf("") }
+    var badgeText by remember { mutableStateOf("বিশেষ অফার") }
+    var ctaText by remember { mutableStateOf("দেখুন") }
+    var accentHex by remember { mutableStateOf("#15803D") }
+    var actionType by remember { mutableStateOf(SduiActionType.NONE) }
+    var actionTarget by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("নতুন SDUI প্রোমো কার্ড", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("শিরোনাম *") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = subtitle,
+                    onValueChange = { subtitle = it },
+                    label = { Text("বিবরণ") },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = badgeText,
+                        onValueChange = { badgeText = it },
+                        label = { Text("ব্যাজ") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = ctaText,
+                        onValueChange = { ctaText = it },
+                        label = { Text("বাটন লেখা") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                HexColorField(
+                    value = accentHex,
+                    label = "কার্ডের রঙ (Hex)",
+                    onValueChange = { accentHex = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("কার্ডে ক্লিক করলে কী হবে?", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SduiActionType.entries.forEach { act ->
+                        FilterChip(
+                            selected = actionType == act,
+                            onClick = {
+                                actionType = act
+                                actionTarget = ""
+                            },
+                            label = { Text(act.labelBn) }
+                        )
+                    }
+                }
+                if (actionType == SduiActionType.FILTER_CATEGORY && categories.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        categories.forEach { (catId, catName) ->
+                            FilterChip(
+                                selected = actionTarget == catId,
+                                onClick = { actionTarget = catId },
+                                label = { Text(catName) }
+                            )
+                        }
+                    }
+                }
+                if (actionType == SduiActionType.OPEN_PRODUCT && products.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        products.take(8).forEach { prod ->
+                            FilterChip(
+                                selected = actionTarget == prod.id,
+                                onClick = { actionTarget = prod.id },
+                                label = { Text(prod.name) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (title.isNotBlank() || subtitle.isNotBlank()) {
+                        onAdd(
+                            SduiSection(
+                                id = "promo_${System.currentTimeMillis()}",
+                                type = SduiSectionType.PROMO_CARD,
+                                visible = true,
+                                title = title.trim(),
+                                subtitle = subtitle.trim(),
+                                badgeText = badgeText.trim(),
+                                ctaText = ctaText.trim(),
+                                accentHex = accentHex.trim(),
+                                actionType = actionType,
+                                actionTarget = actionTarget.trim()
+                            )
+                        )
+                    }
+                },
+                enabled = title.isNotBlank() || subtitle.isNotBlank()
+            ) {
+                Text("যোগ করুন")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("বাতিল") }
+        }
     )
 }
 

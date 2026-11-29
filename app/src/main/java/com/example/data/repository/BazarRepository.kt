@@ -6,6 +6,7 @@ import com.example.data.DefaultCatalog
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
 import com.example.data.model.AdminRecord
+import com.example.data.model.AppReview
 import com.example.data.model.CartItem
 import com.example.data.model.Category
 import com.example.data.model.ChatMessage
@@ -17,9 +18,12 @@ import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.model.PrepaymentWallet
 import com.example.data.model.Product
+import com.example.data.model.ProductReview
+import com.example.data.model.ProductSortMode
 import com.example.data.model.SenderRole
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
+import com.example.data.model.resolveReferralCode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -72,7 +76,6 @@ class BazarRepository(
     }
 
     fun observeCategories(): Flow<List<Category>> = flow {
-        requireUserId()
         val path = "categories"
         emitAll(
             db.collection(path)
@@ -92,7 +95,6 @@ class BazarRepository(
     }
 
     fun observeProducts(): Flow<List<Product>> = flow {
-        requireUserId()
         val path = "products"
         emitAll(
             db.collection(path)
@@ -102,7 +104,7 @@ class BazarRepository(
                     snapshot.toObjects(
                         Product::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                    ).sortedWith(compareBy<Product> { it.sortOrder }.thenByDescending { it.createdAt?.seconds ?: 0L })
                 }
                 .catch { error ->
                     logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
@@ -112,7 +114,6 @@ class BazarRepository(
     }
 
     fun observeBanners(): Flow<List<OfferBanner>> = flow {
-        requireUserId()
         val path = "banners"
         emitAll(
             db.collection(path)
@@ -132,7 +133,6 @@ class BazarRepository(
     }
 
     fun observeStoreSettings(): Flow<StoreSettings> = flow {
-        requireUserId()
         val path = "appSettings/store"
         emitAll(
             db.collection("appSettings").document("store")
@@ -149,6 +149,64 @@ class BazarRepository(
                 }
                 .catch { error ->
                     logStreamErrorIfAuthenticated(error, OperationType.GET, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeProductReviews(): Flow<List<ProductReview>> = flow {
+        val path = "productReviews"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("catalogScope", "public")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ProductReview::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeAppReviews(): Flow<List<AppReview>> = flow {
+        val path = "appReviews"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("catalogScope", "public")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        AppReview::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    fun observeMyReferralsCount(referralCode: String): Flow<Int> = flow {
+        requireUserId()
+        val cleanCode = referralCode.trim().uppercase()
+        if (cleanCode.length < 4) {
+            emit(0)
+            return@flow
+        }
+        val path = "referrals"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("referrerCode", cleanCode)
+                .snapshots()
+                .map { it.size() }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
                     throw error
                 }
         )
@@ -349,6 +407,7 @@ class BazarRepository(
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
             val existing = docRef.get().await()
+            val myCode = resolveReferralCode(uid, existing.getString("referralCode").orEmpty())
             if (existing.exists()) {
                 docRef.update(
                     mapOf(
@@ -356,6 +415,7 @@ class BazarRepository(
                         "phone" to cleanPhone,
                         "deliveryArea" to cleanArea,
                         "addressNote" to cleanAddress,
+                        "referralCode" to myCode,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -368,6 +428,9 @@ class BazarRepository(
                         "email" to email.take(100),
                         "deliveryArea" to cleanArea,
                         "addressNote" to cleanAddress,
+                        "referralCode" to myCode,
+                        "referredByCode" to "",
+                        "referralCount" to 0L,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -394,6 +457,7 @@ class BazarRepository(
             docPath = docRef.path
             val existing = docRef.get().await()
             val cleanPhone = phone.trim().ifBlank { auth.currentUser?.phoneNumber.orEmpty() }.take(20)
+            val myCode = resolveReferralCode(uid, existing.getString("referralCode").orEmpty())
             if (!existing.exists()) {
                 val fallbackName = displayName.trim()
                     .ifBlank { email.substringBefore('@').trim() }
@@ -408,17 +472,25 @@ class BazarRepository(
                         "email" to email.trim().take(100),
                         "deliveryArea" to "",
                         "addressNote" to "",
+                        "referralCode" to myCode,
+                        "referredByCode" to "",
+                        "referralCount" to 0L,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
-            } else if (cleanPhone.isNotBlank() && existing.getString("phone").isNullOrBlank()) {
-                docRef.update(
-                    mapOf(
-                        "phone" to cleanPhone,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            } else {
+                val patch = mutableMapOf<String, Any>()
+                if (cleanPhone.isNotBlank() && existing.getString("phone").isNullOrBlank()) {
+                    patch["phone"] = cleanPhone
+                }
+                if (existing.getString("referralCode").isNullOrBlank()) {
+                    patch["referralCode"] = myCode
+                }
+                if (patch.isNotEmpty()) {
+                    patch["updatedAt"] = FieldValue.serverTimestamp()
+                    docRef.update(patch).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -574,6 +646,35 @@ class BazarRepository(
                         "freeDeliveryMinOrderBdt" to defaults.freeDeliveryMinOrderBdt,
                         "minOrderAmountBdt" to defaults.minOrderAmountBdt,
                         "sduiLayoutJson" to defaults.sduiLayoutJson,
+                        "shopOpenLabel" to defaults.shopOpenLabel,
+                        "savedInfoCardTitle" to defaults.savedInfoCardTitle,
+                        "logoutButtonLabel" to defaults.logoutButtonLabel,
+                        "tabHomeLabel" to defaults.tabHomeLabel,
+                        "tabCategoriesLabel" to defaults.tabCategoriesLabel,
+                        "tabCartLabel" to defaults.tabCartLabel,
+                        "tabMessagesLabel" to defaults.tabMessagesLabel,
+                        "tabProfileLabel" to defaults.tabProfileLabel,
+                        "productSortMode" to defaults.productSortMode,
+                        "showProductRatings" to defaults.showProductRatings,
+                        "showAppReviewsSection" to defaults.showAppReviewsSection,
+                        "appReviewsSectionTitle" to defaults.appReviewsSectionTitle,
+                        "showCategoriesTab" to defaults.showCategoriesTab,
+                        "showCartTab" to defaults.showCartTab,
+                        "showMessagesTab" to defaults.showMessagesTab,
+                        "showCartDeliveryRuleBanner" to defaults.showCartDeliveryRuleBanner,
+                        "showProfileOrdersSection" to defaults.showProfileOrdersSection,
+                        "showReferralSection" to defaults.showReferralSection,
+                        "qrCustomTitle" to defaults.qrCustomTitle,
+                        "qrCustomHint" to defaults.qrCustomHint,
+                        "socialFacebookUrl" to defaults.socialFacebookUrl,
+                        "socialWhatsAppNumber" to defaults.socialWhatsAppNumber,
+                        "socialYouTubeUrl" to defaults.socialYouTubeUrl,
+                        "socialWebsiteUrl" to defaults.socialWebsiteUrl,
+                        "showSocialLinks" to defaults.showSocialLinks,
+                        "launchPopupEnabled" to defaults.launchPopupEnabled,
+                        "launchPopupTitle" to defaults.launchPopupTitle,
+                        "launchPopupMessage" to defaults.launchPopupMessage,
+                        "launchPopupCtaText" to defaults.launchPopupCtaText,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -643,6 +744,26 @@ class BazarRepository(
         }
     }
 
+    suspend fun updateCategorySortOrder(categoryId: String, sortOrder: Long): Result<Unit> {
+        val docPath = "categories/$categoryId"
+        return try {
+            requireUserId()
+            require(categoryId.isNotBlank()) { "Invalid categoryId" }
+            db.collection("categories").document(categoryId).update(
+                mapOf(
+                    "sortOrder" to sortOrder.coerceIn(0L, 1000L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteCategory(categoryId: String): Result<Unit> {
         val docPath = "categories/$categoryId"
         return try {
@@ -663,6 +784,8 @@ class BazarRepository(
         name: String,
         categoryId: String,
         categoryName: String,
+        subCategory: String = "",
+        sortOrder: Long = 0L,
         pricePerBaseUnit: Double,
         unitType: String,
         unitLabel: String,
@@ -671,6 +794,7 @@ class BazarRepository(
         minQuantityUnit: String,
         imageKey: String,
         customImageBase64: String?,
+        galleryImagesBase64: List<String> = emptyList(),
         description: String,
         benefits: String,
         nutrition: String,
@@ -688,6 +812,11 @@ class BazarRepository(
             require(pricePerBaseUnit > 0 && pricePerBaseUnit <= 100000) { "সঠিক দাম লিখুন" }
             val safeMin = minQuantity.coerceIn(1L, 10000L)
             val safeStep = stepQuantity.coerceIn(1L, 10000L)
+            val safeGallery = galleryImagesBase64
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it.length <= 210000 }
+                .distinct()
+                .take(4)
             val hasValidOffer = offerMinQuantity > 0L && offerDiscountAmount > 0.0
             val cleanOfferMin = if (hasValidOffer) offerMinQuantity.coerceIn(1L, 100000L) else null
             val cleanOfferDiscount = if (hasValidOffer) offerDiscountAmount.coerceIn(1.0, 100000.0) else null
@@ -697,6 +826,8 @@ class BazarRepository(
                 "name" to cleanName,
                 "categoryId" to categoryId,
                 "categoryName" to categoryName.trim().take(40).ifEmpty { "সবজি" },
+                "subCategory" to subCategory.trim().take(50),
+                "sortOrder" to sortOrder.coerceIn(0L, 10000L),
                 "pricePerBaseUnit" to pricePerBaseUnit,
                 "unitType" to unitType,
                 "unitLabel" to unitLabel.trim().take(20).ifEmpty { "কেজি" },
@@ -705,9 +836,10 @@ class BazarRepository(
                 "minQuantityUnit" to minQuantityUnit,
                 "imageKey" to imageKey.take(50).ifEmpty { "veg_roots" },
                 "customImageBase64" to customImageBase64?.takeIf { it.length <= 350000 },
-                "description" to description.trim().take(600).ifEmpty { "টাটকা ও ফ্রেশ সবজি।" },
-                "benefits" to benefits.trim().take(800).ifEmpty { "শরীরের জন্য অত্যন্ত উপকারী।" },
-                "nutrition" to nutrition.trim().take(500).ifEmpty { "ভিটামিন ও খনিজ সমৃদ্ধ।" },
+                "galleryImagesBase64" to safeGallery,
+                "description" to description.trim().take(800),
+                "benefits" to benefits.trim().take(800),
+                "nutrition" to nutrition.trim().take(500),
                 "inStock" to inStock,
                 "offerMinQuantity" to cleanOfferMin,
                 "offerDiscountAmount" to cleanOfferDiscount,
@@ -745,6 +877,26 @@ class BazarRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateProductSortOrder(productId: String, sortOrder: Long): Result<Unit> {
+        val docPath = "products/$productId"
+        return try {
+            requireUserId()
+            require(productId.isNotBlank()) { "Invalid productId" }
+            db.collection("products").document(productId).update(
+                mapOf(
+                    "sortOrder" to sortOrder.coerceIn(0L, 10000L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -1293,13 +1445,193 @@ class BazarRepository(
                 "freeDeliveryMinOrderBdt" to (settings.freeDeliveryMinOrderBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 500000.0) ?: 0.0),
                 "minOrderAmountBdt" to (settings.minOrderAmountBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 500000.0) ?: 0.0),
                 "sduiLayoutJson" to settings.sduiLayoutJson.trim().take(8000),
+                "shopOpenLabel" to settings.shopOpenLabel.trim().take(80).ifEmpty { "ডেলিভারি সার্ভিস চালু আছে" },
+                "savedInfoCardTitle" to settings.savedInfoCardTitle.trim().take(80).ifEmpty { "সংরক্ষিত কাস্টমার তথ্য" },
+                "logoutButtonLabel" to settings.logoutButtonLabel.trim().take(60).ifEmpty { "Logout (লগ আউট)" },
+                "tabHomeLabel" to settings.tabHomeLabel.trim().take(24).ifEmpty { "হোম" },
+                "tabCategoriesLabel" to settings.tabCategoriesLabel.trim().take(24).ifEmpty { "ক্যাটাগরি" },
+                "tabCartLabel" to settings.tabCartLabel.trim().take(24).ifEmpty { "কার্ট" },
+                "tabMessagesLabel" to settings.tabMessagesLabel.trim().take(24).ifEmpty { "মেসেজ" },
+                "tabProfileLabel" to settings.tabProfileLabel.trim().take(24).ifEmpty { "আমি" },
+                "productSortMode" to ProductSortMode.fromKey(settings.productSortMode).key,
+                "showProductRatings" to settings.showProductRatings,
+                "showAppReviewsSection" to settings.showAppReviewsSection,
+                "appReviewsSectionTitle" to settings.appReviewsSectionTitle.trim().take(60).ifEmpty { "বাজার করুন অ্যাপ রিভিউ" },
+                "showCategoriesTab" to settings.showCategoriesTab,
+                "showCartTab" to settings.showCartTab,
+                "showMessagesTab" to settings.showMessagesTab,
+                "showCartDeliveryRuleBanner" to settings.showCartDeliveryRuleBanner,
+                "showProfileOrdersSection" to settings.showProfileOrdersSection,
+                "showReferralSection" to settings.showReferralSection,
+                "qrCustomTitle" to settings.qrCustomTitle.trim().take(80).ifEmpty { "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)" },
+                "qrCustomHint" to settings.qrCustomHint.trim().take(180),
+                "socialFacebookUrl" to settings.socialFacebookUrl.trim().take(300),
+                "socialWhatsAppNumber" to settings.socialWhatsAppNumber.trim().take(30),
+                "socialYouTubeUrl" to settings.socialYouTubeUrl.trim().take(300),
+                "socialWebsiteUrl" to settings.socialWebsiteUrl.trim().take(300),
+                "showSocialLinks" to settings.showSocialLinks,
+                "launchPopupEnabled" to settings.launchPopupEnabled,
+                "launchPopupTitle" to settings.launchPopupTitle.trim().take(100),
+                "launchPopupMessage" to settings.launchPopupMessage.trim().take(400),
+                "launchPopupCtaText" to settings.launchPopupCtaText.trim().take(40).ifEmpty { "ঠিক আছে" },
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            val cleanPopupImg = settings.launchPopupImageBase64?.trim()?.takeIf { it.isNotEmpty() && it.length <= 300000 }
             val existing = docRef.get().await()
             if (existing.exists()) {
-                docRef.update(payload).await()
+                val updateMap = payload.toMutableMap()
+                updateMap["launchPopupImageBase64"] = cleanPopupImg ?: FieldValue.delete()
+                docRef.update(updateMap).await()
             } else {
-                docRef.set(payload).await()
+                val createMap = payload.toMutableMap()
+                if (cleanPopupImg != null) {
+                    createMap["launchPopupImageBase64"] = cleanPopupImg
+                }
+                docRef.set(createMap).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitProductReview(
+        orderId: String,
+        productId: String,
+        productName: String,
+        reviewerName: String,
+        rating: Int,
+        comment: String
+    ): Result<Unit> {
+        var docPath = "productReviews"
+        return try {
+            val uid = requireUserId()
+            val cleanOrderId = orderId.trim()
+            val cleanProductId = productId.trim()
+            val cleanName = reviewerName.trim().take(60).ifEmpty { "সম্মানিত ক্রেতা" }
+            val cleanProdName = productName.trim().take(80).ifEmpty { "সবজি" }
+            val safeRating = rating.coerceIn(1, 5)
+            val cleanComment = comment.trim().take(500)
+            require(cleanOrderId.isNotEmpty() && cleanProductId.isNotEmpty()) { "অর্ডার বা পণ্য খুঁজে পাওয়া যায়নি" }
+            val reviewId = "rev_${cleanOrderId}_${cleanProductId}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+            val docRef = db.collection("productReviews").document(reviewId)
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "productId" to cleanProductId,
+                    "productName" to cleanProdName,
+                    "orderId" to cleanOrderId,
+                    "userId" to uid,
+                    "reviewerName" to cleanName,
+                    "rating" to safeRating,
+                    "comment" to cleanComment,
+                    "catalogScope" to "public",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitAppReview(
+        reviewerName: String,
+        rating: Int,
+        comment: String
+    ): Result<Unit> {
+        var docPath = "appReviews"
+        return try {
+            val uid = requireUserId()
+            val cleanName = reviewerName.trim().take(60)
+            val cleanComment = comment.trim().take(500)
+            require(cleanName.isNotEmpty()) { "আপনার নাম লিখুন" }
+            require(cleanComment.isNotEmpty()) { "বাজার করুন সম্পর্কে আপনার মতামত লিখুন" }
+            val revId = newCleanId("apprev")
+            val docRef = db.collection("appReviews").document(revId)
+            docPath = docRef.path
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "reviewerName" to cleanName,
+                    "rating" to rating.coerceIn(1, 5),
+                    "comment" to cleanComment,
+                    "catalogScope" to "public",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteProductReview(reviewId: String): Result<Unit> {
+        val docPath = "productReviews/$reviewId"
+        return try {
+            requireUserId()
+            require(reviewId.isNotBlank()) { "Invalid reviewId" }
+            db.collection("productReviews").document(reviewId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAppReview(reviewId: String): Result<Unit> {
+        val docPath = "appReviews/$reviewId"
+        return try {
+            requireUserId()
+            require(reviewId.isNotBlank()) { "Invalid reviewId" }
+            db.collection("appReviews").document(reviewId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun redeemReferralCode(code: String): Result<Unit> {
+        var docPath = "referrals"
+        return try {
+            val uid = requireUserId()
+            val cleanCode = code.trim().uppercase().filter { it.isLetterOrDigit() }.take(20)
+            require(cleanCode.length >= 4) { "সঠিক রেফারেল কোড লিখুন" }
+            val myCode = resolveReferralCode(uid)
+            require(cleanCode != myCode) { "নিজের রেফারেল কোড ব্যবহার করা যাবে না" }
+            val refDoc = db.collection("referrals").document(uid)
+            docPath = refDoc.path
+            val existingRef = refDoc.get().await()
+            require(!existingRef.exists()) { "আপনি ইতিমধ্যে একটি রেফারেল কোড ব্যবহার করেছেন" }
+            refDoc.set(
+                mapOf(
+                    "refereeUid" to uid,
+                    "referrerCode" to cleanCode,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            val userRef = db.collection("users").document(uid)
+            if (userRef.get().await().exists()) {
+                userRef.update(
+                    mapOf(
+                        "referredByCode" to cleanCode,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

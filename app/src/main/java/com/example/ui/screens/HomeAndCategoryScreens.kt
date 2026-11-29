@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,6 +21,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,12 +56,18 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Verified
@@ -65,6 +76,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -72,6 +84,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -85,16 +98,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -104,23 +120,34 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.geometry.Offset
+import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.DefaultCatalog
+import com.example.data.auth.onGoogleSignInClicked
+import com.example.data.model.AppReview
 import com.example.data.model.CartItem
 import com.example.data.model.Category
 import com.example.data.model.OfferBanner
+import com.example.data.model.PendingAppReviewDraft
 import com.example.data.model.Product
+import com.example.data.model.ProductReview
+import com.example.data.model.RatingSummary
 import com.example.data.model.StoreSettings
 import com.example.data.model.formatTaka
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.VegetableProductCard
 import com.example.ui.components.categoryIconFor
 import com.example.ui.components.drawableResForKey
+import com.example.ui.theme.parseHexColorOrNull
 import com.example.util.AppUpdateInfo
 import com.example.util.MediaHelper
+import com.example.util.SduiActionType
+import com.example.util.SduiEngine
+import com.example.util.SduiSectionType
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     categories: List<Category>,
@@ -129,6 +156,10 @@ fun HomeScreen(
     storeSettings: StoreSettings,
     cartItems: List<CartItem>,
     selectedCategoryId: String?,
+    productRatings: Map<String, RatingSummary> = emptyMap(),
+    appReviews: List<AppReview> = emptyList(),
+    isAuthenticated: Boolean = false,
+    defaultReviewerName: String = "",
     updateInfo: AppUpdateInfo? = null,
     onUpdateAppClick: () -> Unit = {},
     onSelectCategory: (String?) -> Unit,
@@ -136,13 +167,21 @@ fun HomeScreen(
     onAddProduct: (Product) -> Unit,
     onIncrement: (String) -> Unit,
     onDecrement: (String) -> Unit,
+    onSubmitAppReview: (reviewerName: String, rating: Int, comment: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
+    onPendingGuestAppReviewSubmit: (PendingAppReviewDraft) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var showNoticeDialog by remember { mutableStateOf(false) }
+    var showAppReviewDialog by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
     val cartQtyMap = remember(cartItems) {
         cartItems.associate { it.product.id to it.quantity }
+    }
+    val sduiSections = remember(storeSettings.sduiLayoutJson) {
+        SduiEngine.parseOrDefault(storeSettings.sduiLayoutJson)
     }
 
     val trimmedQuery = if (storeSettings.showSearchBar) searchQuery.trim() else ""
@@ -225,303 +264,450 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                if (updateInfo?.isUpdateAvailable == true) {
-                    item(span = { GridItemSpan(columns) }) {
-                        Surface(
-                            onClick = onUpdateAppClick,
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .testTag("home_in_app_update_banner")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SystemUpdate,
-                                        contentDescription = "অ্যাপ আপডেট",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
+                sduiSections.filter { it.visible }.forEach { section ->
+                    when (section.type) {
+                        SduiSectionType.UPDATE_BANNER -> {
+                            if (updateInfo?.isUpdateAvailable == true) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    Surface(
+                                        onClick = onUpdateAppClick,
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 52.dp)
+                                            .testTag("home_in_app_update_banner")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.SystemUpdate,
+                                                    contentDescription = "অ্যাপ আপডেট",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column {
+                                                    Text(
+                                                        text = "নতুন অ্যাপ আপডেট (v${updateInfo.latestVersionName})",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        text = updateInfo.releaseNotes.ifBlank {
+                                                            "ট্যাপ করে সরাসরি নতুন ভার্সন ডাউনলোড ও আপডেট করুন"
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = MaterialTheme.colorScheme.primary
+                                            ) {
+                                                Text(
+                                                    text = "আপডেট",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SduiSectionType.SHOP_STATUS -> {
+                            if (!storeSettings.shopOpen) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Storefront,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = storeSettings.shopClosedMessage.ifBlank {
+                                                    "দোকান সাময়িকভাবে বন্ধ আছে — শীঘ্রই ডেলিভারি শুরু হবে"
+                                                },
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SduiSectionType.OFFER_BANNERS -> {
+                            if (trimmedQuery.isBlank() && storeSettings.showOfferBanners) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    HeroBannerSlideshow(
+                                        banners = banners,
+                                        onBannerClick = { banner ->
+                                            val linked = banner.linkedProductId?.let { id ->
+                                                products.firstOrNull { it.id == id }
+                                            }
+                                            if (linked != null) {
+                                                onProductClick(linked)
+                                            }
+                                        }
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = "নতুন অ্যাপ আপডেট (v${updateInfo.latestVersionName})",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            fontWeight = FontWeight.Bold
+                                }
+                            }
+                        }
+
+                        SduiSectionType.CATEGORIES -> {
+                            item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    item {
+                                        FilterChip(
+                                            selected = selectedCategoryId == null,
+                                            onClick = { onSelectCategory(null) },
+                                            label = { Text(storeSettings.allCategoriesChipLabel.ifBlank { "সব সবজি" }) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            modifier = Modifier.testTag("filter_all_categories")
                                         )
-                                        Text(
-                                            text = updateInfo.releaseNotes.ifBlank {
-                                                "ট্যাপ করে সরাসরি নতুন ভার্সন ডাউনলোড ও আপডেট করুন"
+                                    }
+                                    items(categories, key = { it.id }) { cat ->
+                                        FilterChip(
+                                            selected = selectedCategoryId == cat.id,
+                                            onClick = {
+                                                onSelectCategory(if (selectedCategoryId == cat.id) null else cat.id)
                                             },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = categoryIconFor(cat.iconKey),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            },
+                                            label = { Text(cat.name) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+                                            ),
+                                            modifier = Modifier.testTag("filter_cat_${cat.id}")
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.primary
-                                ) {
-                                    Text(
-                                        text = "আপডেট",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
                             }
                         }
-                    }
-                }
 
-                if (!storeSettings.shopOpen) {
-                    item(span = { GridItemSpan(columns) }) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Storefront,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = storeSettings.shopClosedMessage.ifBlank {
-                                        "দোকান সাময়িকভাবে বন্ধ আছে — শীঘ্রই ডেলিভারি শুরু হবে"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (trimmedQuery.isBlank() && storeSettings.showOfferBanners) {
-                    item(span = { GridItemSpan(columns) }) {
-                        HeroBannerSlideshow(
-                            banners = banners,
-                            onBannerClick = { banner ->
-                                val linked = banner.linkedProductId?.let { id ->
-                                    products.firstOrNull { it.id == id }
-                                }
-                                if (linked != null) {
-                                    onProductClick(linked)
-                                }
-                            }
-                        )
-                    }
-                } else if (trimmedQuery.isNotBlank()) {
-                    item(span = { GridItemSpan(columns) }) {
-                        Text(
-                            text = "\"$trimmedQuery\" — ${filteredProducts.size} টি সবজি পাওয়া গেছে",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(vertical = 2.dp)
-                        )
-                    }
-                }
-
-            item(span = { GridItemSpan(columns) }) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item {
-                        FilterChip(
-                            selected = selectedCategoryId == null,
-                            onClick = { onSelectCategory(null) },
-                            label = { Text(storeSettings.allCategoriesChipLabel.ifBlank { "সব সবজি" }) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier.testTag("filter_all_categories")
-                        )
-                    }
-                    items(categories, key = { it.id }) { cat ->
-                        FilterChip(
-                            selected = selectedCategoryId == cat.id,
-                            onClick = {
-                                onSelectCategory(if (selectedCategoryId == cat.id) null else cat.id)
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = categoryIconFor(cat.iconKey),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text(cat.name) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            modifier = Modifier.testTag("filter_cat_${cat.id}")
-                        )
-                    }
-                }
-            }
-
-            if (storeSettings.showNoticeBanner && storeSettings.announcementText.isNotBlank() && trimmedQuery.isBlank()) {
-                item(span = { GridItemSpan(columns) }) {
-                    Surface(
-                        onClick = { showNoticeDialog = true },
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF14181E),
-                        border = BorderStroke(1.dp, Color(0xFFF0B90B).copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("home_middle_notice_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color(0xFFF0B90B).copy(alpha = 0.18f),
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Campaign,
-                                            contentDescription = "নোটিশ",
-                                            tint = Color(0xFFF0B90B),
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                        SduiSectionType.NOTICE_BANNER -> {
+                            if (storeSettings.showNoticeBanner && storeSettings.announcementText.isNotBlank() && trimmedQuery.isBlank()) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    Surface(
+                                        onClick = { showNoticeDialog = true },
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = Color(0xFF14181E),
+                                        border = BorderStroke(1.dp, Color(0xFFF0B90B).copy(alpha = 0.55f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("home_middle_notice_button")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = Color(0xFFF0B90B).copy(alpha = 0.18f),
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Campaign,
+                                                            contentDescription = "নোটিশ",
+                                                            tint = Color(0xFFF0B90B),
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column {
+                                                    Text(
+                                                        text = storeSettings.noticeTitle.ifBlank { "দোকানের নোটিশ ও ডেলিভারি তথ্য" },
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = Color(0xFFF0B90B),
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        text = storeSettings.announcementText,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color.White.copy(alpha = 0.82f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Color(0xFFF0B90B)
+                                            ) {
+                                                Text(
+                                                    text = "দেখুন",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF0B0E11),
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
+                            }
+                        }
+
+                        SduiSectionType.PRODUCTS_HEADER -> {
+                            if (storeSettings.homeProductsTitle.isNotBlank()) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = storeSettings.homeProductsTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Text(
+                                                text = storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SduiSectionType.PRODUCTS_GRID -> {
+                            if (trimmedQuery.isNotBlank()) {
+                                item(key = "search_summary_${section.id}", span = { GridItemSpan(columns) }) {
                                     Text(
-                                        text = storeSettings.noticeTitle.ifBlank { "দোকানের নোটিশ ও ডেলিভারি তথ্য" },
+                                        text = "\"$trimmedQuery\" — ${filteredProducts.size} টি সবজি পাওয়া গেছে",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = Color(0xFFF0B90B),
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = storeSettings.announcementText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.82f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(vertical = 2.dp)
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xFFF0B90B)
-                            ) {
-                                Text(
-                                    text = "দেখুন",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF0B0E11),
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                            if (filteredProducts.isEmpty()) {
+                                item(key = "empty_${section.id}", span = { GridItemSpan(columns) }) {
+                                    Card(
+                                        shape = RoundedCornerShape(20.dp),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surface
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 24.dp)
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ShoppingBag,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(48.dp)
+                                            )
+                                            Text(
+                                                text = "কোনো সবজি পাওয়া যায়নি",
+                                                style = MaterialTheme.typography.titleMedium
+                                            )
+                                            Text(
+                                                text = "অন্য ক্যাটাগরি নির্বাচন করুন বা সার্চ পরিবর্তন করুন",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(filteredProducts, key = { it.id }) { product ->
+                                    VegetableProductCard(
+                                        product = product,
+                                        cartQuantity = cartQtyMap[product.id] ?: 0,
+                                        ratingSummary = productRatings[product.id],
+                                        showRatingBadge = storeSettings.showProductRatings,
+                                        onCardClick = { onProductClick(product) },
+                                        onAddClick = { onAddProduct(product) },
+                                        onIncrement = { onIncrement(product.id) },
+                                        onDecrement = { onDecrement(product.id) }
+                                    )
+                                }
+                            }
+                        }
+
+                        SduiSectionType.APP_REVIEWS -> {
+                            if (storeSettings.showAppReviewsSection && trimmedQuery.isBlank()) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    HomeAppReviewsSection(
+                                        title = storeSettings.appReviewsSectionTitle.ifBlank { "বাজার করুন অ্যাপ রিভিউ" },
+                                        appReviews = appReviews,
+                                        onWriteReviewClick = { showAppReviewDialog = true }
+                                    )
+                                }
+                            }
+                        }
+
+                        SduiSectionType.PROMO_CARD -> {
+                            if (trimmedQuery.isBlank()) {
+                                item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
+                                    val accentColor = parseHexColorOrNull(section.accentHex) ?: MaterialTheme.colorScheme.primary
+                                    Surface(
+                                        onClick = {
+                                            when (section.actionType) {
+                                                SduiActionType.FILTER_CATEGORY -> {
+                                                    if (section.actionTarget.isNotBlank()) {
+                                                        onSelectCategory(section.actionTarget)
+                                                    }
+                                                }
+                                                SduiActionType.OPEN_PRODUCT -> {
+                                                    products.firstOrNull { it.id == section.actionTarget }?.let(onProductClick)
+                                                }
+                                                SduiActionType.OPEN_NOTICE -> showNoticeDialog = true
+                                                SduiActionType.OPEN_UPDATE -> onUpdateAppClick()
+                                                SduiActionType.NONE -> Unit
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = accentColor.copy(alpha = 0.12f),
+                                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.padding(14.dp)
+                                        ) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                if (section.badgeText.isNotBlank()) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = accentColor
+                                                    ) {
+                                                        Text(
+                                                            text = section.badgeText,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                if (section.title.isNotBlank()) {
+                                                    Text(
+                                                        text = section.title,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                                if (section.subtitle.isNotBlank()) {
+                                                    Text(
+                                                        text = section.subtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            if (section.ctaText.isNotBlank()) {
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = accentColor
+                                                ) {
+                                                    Text(
+                                                        text = section.ctaText,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (storeSettings.homeProductsTitle.isNotBlank()) {
-                item(span = { GridItemSpan(columns) }) {
-                    Text(
-                        text = storeSettings.homeProductsTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-            }
-
-            if (filteredProducts.isEmpty()) {
-                item(span = { GridItemSpan(columns) }) {
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp)
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ShoppingBag,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Text(
-                                text = "কোনো সবজি পাওয়া যায়নি",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = "অন্য ক্যাটাগরি নির্বাচন করুন বা সার্চ পরিবর্তন করুন",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                if (storeSettings.showSocialLinks && storeSettings.hasAnySocialLink() && trimmedQuery.isBlank()) {
+                    item(key = "home_social_links", span = { GridItemSpan(columns) }) {
+                        SocialLinksStripCard(
+                            storeSettings = storeSettings,
+                            onError = { onShowMessage(it) }
+                        )
                     }
                 }
-            } else {
-                items(filteredProducts, key = { it.id }) { product ->
-                    VegetableProductCard(
-                        product = product,
-                        cartQuantity = cartQtyMap[product.id] ?: 0,
-                        onCardClick = { onProductClick(product) },
-                        onAddClick = { onAddProduct(product) },
-                        onIncrement = { onIncrement(product.id) },
-                        onDecrement = { onDecrement(product.id) }
-                    )
+
+                item(span = { GridItemSpan(columns) }) {
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
-
-            item(span = { GridItemSpan(columns) }) {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
         }
     }
 
@@ -548,7 +734,11 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodyLarge
                     )
                     Text(
-                        text = if (storeSettings.shopOpen) "দোকান এখন খোলা আছে এবং অর্ডার গ্রহণ চলছে।" else "দোকান সাময়িকভাবে বন্ধ আছে।",
+                        text = if (storeSettings.shopOpen) {
+                            storeSettings.shopOpenLabel.ifBlank { "ডেলিভারি সার্ভিস চালু আছে" }
+                        } else {
+                            storeSettings.shopClosedMessage.ifBlank { "দোকান সাময়িকভাবে বন্ধ আছে।" }
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (storeSettings.shopOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.SemiBold
@@ -560,6 +750,22 @@ fun HomeScreen(
                     Text("ঠিক আছে")
                 }
             }
+        )
+    }
+
+    if (showAppReviewDialog) {
+        AppReviewComposerDialog(
+            isAuthenticated = isAuthenticated,
+            defaultReviewerName = defaultReviewerName,
+            onDismiss = { showAppReviewDialog = false },
+            onSubmitAuthenticated = { rName, rating, comment, onDone ->
+                onSubmitAppReview(rName, rating, comment) {
+                    showAppReviewDialog = false
+                    onDone()
+                }
+            },
+            onPendingGuestDraft = onPendingGuestAppReviewSubmit,
+            onShowMessage = onShowMessage
         )
     }
 }
@@ -879,6 +1085,9 @@ fun CategoriesScreen(
 fun ProductDetailSheet(
     product: Product,
     initialCartQty: Int,
+    productReviews: List<ProductReview> = emptyList(),
+    ratingSummary: RatingSummary? = null,
+    showRatings: Boolean = true,
     onDismiss: () -> Unit,
     onAddOrUpdateCart: (Int) -> Unit
 ) {
@@ -889,6 +1098,10 @@ fun ProductDetailSheet(
     var selectedQty by remember(product.id, initialCartQty) {
         mutableIntStateOf(if (initialCartQty >= minQty) initialCartQty else minQty)
     }
+    val galleryImages = remember(product.id, product.customImageBase64, product.galleryImagesBase64) {
+        product.allImagesBase64()
+    }
+    val pagerState = rememberPagerState(pageCount = { galleryImages.size.coerceAtLeast(1) })
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -909,25 +1122,94 @@ fun ProductDetailSheet(
                     .height(220.dp)
                     .clip(RoundedCornerShape(24.dp))
             ) {
-                ProductThumbnail(
-                    imageKey = product.imageKey,
-                    customImageBase64 = product.customImageBase64,
-                    contentDescription = product.name,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primary,
+                if (galleryImages.isEmpty()) {
+                    ProductThumbnail(
+                        imageKey = product.imageKey,
+                        customImageBase64 = null,
+                        contentDescription = product.name,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        ProductThumbnail(
+                            imageKey = product.imageKey,
+                            customImageBase64 = galleryImages.getOrNull(page),
+                            contentDescription = "${product.name} ছবি ${page + 1}",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(12.dp)
                 ) {
-                    Text(
-                        text = product.categoryName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            text = product.categoryName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    if (product.subCategory.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondary
+                        ) {
+                            Text(
+                                text = product.subCategory,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (galleryImages.size > 1) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xB3000000),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "${pagerState.currentPage + 1}/${galleryImages.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
+                    ) {
+                        repeat(galleryImages.size) { index ->
+                            val selected = pagerState.currentPage == index
+                            Box(
+                                modifier = Modifier
+                                    .height(6.dp)
+                                    .width(if (selected) 18.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) Color.White else Color.White.copy(alpha = 0.45f)
+                                    )
+                            )
+                        }
+                    }
                 }
             }
 
@@ -942,12 +1224,34 @@ fun ProductDetailSheet(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = product.minQuantityBadge(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = product.minQuantityBadge(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (showRatings && ratingSummary != null && ratingSummary.count > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = Color(0xFFF59E0B),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = "${ratingSummary.average} (${ratingSummary.count} রিভিউ)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -1068,24 +1372,103 @@ fun ProductDetailSheet(
                 }
             }
 
-            DetailInfoSection(
-                icon = Icons.Rounded.Verified,
-                title = "গুণাগুণ",
-                body = product.description,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            DetailInfoSection(
-                icon = Icons.Rounded.Favorite,
-                title = "স্বাস্থ্য উপকারিতা",
-                body = product.benefits,
-                tint = MaterialTheme.colorScheme.secondary
-            )
-            DetailInfoSection(
-                icon = Icons.Rounded.Science,
-                title = "পুষ্টি উপাদান",
-                body = product.nutrition,
-                tint = Color(0xFF0284C7)
-            )
+            if (product.description.isNotBlank()) {
+                DetailInfoSection(
+                    icon = Icons.Rounded.Verified,
+                    title = "গুণাগুণ",
+                    body = product.description,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (product.benefits.isNotBlank()) {
+                DetailInfoSection(
+                    icon = Icons.Rounded.Favorite,
+                    title = "স্বাস্থ্য উপকারিতা",
+                    body = product.benefits,
+                    tint = MaterialTheme.colorScheme.secondary
+                )
+            }
+            if (product.nutrition.isNotBlank()) {
+                DetailInfoSection(
+                    icon = Icons.Rounded.Science,
+                    title = "পুষ্টি উপাদান",
+                    body = product.nutrition,
+                    tint = Color(0xFF0284C7)
+                )
+            }
+
+            if (showRatings) {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "কাস্টমার রিভিউ (${productReviews.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (ratingSummary != null && ratingSummary.count > 0) {
+                                Text(
+                                    text = "★ ${ratingSummary.average}/5",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFFD97706),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        if (productReviews.isEmpty()) {
+                            Text(
+                                text = "এখনো কোনো রিভিউ নেই। ডেলিভারি সম্পন্ন হলে আপনার অর্ডার তালিকা থেকে রিভিউ দিতে পারবেন।",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            productReviews.take(10).forEach { review ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(10.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = review.reviewerName.ifBlank { "সম্মানিত ক্রেতা" },
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            StarRatingRow(rating = review.rating, starSize = 14)
+                                        }
+                                        if (review.comment.isNotBlank()) {
+                                            Text(
+                                                text = review.comment,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Button(
                 onClick = {
@@ -1113,6 +1496,340 @@ fun ProductDetailSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HomeAppReviewsSection(
+    title: String,
+    appReviews: List<AppReview>,
+    onWriteReviewClick: () -> Unit
+) {
+    val avgRating = remember(appReviews) {
+        if (appReviews.isEmpty()) 0.0
+        else ((appReviews.map { it.rating }.average() * 10.0).toInt() / 10.0)
+    }
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_app_reviews_section")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (appReviews.isEmpty()) {
+                            "প্রথম রিভিউটি আপনিই দিন!"
+                        } else {
+                            "★ $avgRating (${appReviews.size} জন কাস্টমার রিভিউ)"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                OutlinedButton(
+                    onClick = onWriteReviewClick,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("home_write_app_review_button")
+                ) {
+                    Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("রিভিউ দিন")
+                }
+            }
+            if (appReviews.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(appReviews.take(12), key = { it.id }) { rev ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                            modifier = Modifier.width(220.dp)
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = rev.reviewerName.ifBlank { "সম্মানিত ক্রেতা" },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    StarRatingRow(rating = rev.rating, starSize = 13)
+                                }
+                                if (rev.comment.isNotBlank()) {
+                                    Text(
+                                        text = rev.comment,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StarRatingRow(rating: Int, starSize: Int = 16) {
+    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+        for (i in 1..5) {
+            Icon(
+                imageVector = if (i <= rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = null,
+                tint = if (i <= rating) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
+                modifier = Modifier.size(starSize.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun AppReviewComposerDialog(
+    isAuthenticated: Boolean,
+    defaultReviewerName: String,
+    onDismiss: () -> Unit,
+    onSubmitAuthenticated: (reviewerName: String, rating: Int, comment: String, onDone: () -> Unit) -> Unit,
+    onPendingGuestDraft: (PendingAppReviewDraft) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var reviewerName by remember(defaultReviewerName) { mutableStateOf(defaultReviewerName) }
+    var rating by remember { mutableIntStateOf(5) }
+    var comment by remember { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Rounded.RateReview, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        },
+        title = {
+            Text("বাজার করুন অ্যাপ রিভিউ", fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = reviewerName,
+                    onValueChange = { reviewerName = it },
+                    label = { Text("আপনার নাম *") },
+                    placeholder = { Text("আপনার নাম টাইপ করুন") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("app_review_name_input")
+                )
+                Text("রেটিং দিন:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (i in 1..5) {
+                        IconButton(
+                            onClick = { rating = i },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = if (i <= rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = "$i স্টার",
+                                tint = if (i <= rating) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it },
+                    label = { Text("আপনার মতামত (ঐচ্ছিক)") },
+                    placeholder = { Text("বাজার করুন অ্যাপ সম্পর্কে কিছু লিখুন...") },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("app_review_comment_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanName = reviewerName.trim()
+                    if (cleanName.isEmpty()) {
+                        onShowMessage("আপনার নাম টাইপ করুন")
+                    } else if (isAuthenticated) {
+                        isSubmitting = true
+                        onSubmitAuthenticated(cleanName, rating, comment.trim()) {
+                            isSubmitting = false
+                        }
+                    } else {
+                        isSubmitting = true
+                        onPendingGuestDraft(
+                            PendingAppReviewDraft(
+                                reviewerName = cleanName,
+                                rating = rating,
+                                comment = comment.trim()
+                            )
+                        )
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isSubmitting = false
+                                onDismiss()
+                            },
+                            onAuthError = { err ->
+                                isSubmitting = false
+                                onShowMessage(err)
+                            },
+                            scope = scope,
+                            onAuthCancelled = {
+                                isSubmitting = false
+                                onShowMessage("রিভিউ জমা দিতে Google যাচাই সম্পন্ন হয়নি")
+                            }
+                        )
+                    }
+                },
+                enabled = !isSubmitting,
+                modifier = Modifier.testTag("app_review_submit_button")
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                    Text("জমা দিন")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("বাতিল") }
+        }
+    )
+}
+
+fun StoreSettings.hasAnySocialLink(): Boolean =
+    socialFacebookUrl.isNotBlank() ||
+        socialWhatsAppNumber.isNotBlank() ||
+        socialYouTubeUrl.isNotBlank() ||
+        socialWebsiteUrl.isNotBlank()
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SocialLinksStripCard(
+    storeSettings: StoreSettings,
+    onError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(14.dp)
+        ) {
+            Text(
+                text = "আমাদের সাথে যুক্ত থাকুন",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (storeSettings.socialFacebookUrl.isNotBlank()) {
+                    SocialLinkChip(
+                        label = "Facebook",
+                        icon = Icons.Rounded.Public,
+                        onClick = { openExternalSocialUri(context, storeSettings.socialFacebookUrl, onError) }
+                    )
+                }
+                if (storeSettings.socialWhatsAppNumber.isNotBlank()) {
+                    val waDigits = storeSettings.socialWhatsAppNumber.filter { it.isDigit() }
+                    val waUrl = if (waDigits.startsWith("88")) "https://wa.me/$waDigits" else "https://wa.me/88$waDigits"
+                    SocialLinkChip(
+                        label = "WhatsApp",
+                        icon = Icons.Rounded.Verified,
+                        onClick = { openExternalSocialUri(context, waUrl, onError) }
+                    )
+                }
+                if (storeSettings.socialYouTubeUrl.isNotBlank()) {
+                    SocialLinkChip(
+                        label = "YouTube",
+                        icon = Icons.Rounded.PlayCircle,
+                        onClick = { openExternalSocialUri(context, storeSettings.socialYouTubeUrl, onError) }
+                    )
+                }
+                if (storeSettings.socialWebsiteUrl.isNotBlank()) {
+                    SocialLinkChip(
+                        label = "Website",
+                        icon = Icons.Rounded.Language,
+                        onClick = { openExternalSocialUri(context, storeSettings.socialWebsiteUrl, onError) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocialLinkChip(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(label, maxLines = 1)
+    }
+}
+
+private fun openExternalSocialUri(context: Context, rawUrl: String, onError: (String) -> Unit) {
+    val clean = rawUrl.trim()
+    val url = if (clean.startsWith("http://", true) || clean.startsWith("https://", true)) clean else "https://$clean"
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }.onFailure {
+        onError("লিঙ্ক খোলা যায়নি")
     }
 }
 

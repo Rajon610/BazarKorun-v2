@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
@@ -35,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,9 +62,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.Order
 import com.example.data.model.UserProfile
+import com.example.data.model.resolveReferralCode
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminCustomersTab(
     users: List<UserProfile>,
@@ -73,6 +79,7 @@ fun AdminCustomersTab(
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
+    var filterMode by remember { mutableStateOf("all") }
     var editingCustomer by remember { mutableStateOf<UserProfile?>(null) }
     var deletingCustomer by remember { mutableStateOf<UserProfile?>(null) }
 
@@ -80,15 +87,31 @@ fun AdminCustomersTab(
         orders.groupingBy { it.userId }.eachCount()
     }
 
-    val filteredUsers = remember(users, query) {
+    val referralCountByCode = remember(users) {
+        users.mapNotNull { it.referredByCode.trim().uppercase().takeIf { c -> c.isNotBlank() } }
+            .groupingBy { it }
+            .eachCount()
+    }
+
+    val filteredUsers = remember(users, query, filterMode) {
         val clean = query.trim().lowercase()
-        if (clean.isEmpty()) users
-        else users.filter { user ->
-            user.name.lowercase().contains(clean) ||
+        users.filter { user ->
+            val matchesQuery = clean.isEmpty() ||
+                user.name.lowercase().contains(clean) ||
                 user.phone.lowercase().contains(clean) ||
                 user.email.lowercase().contains(clean) ||
                 user.deliveryArea.lowercase().contains(clean) ||
-                user.addressNote.lowercase().contains(clean)
+                user.addressNote.lowercase().contains(clean) ||
+                user.referralCode.lowercase().contains(clean) ||
+                user.referredByCode.lowercase().contains(clean)
+
+            val matchesFilter = when (filterMode) {
+                "unseen" -> !user.seenByAdmin
+                "has_address" -> user.deliveryArea.isNotBlank() || user.addressNote.isNotBlank()
+                "has_referral" -> user.referredByCode.isNotBlank() || user.referralCount > 0L
+                else -> true
+            }
+            matchesQuery && matchesFilter
         }
     }
 
@@ -138,7 +161,7 @@ fun AdminCustomersTab(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("নাম, মোবাইল, ইমেইল বা ঠিকানা দিয়ে খুঁজুন...") },
+                    placeholder = { Text("নাম, মোবাইল, ইমেইল, ঠিকানা বা রেফার কোড...") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -153,6 +176,24 @@ fun AdminCustomersTab(
                         .fillMaxWidth()
                         .testTag("admin_customers_search")
                 )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        "all" to "সব (${users.size})",
+                        "unseen" to "নতুন (${users.count { !it.seenByAdmin }})",
+                        "has_address" to "ঠিকানা যুক্ত",
+                        "has_referral" to "রেফারেল যুক্ত"
+                    ).forEach { (key, label) ->
+                        FilterChip(
+                            selected = filterMode == key,
+                            onClick = { filterMode = key },
+                            label = { Text(label) }
+                        )
+                    }
+                }
             }
         }
 
@@ -300,6 +341,19 @@ fun AdminCustomersTab(
                             icon = Icons.Rounded.LocationOn,
                             text = fullAddress.ifBlank { "ঠিকানা যুক্ত করা হয়নি" },
                             muted = fullAddress.isBlank()
+                        )
+
+                        val myCode = resolveReferralCode(uid, user.referralCode)
+                        val refCount = maxOf(user.referralCount.toInt(), referralCountByCode[myCode] ?: 0)
+                        val refSummary = buildString {
+                            append("রেফার কোড: $myCode")
+                            if (refCount > 0) append(" • $refCount জন জয়েন করেছে")
+                            if (user.referredByCode.isNotBlank()) append(" • রেফার্ড: ${user.referredByCode}")
+                        }
+                        CustomerInfoLine(
+                            icon = Icons.Rounded.CardGiftcard,
+                            text = refSummary,
+                            muted = refCount == 0 && user.referredByCode.isBlank()
                         )
 
                         if (uid.isNotBlank()) {

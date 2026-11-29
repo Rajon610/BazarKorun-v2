@@ -26,7 +26,12 @@ object MediaHelper {
         )
     }
 
-    suspend fun compressImageToBase64(context: Context, uri: Uri, maxBytes: Int = 220_000): String? =
+    suspend fun compressImageToBase64(
+        context: Context,
+        uri: Uri,
+        maxBytes: Int = 220_000,
+        maxDim: Int = 640
+    ): String? =
         withContext(Dispatchers.IO) {
             try {
                 val input = context.contentResolver.openInputStream(uri) ?: return@withContext null
@@ -34,7 +39,6 @@ object MediaHelper {
                 input.close()
                 if (original == null) return@withContext null
 
-                val maxDim = 640
                 val ratio = minOf(
                     maxDim.toFloat() / original.width.coerceAtLeast(1),
                     maxDim.toFloat() / original.height.coerceAtLeast(1),
@@ -61,6 +65,9 @@ object MediaHelper {
                 null
             }
         }
+
+    suspend fun compressGalleryImageToBase64(context: Context, uri: Uri, maxBytes: Int = 140_000): String? =
+        compressImageToBase64(context = context, uri = uri, maxBytes = maxBytes, maxDim = 520)
 
     fun decodeBase64ToBitmap(base64: String?): Bitmap? {
         if (base64.isNullOrBlank()) return null

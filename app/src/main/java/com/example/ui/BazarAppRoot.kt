@@ -31,8 +31,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -40,8 +44,10 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Person
@@ -53,6 +59,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -69,12 +76,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -84,6 +93,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -104,6 +114,7 @@ import com.example.data.local.LocalCustomerPrefs
 import com.example.data.local.LocalStoreConfigCache
 import com.example.data.local.SavedCustomerInfo
 import com.example.data.model.AdminRecord
+import com.example.data.model.AppReview
 import com.example.data.model.CartItem
 import com.example.data.model.Category
 import com.example.data.model.ChatMessage
@@ -112,11 +123,16 @@ import com.example.data.model.MessageType
 import com.example.data.model.OfferBanner
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
+import com.example.data.model.PendingAppReviewDraft
 import com.example.data.model.PendingOrderDraft
 import com.example.data.model.Product
+import com.example.data.model.ProductReview
+import com.example.data.model.RatingSummary
 import com.example.data.model.SenderRole
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
+import com.example.data.model.computeProductRatingsMap
+import com.example.data.model.sortProducts
 import com.example.data.repository.BazarRepository
 import com.example.ui.components.FloatingAlertBanner
 import com.example.ui.screens.AdminPanelScreen
@@ -133,6 +149,7 @@ import com.example.ui.theme.BinanceObsidian
 import com.example.ui.theme.parseHexColorOrNull
 import com.example.util.AppUpdateHelper
 import com.example.util.AppUpdateInfo
+import com.example.util.MediaHelper
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -140,6 +157,8 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 @Composable
@@ -160,10 +179,12 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
         pendingAdminLogin = pending
     }
     var pendingOrderDraft by remember { mutableStateOf<PendingOrderDraft?>(null) }
+    var pendingAppReviewDraft by remember { mutableStateOf<PendingAppReviewDraft?>(null) }
     var savedCustomerInfo by remember(context) { mutableStateOf(LocalCustomerPrefs.load(context)) }
     var cachedStoreSettings by remember(context) {
         mutableStateOf(LocalStoreConfigCache.loadStoreSettings(context))
     }
+    var hasDismissedLaunchPopupThisSession by rememberSaveable { mutableStateOf(false) }
 
     val saveLocalCustomerInfo: (SavedCustomerInfo) -> Unit = { info ->
         LocalCustomerPrefs.save(context, info)
@@ -212,14 +233,22 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
             GuestBazarShell(
                 cartController = cartController,
                 storeSettings = cachedStoreSettings,
+                onStoreSettingsCached = {
+                    cachedStoreSettings = it
+                    LocalStoreConfigCache.saveStoreSettings(context.applicationContext, it)
+                },
                 savedCustomerInfo = savedCustomerInfo,
                 onSaveLocalCustomerInfo = saveLocalCustomerInfo,
                 onClearLocalCustomerInfo = clearLocalCustomerInfo,
                 onPendingGuestOrderSubmit = { pendingOrderDraft = it },
+                onPendingGuestAppReviewSubmit = { pendingAppReviewDraft = it },
                 onAdminSignInRequested = { setPendingAdminLogin(true) },
                 onSwitchAdminAccount = switchAdminAccount,
                 externalMessage = authSwitchError,
-                onClearExternalMessage = { authSwitchError = null }
+                onClearExternalMessage = { authSwitchError = null },
+                hasFinishedSplash = !showLaunchBrand,
+                hasDismissedLaunchPopup = hasDismissedLaunchPopupThisSession,
+                onDismissLaunchPopup = { hasDismissedLaunchPopupThisSession = true }
             )
         } else {
             val currentUser by resolvedAuth.authStateFlow()
@@ -243,14 +272,22 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
                 GuestBazarShell(
                     cartController = cartController,
                     storeSettings = cachedStoreSettings,
+                    onStoreSettingsCached = {
+                        cachedStoreSettings = it
+                        LocalStoreConfigCache.saveStoreSettings(context.applicationContext, it)
+                    },
                     savedCustomerInfo = savedCustomerInfo,
                     onSaveLocalCustomerInfo = saveLocalCustomerInfo,
                     onClearLocalCustomerInfo = clearLocalCustomerInfo,
                     onPendingGuestOrderSubmit = { pendingOrderDraft = it },
+                    onPendingGuestAppReviewSubmit = { pendingAppReviewDraft = it },
                     onAdminSignInRequested = { setPendingAdminLogin(true) },
                     onSwitchAdminAccount = switchAdminAccount,
                     externalMessage = authSwitchError,
-                    onClearExternalMessage = { authSwitchError = null }
+                    onClearExternalMessage = { authSwitchError = null },
+                    hasFinishedSplash = !showLaunchBrand,
+                    hasDismissedLaunchPopup = hasDismissedLaunchPopupThisSession,
+                    onDismissLaunchPopup = { hasDismissedLaunchPopupThisSession = true }
                 )
             } else {
                 key(user.uid) {
@@ -264,11 +301,17 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
                         onClearLocalCustomerInfo = clearLocalCustomerInfo,
                         pendingAdminLogin = pendingAdminLogin,
                         pendingOrderDraft = pendingOrderDraft,
+                        pendingAppReviewDraft = pendingAppReviewDraft,
                         onClearPendingAdminLogin = { setPendingAdminLogin(false) },
                         onClearPendingOrderDraft = { pendingOrderDraft = null },
+                        onClearPendingAppReviewDraft = { pendingAppReviewDraft = null },
                         onPendingGuestOrderSubmit = { pendingOrderDraft = it },
+                        onPendingGuestAppReviewSubmit = { pendingAppReviewDraft = it },
                         onAdminSignInRequested = { setPendingAdminLogin(true) },
-                        onSwitchAdminAccount = switchAdminAccount
+                        onSwitchAdminAccount = switchAdminAccount,
+                        hasFinishedSplash = !showLaunchBrand,
+                        hasDismissedLaunchPopup = hasDismissedLaunchPopupThisSession,
+                        onDismissLaunchPopup = { hasDismissedLaunchPopupThisSession = true }
                     )
                 }
             }
@@ -285,18 +328,65 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
 private fun GuestBazarShell(
     cartController: CartController,
     storeSettings: StoreSettings,
+    onStoreSettingsCached: (StoreSettings) -> Unit,
     savedCustomerInfo: SavedCustomerInfo,
     onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onClearLocalCustomerInfo: () -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
+    onPendingGuestAppReviewSubmit: (PendingAppReviewDraft) -> Unit,
     onAdminSignInRequested: () -> Unit,
     onSwitchAdminAccount: (Boolean) -> Unit,
     externalMessage: String?,
-    onClearExternalMessage: () -> Unit
+    onClearExternalMessage: () -> Unit,
+    hasFinishedSplash: Boolean,
+    hasDismissedLaunchPopup: Boolean,
+    onDismissLaunchPopup: () -> Unit
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val cartItems by cartController.cartItems.collectAsStateWithLifecycle()
+
+    val publicRepo = remember(context) {
+        if (FirebaseApp.getApps(context).isNotEmpty()) {
+            val dbId = context.applicationContext.getString(R.string.firestore_database_id)
+            BazarRepository(FirebaseFirestore.getInstance(dbId))
+        } else null
+    }
+
+    val liveCategories by remember(publicRepo) {
+        publicRepo?.observeCategories()?.catch { emit(DefaultCatalog.categories) }
+            ?: flowOf(DefaultCatalog.categories)
+    }.collectAsStateWithLifecycle(initialValue = DefaultCatalog.categories)
+
+    val liveProducts by remember(publicRepo) {
+        publicRepo?.observeProducts()?.catch { emit(DefaultCatalog.products) }
+            ?: flowOf(DefaultCatalog.products)
+    }.collectAsStateWithLifecycle(initialValue = DefaultCatalog.products)
+
+    val liveBanners by remember(publicRepo) {
+        publicRepo?.observeBanners()?.catch { emit(DefaultCatalog.offerBanners) }
+            ?: flowOf(DefaultCatalog.offerBanners)
+    }.collectAsStateWithLifecycle(initialValue = DefaultCatalog.offerBanners)
+
+    val liveStoreSettings by remember(publicRepo) {
+        publicRepo?.observeStoreSettings()?.catch { emit(storeSettings) }
+            ?: flowOf(storeSettings)
+    }.collectAsStateWithLifecycle(initialValue = storeSettings)
+
+    val liveProductReviews by remember(publicRepo) {
+        publicRepo?.observeProductReviews()?.catch { emit(emptyList()) }
+            ?: flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val liveAppReviews by remember(publicRepo) {
+        publicRepo?.observeAppReviews()?.catch { emit(emptyList()) }
+            ?: flowOf(emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    LaunchedEffect(liveStoreSettings) {
+        onStoreSettingsCached(liveStoreSettings)
+    }
 
     LaunchedEffect(externalMessage) {
         if (!externalMessage.isNullOrBlank()) {
@@ -306,10 +396,13 @@ private fun GuestBazarShell(
     }
 
     BazarScaffoldShell(
-        categories = DefaultCatalog.categories,
-        products = DefaultCatalog.products,
-        banners = DefaultCatalog.offerBanners,
-        storeSettings = storeSettings,
+        categories = liveCategories.ifEmpty { DefaultCatalog.categories },
+        products = liveProducts.ifEmpty { DefaultCatalog.products },
+        banners = liveBanners.ifEmpty { DefaultCatalog.offerBanners },
+        storeSettings = liveStoreSettings,
+        productReviews = liveProductReviews,
+        appReviews = liveAppReviews,
+        myReferralCount = 0,
         cartItems = cartItems,
         isAuthenticated = false,
         userEmail = "",
@@ -352,8 +445,10 @@ private fun GuestBazarShell(
         onSeedDefaultCatalog = {},
         onAddCategory = { _, _, _ -> },
         onUpdateCategory = { _, _, _ -> },
+        onReorderCategory = { _, _ -> },
         onDeleteCategory = {},
-        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        onReorderProduct = { _, _ -> },
         onDeleteProduct = {},
         onUpdateOrderStatus = { _, _ -> },
         onMarkOrderSeen = { _, _ -> },
@@ -377,9 +472,18 @@ private fun GuestBazarShell(
         onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
         onClearLocalCustomerInfo = onClearLocalCustomerInfo,
         onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
+        onPendingGuestAppReviewSubmit = onPendingGuestAppReviewSubmit,
+        onSubmitProductReview = { _, _, _, _, _, _, _ -> },
+        onSubmitAppReview = { _, _, _, _ -> },
+        onDeleteProductReview = {},
+        onDeleteAppReview = {},
+        onRedeemReferralCode = {},
         onAdminSignInRequested = onAdminSignInRequested,
         onSwitchAdminAccount = onSwitchAdminAccount,
-        onOpenAdminControls = {}
+        onOpenAdminControls = {},
+        hasFinishedSplash = hasFinishedSplash,
+        hasDismissedLaunchPopup = hasDismissedLaunchPopup,
+        onDismissLaunchPopup = onDismissLaunchPopup
     )
 }
 
@@ -394,11 +498,17 @@ private fun AuthenticatedBazarShell(
     onClearLocalCustomerInfo: () -> Unit,
     pendingAdminLogin: Boolean,
     pendingOrderDraft: PendingOrderDraft?,
+    pendingAppReviewDraft: PendingAppReviewDraft?,
     onClearPendingAdminLogin: () -> Unit,
     onClearPendingOrderDraft: () -> Unit,
+    onClearPendingAppReviewDraft: () -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
+    onPendingGuestAppReviewSubmit: (PendingAppReviewDraft) -> Unit,
     onAdminSignInRequested: () -> Unit,
-    onSwitchAdminAccount: (Boolean) -> Unit
+    onSwitchAdminAccount: (Boolean) -> Unit,
+    hasFinishedSplash: Boolean,
+    hasDismissedLaunchPopup: Boolean,
+    onDismissLaunchPopup: () -> Unit
 ) {
     val context = LocalContext.current
     val viewModel: BazarViewModel = viewModel(
@@ -445,7 +555,7 @@ private fun AuthenticatedBazarShell(
     val isAdminMode by viewModel.isAdminMode.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(user.uid, pendingOrderDraft) {
+    LaunchedEffect(user.uid, pendingOrderDraft, pendingAppReviewDraft) {
         val draft = pendingOrderDraft
         if (draft != null) {
             viewModel.placeOrder(
@@ -468,6 +578,16 @@ private fun AuthenticatedBazarShell(
             viewModel.ensureUserProfileOnLogin(
                 savedCustomerInfo.phone.ifBlank { user.phoneNumber ?: "" }
             )
+        }
+        val reviewDraft = pendingAppReviewDraft
+        if (reviewDraft != null) {
+            viewModel.submitAppReview(
+                reviewerName = reviewDraft.reviewerName,
+                rating = reviewDraft.rating,
+                comment = reviewDraft.comment,
+                onDone = {}
+            )
+            onClearPendingAppReviewDraft()
         }
     }
     LaunchedEffect(pendingAdminLogin, isAdminResolved, isAdmin) {
@@ -492,6 +612,9 @@ private fun AuthenticatedBazarShell(
     val bannersState by viewModel.bannersState.collectAsStateWithLifecycle()
     val storeSettingsState by viewModel.storeSettingsState.collectAsStateWithLifecycle()
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
+    val productReviewsState by viewModel.productReviewsState.collectAsStateWithLifecycle()
+    val appReviewsState by viewModel.appReviewsState.collectAsStateWithLifecycle()
+    val myReferralCount by viewModel.myReferralCountState.collectAsStateWithLifecycle()
     val myOrdersState by viewModel.myOrdersState.collectAsStateWithLifecycle()
     val myThreadState by viewModel.myThreadState.collectAsStateWithLifecycle()
     val adminOrdersState by viewModel.adminOrdersState.collectAsStateWithLifecycle()
@@ -510,6 +633,8 @@ private fun AuthenticatedBazarShell(
     val banners = (bannersState as? UiState.Success)?.data ?: DefaultCatalog.offerBanners
     val storeSettings = (storeSettingsState as? UiState.Success)?.data ?: initialStoreSettings
     val userProfile = (profileState as? UiState.Success)?.data
+    val productReviews = (productReviewsState as? UiState.Success)?.data ?: emptyList()
+    val appReviews = (appReviewsState as? UiState.Success)?.data ?: emptyList()
     val myOrders = (myOrdersState as? UiState.Success)?.data ?: emptyList()
     val myThread = (myThreadState as? UiState.Success)?.data
     val adminOrders = (adminOrdersState as? UiState.Success)?.data ?: emptyList()
@@ -526,6 +651,9 @@ private fun AuthenticatedBazarShell(
         products = products,
         banners = banners,
         storeSettings = storeSettings,
+        productReviews = productReviews,
+        appReviews = appReviews,
+        myReferralCount = myReferralCount,
         cartItems = cartItems,
         isAuthenticated = true,
         userEmail = user.email ?: "",
@@ -584,13 +712,16 @@ private fun AuthenticatedBazarShell(
         onSeedDefaultCatalog = { viewModel.seedDefaultCatalog() },
         onAddCategory = { n, i, s -> viewModel.addCategory(n, i, s) },
         onUpdateCategory = { id, n, i -> viewModel.updateCategory(id, n, i) },
+        onReorderCategory = { id, s -> viewModel.reorderCategory(id, s) },
         onDeleteCategory = { viewModel.deleteCategory(it) },
-        onSaveProduct = { id, n, cId, cName, price, uType, uLabel, minQ, stepQ, minUnit, imgK, b64, desc, ben, nut, stock, offerMinQ, offerDisc, offerLbl, onDone ->
+        onSaveProduct = { id, n, cId, cName, subCat, sortOrd, price, uType, uLabel, minQ, stepQ, minUnit, imgK, b64, gallery, desc, ben, nut, stock, offerMinQ, offerDisc, offerLbl, onDone ->
             viewModel.saveProduct(
                 existingProductId = id,
                 name = n,
                 categoryId = cId,
                 categoryName = cName,
+                subCategory = subCat,
+                sortOrder = sortOrd,
                 pricePerBaseUnit = price,
                 unitType = uType,
                 unitLabel = uLabel,
@@ -599,6 +730,7 @@ private fun AuthenticatedBazarShell(
                 minQuantityUnit = minUnit,
                 imageKey = imgK,
                 customImageBase64 = b64,
+                galleryImagesBase64 = gallery,
                 description = desc,
                 benefits = ben,
                 nutrition = nut,
@@ -609,6 +741,7 @@ private fun AuthenticatedBazarShell(
                 onDone = onDone
             )
         },
+        onReorderProduct = { id, s -> viewModel.reorderProduct(id, s) },
         onDeleteProduct = { viewModel.deleteProduct(it) },
         onUpdateOrderStatus = { id, st -> viewModel.updateOrderStatus(id, st) },
         onMarkOrderSeen = { id, seen -> viewModel.markOrderSeen(id, seen) },
@@ -665,12 +798,25 @@ private fun AuthenticatedBazarShell(
         onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
         onClearLocalCustomerInfo = onClearLocalCustomerInfo,
         onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
+        onPendingGuestAppReviewSubmit = onPendingGuestAppReviewSubmit,
+        onSubmitProductReview = { ordId, pId, pName, rName, rating, comment, done ->
+            viewModel.submitProductReview(ordId, pId, pName, rName, rating, comment, done)
+        },
+        onSubmitAppReview = { rName, rating, comment, done ->
+            viewModel.submitAppReview(rName, rating, comment, done)
+        },
+        onDeleteProductReview = { viewModel.deleteProductReview(it) },
+        onDeleteAppReview = { viewModel.deleteAppReview(it) },
+        onRedeemReferralCode = { viewModel.redeemReferralCode(it) },
         onAdminSignInRequested = onAdminSignInRequested,
         onSwitchAdminAccount = onSwitchAdminAccount,
         onOpenAdminControls = {
             viewModel.setAdminMode(true)
             adminSubTab = AdminSubTab.CONTROLS
-        }
+        },
+        hasFinishedSplash = hasFinishedSplash,
+        hasDismissedLaunchPopup = hasDismissedLaunchPopup,
+        onDismissLaunchPopup = onDismissLaunchPopup
     )
 }
 
@@ -680,6 +826,9 @@ private fun BazarScaffoldShell(
     products: List<Product>,
     banners: List<OfferBanner>,
     storeSettings: StoreSettings,
+    productReviews: List<ProductReview>,
+    appReviews: List<AppReview>,
+    myReferralCount: Int,
     cartItems: List<CartItem>,
     isAuthenticated: Boolean,
     userEmail: String,
@@ -716,11 +865,13 @@ private fun BazarScaffoldShell(
     onSeedDefaultCatalog: () -> Unit,
     onAddCategory: (String, String, Long) -> Unit,
     onUpdateCategory: (String, String, String) -> Unit,
+    onReorderCategory: (String, Long) -> Unit,
     onDeleteCategory: (String) -> Unit,
     onSaveProduct: (
-        String?, String, String, String, Double, String, String, Long, Long, String,
-        String, String?, String, String, String, Boolean, Long, Double, String, () -> Unit
+        String?, String, String, String, String, Long, Double, String, String, Long, Long, String,
+        String, String?, List<String>, String, String, String, Boolean, Long, Double, String, () -> Unit
     ) -> Unit,
+    onReorderProduct: (String, Long) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onUpdateOrderStatus: (String, OrderStatus) -> Unit,
     onMarkOrderSeen: (String, Boolean) -> Unit,
@@ -746,9 +897,18 @@ private fun BazarScaffoldShell(
     onSaveLocalCustomerInfo: (SavedCustomerInfo) -> Unit,
     onClearLocalCustomerInfo: () -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
+    onPendingGuestAppReviewSubmit: (PendingAppReviewDraft) -> Unit,
+    onSubmitProductReview: (String, String, String, String, Int, String, () -> Unit) -> Unit,
+    onSubmitAppReview: (String, Int, String, () -> Unit) -> Unit,
+    onDeleteProductReview: (String) -> Unit,
+    onDeleteAppReview: (String) -> Unit,
+    onRedeemReferralCode: (String) -> Unit,
     onAdminSignInRequested: () -> Unit,
     onSwitchAdminAccount: (Boolean) -> Unit,
-    onOpenAdminControls: () -> Unit
+    onOpenAdminControls: () -> Unit,
+    hasFinishedSplash: Boolean,
+    hasDismissedLaunchPopup: Boolean,
+    onDismissLaunchPopup: () -> Unit
 ) {
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
@@ -759,6 +919,32 @@ private fun BazarScaffoldShell(
     var githubUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updatePromptDismissed by remember { mutableStateOf(false) }
     var forceShowUpdateDialog by remember { mutableStateOf(false) }
+
+    val sortedProducts = remember(products, storeSettings.productSortMode) {
+        sortProducts(products, storeSettings.productSortMode)
+    }
+    val productRatings: Map<String, RatingSummary> = remember(productReviews) {
+        computeProductRatingsMap(productReviews)
+    }
+    val visibleTabs = remember(
+        storeSettings.showCategoriesTab,
+        storeSettings.showCartTab,
+        storeSettings.showMessagesTab
+    ) {
+        AppTab.entries.filter { tab ->
+            when (tab) {
+                AppTab.CATEGORIES -> storeSettings.showCategoriesTab
+                AppTab.CART -> storeSettings.showCartTab
+                AppTab.MESSAGES -> storeSettings.showMessagesTab
+                else -> true
+            }
+        }
+    }
+    LaunchedEffect(visibleTabs) {
+        if (currentTab !in visibleTabs) {
+            currentTab = AppTab.HOME
+        }
+    }
 
     LaunchedEffect(storeSettings.appDownloadUrl) {
         githubUpdateInfo = AppUpdateHelper.checkGitHubReleaseUpdate(
@@ -802,336 +988,497 @@ private fun BazarScaffoldShell(
                     onToggleAdminMode = { onToggleAdminMode(!isAdminMode) }
                 )
             },
-        bottomBar = {
-            if (!isAdminMode) {
-                NavigationBar {
-                    AppTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        val badgeCount = when (tab) {
-                            AppTab.CART -> cartItems.size
-                            AppTab.MESSAGES -> customerUnread
-                            else -> 0
-                        }
-                        val icon = when (tab) {
-                            AppTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                            AppTab.CATEGORIES -> if (selected) Icons.Rounded.Category else Icons.Outlined.Category
-                            AppTab.CART -> if (selected) Icons.Rounded.ShoppingCart else Icons.Outlined.ShoppingCart
-                            AppTab.MESSAGES -> if (selected) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline
-                            AppTab.ME -> if (selected) Icons.Rounded.Person else Icons.Outlined.PersonOutline
-                        }
+            bottomBar = {
+                if (!isAdminMode) {
+                    NavigationBar {
+                        visibleTabs.forEach { tab ->
+                            val selected = currentTab == tab
+                            val badgeCount = when (tab) {
+                                AppTab.CART -> cartItems.size
+                                AppTab.MESSAGES -> customerUnread
+                                else -> 0
+                            }
+                            val icon = when (tab) {
+                                AppTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                                AppTab.CATEGORIES -> if (selected) Icons.Rounded.Category else Icons.Outlined.Category
+                                AppTab.CART -> if (selected) Icons.Rounded.ShoppingCart else Icons.Outlined.ShoppingCart
+                                AppTab.MESSAGES -> if (selected) Icons.Rounded.ChatBubble else Icons.Outlined.ChatBubbleOutline
+                                AppTab.ME -> if (selected) Icons.Rounded.Person else Icons.Outlined.PersonOutline
+                            }
+                            val customLabel = when (tab) {
+                                AppTab.HOME -> storeSettings.tabHomeLabel.ifBlank { tab.labelBn }
+                                AppTab.CATEGORIES -> storeSettings.tabCategoriesLabel.ifBlank { tab.labelBn }
+                                AppTab.CART -> storeSettings.tabCartLabel.ifBlank { tab.labelBn }
+                                AppTab.MESSAGES -> storeSettings.tabMessagesLabel.ifBlank { tab.labelBn }
+                                AppTab.ME -> storeSettings.tabProfileLabel.ifBlank { tab.labelBn }
+                            }
 
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { currentTab = tab },
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        if (badgeCount > 0) {
-                                            Badge(containerColor = MaterialTheme.colorScheme.secondary) {
-                                                Text("$badgeCount", color = Color.White)
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { currentTab = tab },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            if (badgeCount > 0) {
+                                                Badge(containerColor = MaterialTheme.colorScheme.secondary) {
+                                                    Text("$badgeCount", color = Color.White)
+                                                }
                                             }
                                         }
+                                    ) {
+                                        Icon(icon, contentDescription = customLabel)
                                     }
-                                ) {
-                                    Icon(icon, contentDescription = tab.labelBn)
-                                }
-                            },
-                            label = { Text(tab.labelBn) },
-                            modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                        )
+                                },
+                                label = { Text(customLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                            )
+                        }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            if (isAdminMode && isAdmin) {
-                AdminPanelScreen(
-                    activeSubTab = adminSubTab,
-                    onSelectSubTab = onSelectAdminSubTab,
-                    categories = categories,
-                    products = products,
-                    banners = banners,
-                    storeSettings = storeSettings,
-                    orders = adminOrders,
-                    users = adminUsers,
-                    adminRecords = adminRecords,
-                    threads = adminThreads,
-                    selectedThreadId = selectedAdminThreadId,
-                    messages = activeMessages,
-                    isBusy = isBusy,
-                    onSeedDefaultCatalog = onSeedDefaultCatalog,
-                    onAddCategory = onAddCategory,
-                    onUpdateCategory = onUpdateCategory,
-                    onDeleteCategory = onDeleteCategory,
-                    onSaveProduct = onSaveProduct,
-                    onDeleteProduct = onDeleteProduct,
-                    onUpdateOrderStatus = onUpdateOrderStatus,
-                    onMarkOrderSeen = onMarkOrderSeen,
-                    onDeleteOrder = onDeleteOrder,
-                    onUpdateCustomer = onUpdateCustomer,
-                    onMarkCustomerSeen = onMarkCustomerSeen,
-                    onDeleteCustomer = onDeleteCustomer,
-                    onSelectThread = onSelectAdminThread,
-                    onSetThreadSeen = onSetThreadSeen,
-                    onDeleteMessage = onDeleteMessage,
-                    onSendAdminMessage = onSendAdminMessage,
-                    onSaveStoreSettings = onSaveStoreSettings,
-                    onSaveBanner = onSaveBanner,
-                    onDeleteBanner = onDeleteBanner,
-                    onGrantAdminAccess = onGrantAdminAccess,
-                    onRevokeAdminAccess = onRevokeAdminAccess,
-                    onShowMessage = onShowMessage
-                )
-            } else {
-                when (currentTab) {
-                    AppTab.HOME -> HomeScreen(
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isAdminMode && isAdmin) {
+                    AdminPanelScreen(
+                        activeSubTab = adminSubTab,
+                        onSelectSubTab = onSelectAdminSubTab,
                         categories = categories,
                         products = products,
                         banners = banners,
                         storeSettings = storeSettings,
-                        cartItems = cartItems,
-                        selectedCategoryId = selectedCategoryId,
-                        updateInfo = activeUpdateInfo,
-                        onUpdateAppClick = {
-                            if (!AppUpdateHelper.openUpdateDownload(context, activeUpdateInfo.downloadUrl)) {
-                                forceShowUpdateDialog = true
-                            }
-                        },
-                        onSelectCategory = { selectedCategoryId = it },
-                        onProductClick = { detailProduct = it },
-                        onAddProduct = onAddCartProduct,
-                        onIncrement = onIncrementCart,
-                        onDecrement = onDecrementCart
-                    )
-
-                    AppTab.CATEGORIES -> CategoriesScreen(
-                        categories = categories,
-                        products = products,
-                        onCategorySelected = { catId ->
-                            selectedCategoryId = catId
-                            currentTab = AppTab.HOME
-                        }
-                    )
-
-                    AppTab.CART -> CartCheckoutScreen(
-                        cartItems = cartItems,
-                        isAuthenticated = isAuthenticated,
-                        savedCustomerInfo = savedCustomerInfo,
-                        userProfile = userProfile,
-                        storeSettings = storeSettings,
-                        defaultName = defaultName,
-                        myOrders = myOrders,
-                        isBusy = isBusy,
-                        onIncrement = onIncrementCart,
-                        onDecrement = onDecrementCart,
-                        onRemove = onRemoveCart,
-                        onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
-                        onPlaceOrder = onPlaceOrder,
-                        onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
-                        onCancelOrder = onCancelOrder,
-                        onAuthSuccess = { onShowMessage("সফলভাবে যাচাই হয়েছে") },
-                        onAuthError = onShowMessage,
-                        onShowMessage = onShowMessage
-                    )
-
-                    AppTab.MESSAGES -> CustomerInboxScreen(
-                        isAuthenticated = isAuthenticated,
+                        orders = adminOrders,
+                        users = adminUsers,
+                        adminRecords = adminRecords,
+                        threads = adminThreads,
+                        selectedThreadId = selectedAdminThreadId,
                         messages = activeMessages,
-                        onSendMessage = onSendCustomerMessage,
-                        onMarkRead = onMarkCustomerThreadRead,
-                        onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
-                        onAuthError = onShowMessage,
-                        onShowMessage = onShowMessage
-                    )
-
-                    AppTab.ME -> ProfileScreen(
-                        isAuthenticated = isAuthenticated,
-                        userEmail = userEmail,
-                        userPhone = userPhone,
-                        defaultName = defaultName,
-                        savedCustomerInfo = savedCustomerInfo,
-                        userProfile = userProfile,
-                        storeSettings = storeSettings,
-                        isAdmin = isAdmin,
-                        isAdminMode = isAdminMode,
+                        productReviews = productReviews,
+                        appReviews = appReviews,
                         isBusy = isBusy,
-                        updateInfo = activeUpdateInfo,
-                        onCheckForUpdate = {
-                            scope.launch {
-                                val remoteGitHub = AppUpdateHelper.checkGitHubReleaseUpdate(
-                                    downloadUrl = storeSettings.appDownloadUrl,
-                                    currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
-                                    currentVersionName = BuildConfig.VERSION_NAME
-                                )
-                                githubUpdateInfo = remoteGitHub
-                                val merged = AppUpdateHelper.mergeUpdateInfo(storeUpdateInfo, remoteGitHub)
-                                if (merged.isUpdateAvailable) {
-                                    forceShowUpdateDialog = true
-                                } else {
-                                    onShowMessage("আপনার অ্যাপটি সর্বশেষ ভার্সনে (v${BuildConfig.VERSION_NAME}) আছে")
-                                }
-                            }
-                        },
-                        onToggleAdminMode = onToggleAdminMode,
-                        onOpenAdminControls = onOpenAdminControls,
-                        onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
-                        onClearLocalCustomerInfo = onClearLocalCustomerInfo,
-                        onSaveProfile = onSaveProfile,
-                        onOpenMessages = { currentTab = AppTab.MESSAGES },
-                        onAdminSignInRequested = onAdminSignInRequested,
-                        onSwitchAdminAccount = onSwitchAdminAccount,
-                        onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
-                        onAuthError = onShowMessage,
+                        onSeedDefaultCatalog = onSeedDefaultCatalog,
+                        onAddCategory = onAddCategory,
+                        onUpdateCategory = onUpdateCategory,
+                        onReorderCategory = onReorderCategory,
+                        onDeleteCategory = onDeleteCategory,
+                        onSaveProduct = onSaveProduct,
+                        onReorderProduct = onReorderProduct,
+                        onDeleteProduct = onDeleteProduct,
+                        onUpdateOrderStatus = onUpdateOrderStatus,
+                        onMarkOrderSeen = onMarkOrderSeen,
+                        onDeleteOrder = onDeleteOrder,
+                        onUpdateCustomer = onUpdateCustomer,
+                        onMarkCustomerSeen = onMarkCustomerSeen,
+                        onDeleteCustomer = onDeleteCustomer,
+                        onSelectThread = onSelectAdminThread,
+                        onSetThreadSeen = onSetThreadSeen,
+                        onDeleteMessage = onDeleteMessage,
+                        onSendAdminMessage = onSendAdminMessage,
+                        onSaveStoreSettings = onSaveStoreSettings,
+                        onSaveBanner = onSaveBanner,
+                        onDeleteBanner = onDeleteBanner,
+                        onGrantAdminAccess = onGrantAdminAccess,
+                        onRevokeAdminAccess = onRevokeAdminAccess,
+                        onDeleteProductReview = onDeleteProductReview,
+                        onDeleteAppReview = onDeleteAppReview,
                         onShowMessage = onShowMessage
                     )
-                }
-            }
+                } else {
+                    when (currentTab) {
+                        AppTab.HOME -> HomeScreen(
+                            categories = categories,
+                            products = sortedProducts,
+                            banners = banners,
+                            storeSettings = storeSettings,
+                            cartItems = cartItems,
+                            productRatings = productRatings,
+                            appReviews = appReviews,
+                            isAuthenticated = isAuthenticated,
+                            defaultReviewerName = userProfile?.name?.ifBlank { defaultName } ?: savedCustomerInfo.name.ifBlank { defaultName },
+                            selectedCategoryId = selectedCategoryId,
+                            updateInfo = activeUpdateInfo,
+                            onUpdateAppClick = {
+                                if (!AppUpdateHelper.openUpdateDownload(context, activeUpdateInfo.downloadUrl)) {
+                                    forceShowUpdateDialog = true
+                                }
+                            },
+                            onSelectCategory = { selectedCategoryId = it },
+                            onProductClick = { detailProduct = it },
+                            onAddProduct = onAddCartProduct,
+                            onIncrement = onIncrementCart,
+                            onDecrement = onDecrementCart,
+                            onSubmitAppReview = onSubmitAppReview,
+                            onPendingGuestAppReviewSubmit = onPendingGuestAppReviewSubmit,
+                            onShowMessage = onShowMessage
+                        )
 
-            // Live alert banner for Admin (new orders & customer messages)
-            FloatingAlertBanner(
-                banner = if (isAdmin) alertBanner else null,
-                onClick = {
-                    val threadId = alertBanner?.threadId
-                    onDismissAlertBanner()
-                    onToggleAdminMode(true)
-                    if (threadId != null) {
-                        onSelectAdminSubTab(AdminSubTab.INBOX)
-                        onSelectAdminThread(threadId)
-                    } else {
-                        onSelectAdminSubTab(AdminSubTab.ORDERS)
+                        AppTab.CATEGORIES -> CategoriesScreen(
+                            categories = categories,
+                            products = sortedProducts,
+                            onCategorySelected = { catId ->
+                                selectedCategoryId = catId
+                                currentTab = AppTab.HOME
+                            }
+                        )
+
+                        AppTab.CART -> CartCheckoutScreen(
+                            cartItems = cartItems,
+                            isAuthenticated = isAuthenticated,
+                            savedCustomerInfo = savedCustomerInfo,
+                            userProfile = userProfile,
+                            storeSettings = storeSettings,
+                            defaultName = defaultName,
+                            myOrders = myOrders,
+                            productReviews = productReviews,
+                            isBusy = isBusy,
+                            onIncrement = onIncrementCart,
+                            onDecrement = onDecrementCart,
+                            onRemove = onRemoveCart,
+                            onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
+                            onPlaceOrder = onPlaceOrder,
+                            onPendingGuestOrderSubmit = onPendingGuestOrderSubmit,
+                            onCancelOrder = onCancelOrder,
+                            onSubmitProductReview = onSubmitProductReview,
+                            onAuthSuccess = { onShowMessage("সফলভাবে যাচাই হয়েছে") },
+                            onAuthError = onShowMessage,
+                            onShowMessage = onShowMessage
+                        )
+
+                        AppTab.MESSAGES -> CustomerInboxScreen(
+                            isAuthenticated = isAuthenticated,
+                            messages = activeMessages,
+                            onSendMessage = onSendCustomerMessage,
+                            onMarkRead = onMarkCustomerThreadRead,
+                            onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
+                            onAuthError = onShowMessage,
+                            onShowMessage = onShowMessage
+                        )
+
+                        AppTab.ME -> ProfileScreen(
+                            isAuthenticated = isAuthenticated,
+                            userEmail = userEmail,
+                            userPhone = userPhone,
+                            defaultName = defaultName,
+                            savedCustomerInfo = savedCustomerInfo,
+                            userProfile = userProfile,
+                            myOrders = myOrders,
+                            myReferralCount = myReferralCount,
+                            appReviews = appReviews,
+                            storeSettings = storeSettings,
+                            isAdmin = isAdmin,
+                            isAdminMode = isAdminMode,
+                            isBusy = isBusy,
+                            updateInfo = activeUpdateInfo,
+                            onCheckForUpdate = {
+                                scope.launch {
+                                    val remoteGitHub = AppUpdateHelper.checkGitHubReleaseUpdate(
+                                        downloadUrl = storeSettings.appDownloadUrl,
+                                        currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                                        currentVersionName = BuildConfig.VERSION_NAME
+                                    )
+                                    githubUpdateInfo = remoteGitHub
+                                    val merged = AppUpdateHelper.mergeUpdateInfo(storeUpdateInfo, remoteGitHub)
+                                    if (merged.isUpdateAvailable) {
+                                        forceShowUpdateDialog = true
+                                    } else {
+                                        onShowMessage("আপনার অ্যাপটি সর্বশেষ ভার্সনে (v${BuildConfig.VERSION_NAME}) আছে")
+                                    }
+                                }
+                            },
+                            onToggleAdminMode = onToggleAdminMode,
+                            onOpenAdminControls = onOpenAdminControls,
+                            onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
+                            onClearLocalCustomerInfo = onClearLocalCustomerInfo,
+                            onSaveProfile = onSaveProfile,
+                            onOpenMessages = { currentTab = AppTab.MESSAGES },
+                            onOpenCartOrders = { currentTab = AppTab.CART },
+                            onRedeemReferralCode = onRedeemReferralCode,
+                            onSubmitAppReview = onSubmitAppReview,
+                            onPendingGuestAppReviewSubmit = onPendingGuestAppReviewSubmit,
+                            onAdminSignInRequested = onAdminSignInRequested,
+                            onSwitchAdminAccount = onSwitchAdminAccount,
+                            onAuthSuccess = { onShowMessage("সফলভাবে লগইন হয়েছে") },
+                            onAuthError = onShowMessage,
+                            onShowMessage = onShowMessage
+                        )
+                    }
+                }
+
+                // Live alert banner for Admin (new orders & customer messages)
+                FloatingAlertBanner(
+                    banner = if (isAdmin) alertBanner else null,
+                    onClick = {
+                        val threadId = alertBanner?.threadId
+                        onDismissAlertBanner()
+                        onToggleAdminMode(true)
+                        if (threadId != null) {
+                            onSelectAdminSubTab(AdminSubTab.INBOX)
+                            onSelectAdminThread(threadId)
+                        } else {
+                            onSelectAdminSubTab(AdminSubTab.ORDERS)
+                        }
+                    },
+                    onDismiss = onDismissAlertBanner,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+
+                // Live alert banner for Customer (Admin reply)
+                FloatingAlertBanner(
+                    banner = if (!isAdminMode) customerAlertBanner else null,
+                    onClick = {
+                        onDismissCustomerAlertBanner()
+                        onMarkCustomerThreadRead()
+                        currentTab = AppTab.MESSAGES
+                    },
+                    onDismiss = onDismissCustomerAlertBanner,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
+        }
+
+        val activeDetail = detailProduct
+        if (activeDetail != null) {
+            val currentCartQty = cartItems.firstOrNull { it.product.id == activeDetail.id }?.quantity ?: 0
+            val reviewsForProduct = remember(productReviews, activeDetail.id) {
+                productReviews.filter { it.productId == activeDetail.id }
+            }
+            ProductDetailSheet(
+                product = activeDetail,
+                initialCartQty = currentCartQty,
+                productReviews = reviewsForProduct,
+                ratingSummary = productRatings[activeDetail.id],
+                showRatings = storeSettings.showProductRatings,
+                onDismiss = { detailProduct = null },
+                onAddOrUpdateCart = { qty ->
+                    onSetCartQuantity(activeDetail, qty)
+                }
+            )
+        }
+
+        val shouldShowUpdateDialog = !isAdminMode && activeUpdateInfo.isUpdateAvailable &&
+            (forceShowUpdateDialog || activeUpdateInfo.isForceUpdate || !updatePromptDismissed)
+
+        if (shouldShowUpdateDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    if (!activeUpdateInfo.isForceUpdate) {
+                        updatePromptDismissed = true
+                        forceShowUpdateDialog = false
                     }
                 },
-                onDismiss = onDismissAlertBanner,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-
-            // Live alert banner for Customer (Admin reply)
-            FloatingAlertBanner(
-                banner = if (!isAdminMode) customerAlertBanner else null,
-                onClick = {
-                    onDismissCustomerAlertBanner()
-                    onMarkCustomerThreadRead()
-                    currentTab = AppTab.MESSAGES
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 },
-                onDismiss = onDismissCustomerAlertBanner,
-                modifier = Modifier.align(Alignment.TopCenter)
+                title = {
+                    Text(
+                        text = "নতুন অ্যাপ আপডেট পাওয়া গেছে!",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "বর্তমান: v${BuildConfig.VERSION_NAME}  →  নতুন: v${activeUpdateInfo.latestVersionName}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        if (activeUpdateInfo.releaseNotes.isNotBlank()) {
+                            Text(
+                                text = activeUpdateInfo.releaseNotes,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        } else {
+                            Text(
+                                text = "নতুন ফিচার, দ্রুত গতি ও আরও উন্নত অভিজ্ঞতা পেতে এক্ষুণি আপডেট করুন।",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "ইনস্টলের সময় Play Protect সতর্কতা দেখালে 'Got it' না দিয়ে উপরের 'Install anyway'-তে ট্যাপ করুন।",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val opened = AppUpdateHelper.openUpdateDownload(context, activeUpdateInfo.downloadUrl)
+                            if (!opened) {
+                                onShowMessage("আপডেট লিঙ্ক খোলা যায়নি")
+                            }
+                            if (!activeUpdateInfo.isForceUpdate) {
+                                updatePromptDismissed = true
+                                forceShowUpdateDialog = false
+                            }
+                        },
+                        modifier = Modifier.testTag("in_app_update_confirm_button")
+                    ) {
+                        Text("এখনই আপডেট করুন")
+                    }
+                },
+                dismissButton = {
+                    if (!activeUpdateInfo.isForceUpdate) {
+                        TextButton(
+                            onClick = {
+                                updatePromptDismissed = true
+                                forceShowUpdateDialog = false
+                            },
+                            modifier = Modifier.testTag("in_app_update_later_button")
+                        ) {
+                            Text("পরে করব")
+                        }
+                    }
+                }
+            )
+        }
+
+        val hasPopupContent = storeSettings.launchPopupTitle.isNotBlank() ||
+            storeSettings.launchPopupMessage.isNotBlank() ||
+            !storeSettings.launchPopupImageBase64.isNullOrBlank()
+        if (hasFinishedSplash && !isAdminMode && !shouldShowUpdateDialog &&
+            !hasDismissedLaunchPopup && storeSettings.launchPopupEnabled && hasPopupContent
+        ) {
+            LaunchAnnouncementPopup(
+                settings = storeSettings,
+                onDismiss = onDismissLaunchPopup
             )
         }
     }
+}
 
-    val activeDetail = detailProduct
-    if (activeDetail != null) {
-        val currentCartQty = cartItems.firstOrNull { it.product.id == activeDetail.id }?.quantity ?: 0
-        ProductDetailSheet(
-            product = activeDetail,
-            initialCartQty = currentCartQty,
-            onDismiss = { detailProduct = null },
-            onAddOrUpdateCart = { qty ->
-                onSetCartQuantity(activeDetail, qty)
-            }
-        )
+@Composable
+private fun LaunchAnnouncementPopup(
+    settings: StoreSettings,
+    onDismiss: () -> Unit
+) {
+    val popupBitmap = remember(settings.launchPopupImageBase64) {
+        MediaHelper.decodeBase64ToBitmap(settings.launchPopupImageBase64)?.asImageBitmap()
     }
-
-    val shouldShowUpdateDialog = !isAdminMode && activeUpdateInfo.isUpdateAvailable &&
-        (forceShowUpdateDialog || activeUpdateInfo.isForceUpdate || !updatePromptDismissed)
-
-    if (shouldShowUpdateDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                if (!activeUpdateInfo.isForceUpdate) {
-                    updatePromptDismissed = true
-                    forceShowUpdateDialog = false
-                }
-            },
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdate,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            },
-            title = {
-                Text(
-                    text = "নতুন অ্যাপ আপডেট পাওয়া গেছে!",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = "বর্তমান: v${BuildConfig.VERSION_NAME}  →  নতুন: v${activeUpdateInfo.latestVersionName}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                    if (activeUpdateInfo.releaseNotes.isNotBlank()) {
-                        Text(
-                            text = activeUpdateInfo.releaseNotes,
-                            style = MaterialTheme.typography.bodyMedium
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 390.dp)
+                .heightIn(max = 520.dp)
+                .testTag("launch_announcement_popup")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (popupBitmap != null) {
+                        Image(
+                            bitmap = popupBitmap,
+                            contentDescription = settings.launchPopupTitle.ifBlank { "বিশেষ ঘোষণা" },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(185.dp)
                         )
                     } else {
-                        Text(
-                            text = "নতুন ফিচার, দ্রুত গতি ও আরও উন্নত অভিজ্ঞতা পেতে এক্ষুণি আপডেট করুন।",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(92.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.secondary
+                                        )
+                                    )
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Campaign,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
                     }
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.45f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
                     ) {
-                        Text(
-                            text = "ইনস্টলের সময় Play Protect সতর্কতা দেখালে 'Got it' না দিয়ে উপরের 'Install anyway'-তে ট্যাপ করুন।",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "বন্ধ করুন",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val opened = AppUpdateHelper.openUpdateDownload(context, activeUpdateInfo.downloadUrl)
-                        if (!opened) {
-                            onShowMessage("আপডেট লিঙ্ক খোলা যায়নি")
-                        }
-                        if (!activeUpdateInfo.isForceUpdate) {
-                            updatePromptDismissed = true
-                            forceShowUpdateDialog = false
-                        }
-                    },
-                    modifier = Modifier.testTag("in_app_update_confirm_button")
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(18.dp)
                 ) {
-                    Text("এখনই আপডেট করুন")
-                }
-            },
-            dismissButton = {
-                if (!activeUpdateInfo.isForceUpdate) {
-                    TextButton(
-                        onClick = {
-                            updatePromptDismissed = true
-                            forceShowUpdateDialog = false
-                        },
-                        modifier = Modifier.testTag("in_app_update_later_button")
+                    if (settings.launchPopupTitle.isNotBlank()) {
+                        Text(
+                            text = settings.launchPopupTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (settings.launchPopupMessage.isNotBlank()) {
+                        Text(
+                            text = settings.launchPopupMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
                     ) {
-                        Text("পরে করব")
+                        Text(
+                            text = settings.launchPopupCtaText.ifBlank { "ঠিক আছে" },
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
-        )
-    }
+        }
     }
 }
 

@@ -65,6 +65,36 @@ object LocalStoreConfigCache {
                 put("freeDeliveryMinOrderBdt", settings.freeDeliveryMinOrderBdt)
                 put("minOrderAmountBdt", settings.minOrderAmountBdt)
                 put("sduiLayoutJson", settings.sduiLayoutJson)
+                put("shopOpenLabel", settings.shopOpenLabel)
+                put("savedInfoCardTitle", settings.savedInfoCardTitle)
+                put("logoutButtonLabel", settings.logoutButtonLabel)
+                put("tabHomeLabel", settings.tabHomeLabel)
+                put("tabCategoriesLabel", settings.tabCategoriesLabel)
+                put("tabCartLabel", settings.tabCartLabel)
+                put("tabMessagesLabel", settings.tabMessagesLabel)
+                put("tabProfileLabel", settings.tabProfileLabel)
+                put("productSortMode", settings.productSortMode)
+                put("showProductRatings", settings.showProductRatings)
+                put("showAppReviewsSection", settings.showAppReviewsSection)
+                put("appReviewsSectionTitle", settings.appReviewsSectionTitle)
+                put("showCategoriesTab", settings.showCategoriesTab)
+                put("showCartTab", settings.showCartTab)
+                put("showMessagesTab", settings.showMessagesTab)
+                put("showCartDeliveryRuleBanner", settings.showCartDeliveryRuleBanner)
+                put("showProfileOrdersSection", settings.showProfileOrdersSection)
+                put("showReferralSection", settings.showReferralSection)
+                put("qrCustomTitle", settings.qrCustomTitle)
+                put("qrCustomHint", settings.qrCustomHint)
+                put("socialFacebookUrl", settings.socialFacebookUrl)
+                put("socialWhatsAppNumber", settings.socialWhatsAppNumber)
+                put("socialYouTubeUrl", settings.socialYouTubeUrl)
+                put("socialWebsiteUrl", settings.socialWebsiteUrl)
+                put("showSocialLinks", settings.showSocialLinks)
+                put("launchPopupEnabled", settings.launchPopupEnabled)
+                put("launchPopupTitle", settings.launchPopupTitle)
+                put("launchPopupMessage", settings.launchPopupMessage)
+                put("launchPopupImageBase64", settings.launchPopupImageBase64.orEmpty())
+                put("launchPopupCtaText", settings.launchPopupCtaText)
             }
             context.applicationContext
                 .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -138,7 +168,37 @@ object LocalStoreConfigCache {
                 deliveryFeeBdt = obj.optDouble("deliveryFeeBdt", defaults.deliveryFeeBdt).takeIf { !it.isNaN() } ?: 0.0,
                 freeDeliveryMinOrderBdt = obj.optDouble("freeDeliveryMinOrderBdt", defaults.freeDeliveryMinOrderBdt).takeIf { !it.isNaN() } ?: 0.0,
                 minOrderAmountBdt = obj.optDouble("minOrderAmountBdt", defaults.minOrderAmountBdt).takeIf { !it.isNaN() } ?: 0.0,
-                sduiLayoutJson = obj.optString("sduiLayoutJson", defaults.sduiLayoutJson)
+                sduiLayoutJson = obj.optString("sduiLayoutJson", defaults.sduiLayoutJson),
+                shopOpenLabel = obj.optString("shopOpenLabel", defaults.shopOpenLabel),
+                savedInfoCardTitle = obj.optString("savedInfoCardTitle", defaults.savedInfoCardTitle),
+                logoutButtonLabel = obj.optString("logoutButtonLabel", defaults.logoutButtonLabel),
+                tabHomeLabel = obj.optString("tabHomeLabel", defaults.tabHomeLabel),
+                tabCategoriesLabel = obj.optString("tabCategoriesLabel", defaults.tabCategoriesLabel),
+                tabCartLabel = obj.optString("tabCartLabel", defaults.tabCartLabel),
+                tabMessagesLabel = obj.optString("tabMessagesLabel", defaults.tabMessagesLabel),
+                tabProfileLabel = obj.optString("tabProfileLabel", defaults.tabProfileLabel),
+                productSortMode = obj.optString("productSortMode", defaults.productSortMode),
+                showProductRatings = obj.optBoolean("showProductRatings", defaults.showProductRatings),
+                showAppReviewsSection = obj.optBoolean("showAppReviewsSection", defaults.showAppReviewsSection),
+                appReviewsSectionTitle = obj.optString("appReviewsSectionTitle", defaults.appReviewsSectionTitle),
+                showCategoriesTab = obj.optBoolean("showCategoriesTab", defaults.showCategoriesTab),
+                showCartTab = obj.optBoolean("showCartTab", defaults.showCartTab),
+                showMessagesTab = obj.optBoolean("showMessagesTab", defaults.showMessagesTab),
+                showCartDeliveryRuleBanner = obj.optBoolean("showCartDeliveryRuleBanner", defaults.showCartDeliveryRuleBanner),
+                showProfileOrdersSection = obj.optBoolean("showProfileOrdersSection", defaults.showProfileOrdersSection),
+                showReferralSection = obj.optBoolean("showReferralSection", defaults.showReferralSection),
+                qrCustomTitle = obj.optString("qrCustomTitle", defaults.qrCustomTitle),
+                qrCustomHint = obj.optString("qrCustomHint", defaults.qrCustomHint),
+                socialFacebookUrl = obj.optString("socialFacebookUrl", defaults.socialFacebookUrl),
+                socialWhatsAppNumber = obj.optString("socialWhatsAppNumber", defaults.socialWhatsAppNumber),
+                socialYouTubeUrl = obj.optString("socialYouTubeUrl", defaults.socialYouTubeUrl),
+                socialWebsiteUrl = obj.optString("socialWebsiteUrl", defaults.socialWebsiteUrl),
+                showSocialLinks = obj.optBoolean("showSocialLinks", defaults.showSocialLinks),
+                launchPopupEnabled = obj.optBoolean("launchPopupEnabled", defaults.launchPopupEnabled),
+                launchPopupTitle = obj.optString("launchPopupTitle", defaults.launchPopupTitle),
+                launchPopupMessage = obj.optString("launchPopupMessage", defaults.launchPopupMessage),
+                launchPopupImageBase64 = obj.optString("launchPopupImageBase64", "").ifBlank { null },
+                launchPopupCtaText = obj.optString("launchPopupCtaText", defaults.launchPopupCtaText)
             )
         }.getOrElse { defaults }
     }

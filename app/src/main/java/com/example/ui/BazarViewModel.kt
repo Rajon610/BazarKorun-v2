@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DefaultCatalog
 import com.example.data.model.AdminRecord
+import com.example.data.model.AppReview
 import com.example.data.model.CartItem
 import com.example.data.model.Category
 import com.example.data.model.ChatMessage
@@ -16,9 +17,11 @@ import com.example.data.model.OfferBanner
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.model.Product
+import com.example.data.model.ProductReview
 import com.example.data.model.SenderRole
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
+import com.example.data.model.resolveReferralCode
 import com.example.data.local.LocalCustomerPrefs
 import com.example.data.local.LocalStoreConfigCache
 import com.example.data.repository.BazarRepository
@@ -232,6 +235,22 @@ class BazarViewModel(
     val userProfileState: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
         .toUiState { it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val productReviewsState: StateFlow<UiState<List<ProductReview>>> = repository.observeProductReviews()
+        .toUiState { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val appReviewsState: StateFlow<UiState<List<AppReview>>> = repository.observeAppReviews()
+        .toUiState { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val myReferralCountState: StateFlow<Int> = userProfileState
+        .flatMapLatest { state ->
+            val profile = (state as? UiState.Success)?.data
+            val code = resolveReferralCode(currentUserId, profile?.referralCode.orEmpty())
+            repository.observeMyReferralsCount(code).catch { emit(0) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
 
     val myOrdersState: StateFlow<UiState<List<Order>>> = repository.observeMyOrders(currentUserId)
         .toUiState { it }
@@ -646,6 +665,13 @@ class BazarViewModel(
         }
     }
 
+    fun reorderCategory(categoryId: String, sortOrder: Long) {
+        viewModelScope.launch {
+            val res = repository.updateCategorySortOrder(categoryId, sortOrder)
+            res.onFailure { emitSnackbar(it.localizedMessage ?: "ক্রম পরিবর্তন ব্যর্থ") }
+        }
+    }
+
     fun deleteCategory(categoryId: String) {
         viewModelScope.launch {
             val res = repository.deleteCategory(categoryId)
@@ -659,6 +685,8 @@ class BazarViewModel(
         name: String,
         categoryId: String,
         categoryName: String,
+        subCategory: String = "",
+        sortOrder: Long = 0L,
         pricePerBaseUnit: Double,
         unitType: String,
         unitLabel: String,
@@ -667,6 +695,7 @@ class BazarViewModel(
         minQuantityUnit: String,
         imageKey: String,
         customImageBase64: String?,
+        galleryImagesBase64: List<String> = emptyList(),
         description: String,
         benefits: String,
         nutrition: String,
@@ -683,6 +712,8 @@ class BazarViewModel(
                 name = name,
                 categoryId = categoryId,
                 categoryName = categoryName,
+                subCategory = subCategory,
+                sortOrder = sortOrder,
                 pricePerBaseUnit = pricePerBaseUnit,
                 unitType = unitType,
                 unitLabel = unitLabel,
@@ -691,6 +722,7 @@ class BazarViewModel(
                 minQuantityUnit = minQuantityUnit,
                 imageKey = imageKey,
                 customImageBase64 = customImageBase64,
+                galleryImagesBase64 = galleryImagesBase64,
                 description = description,
                 benefits = benefits,
                 nutrition = nutrition,
@@ -709,11 +741,96 @@ class BazarViewModel(
         }
     }
 
+    fun reorderProduct(productId: String, sortOrder: Long) {
+        viewModelScope.launch {
+            val res = repository.updateProductSortOrder(productId, sortOrder)
+            res.onFailure { emitSnackbar(it.localizedMessage ?: "সবজির ক্রম পরিবর্তন ব্যর্থ") }
+        }
+    }
+
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
             val res = repository.deleteProduct(productId)
             res.onSuccess { emitSnackbar("সবজি মুছে ফেলা হয়েছে") }
                 .onFailure { emitSnackbar(it.localizedMessage ?: "মুছে ফেলা যায়নি") }
+        }
+    }
+
+    fun submitProductReview(
+        orderId: String,
+        productId: String,
+        productName: String,
+        reviewerName: String,
+        rating: Int,
+        comment: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.submitProductReview(
+                orderId = orderId,
+                productId = productId,
+                productName = productName,
+                reviewerName = reviewerName,
+                rating = rating,
+                comment = comment
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                emitSnackbar("সবজির রিভিউ সংরক্ষণ হয়েছে!")
+                onDone()
+            }.onFailure {
+                emitSnackbar(it.localizedMessage ?: "রিভিউ সংরক্ষণ করা যায়নি")
+            }
+        }
+    }
+
+    fun submitAppReview(
+        reviewerName: String,
+        rating: Int,
+        comment: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.submitAppReview(
+                reviewerName = reviewerName,
+                rating = rating,
+                comment = comment
+            )
+            _isBusy.value = false
+            res.onSuccess {
+                emitSnackbar("বাজার করুন সম্পর্কে আপনার রিভিউ প্রকাশিত হয়েছে!")
+                onDone()
+            }.onFailure {
+                emitSnackbar(it.localizedMessage ?: "অ্যাপ রিভিউ পাঠানো যায়নি")
+            }
+        }
+    }
+
+    fun deleteProductReview(reviewId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteProductReview(reviewId)
+            res.onSuccess { emitSnackbar("প্রোডাক্ট রিভিউ ডিলিট করা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "রিভিউ ডিলিট করা যায়নি") }
+        }
+    }
+
+    fun deleteAppReview(reviewId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteAppReview(reviewId)
+            res.onSuccess { emitSnackbar("অ্যাপ রিভিউ ডিলিট করা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "অ্যাপ রিভিউ ডিলিট করা যায়নি") }
+        }
+    }
+
+    fun redeemReferralCode(code: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.redeemReferralCode(code)
+            _isBusy.value = false
+            res.onSuccess { emitSnackbar("রেফারেল কোড সফলভাবে যুক্ত হয়েছে!") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "রেফারেল কোড যুক্ত করা যায়নি") }
         }
     }
 

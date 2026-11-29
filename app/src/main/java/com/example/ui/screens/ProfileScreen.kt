@@ -31,8 +31,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Info
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storefront
@@ -94,10 +97,16 @@ import com.example.data.auth.onGoogleSignInClicked
 import com.example.data.auth.onGoogleWebOAuthClicked
 import com.example.data.auth.signOutUser
 import com.example.data.local.SavedCustomerInfo
+import com.example.data.model.AppReview
 import com.example.data.model.DeliveryArea
+import com.example.data.model.Order
+import com.example.data.model.OrderStatus
+import com.example.data.model.PendingAppReviewDraft
 import com.example.data.model.PrepaymentWallet
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
+import com.example.data.model.formatTaka
+import com.example.data.model.resolveReferralCode
 import com.example.ui.components.ApkShaFingerprintCard
 import com.example.ui.components.SavedCustomerProfileCard
 import com.example.ui.theme.BinanceGold
@@ -126,6 +135,9 @@ fun ProfileScreen(
     defaultName: String,
     savedCustomerInfo: SavedCustomerInfo,
     userProfile: UserProfile?,
+    myOrders: List<Order> = emptyList(),
+    myReferralCount: Int = 0,
+    appReviews: List<AppReview> = emptyList(),
     storeSettings: StoreSettings,
     isAdmin: Boolean,
     isAdminMode: Boolean,
@@ -138,6 +150,10 @@ fun ProfileScreen(
     onClearLocalCustomerInfo: () -> Unit,
     onSaveProfile: (name: String, phone: String, area: DeliveryArea?, address: String) -> Unit,
     onOpenMessages: () -> Unit,
+    onOpenCartOrders: () -> Unit = {},
+    onRedeemReferralCode: (String) -> Unit = {},
+    onSubmitAppReview: (String, Int, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onPendingGuestAppReviewSubmit: (PendingAppReviewDraft) -> Unit = {},
     onAdminSignInRequested: () -> Unit,
     onSwitchAdminAccount: (Boolean) -> Unit,
     onAuthSuccess: () -> Unit,
@@ -146,12 +162,15 @@ fun ProfileScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var showMenuSheet by remember { mutableStateOf(false) }
     var showNoticeDialog by remember { mutableStateOf(false) }
+    var showAppReviewDialog by remember { mutableStateOf(false) }
     var activeModal by remember { mutableStateOf<SettingsModal?>(null) }
+    var referralInput by remember { mutableStateOf("") }
 
     val resolvedDownloadUrl = storeSettings.appDownloadUrl.ifBlank {
         DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL
@@ -286,10 +305,16 @@ fun ProfileScreen(
                                         )
                                     ) {
                                         Text(
-                                            text = if (storeSettings.shopOpen) "● দোকান খোলা" else "● দোকান বন্ধ",
+                                            text = if (storeSettings.shopOpen) {
+                                                "● ${storeSettings.shopOpenLabel.ifBlank { "ডেলিভারি সার্ভিস চালু আছে" }}"
+                                            } else {
+                                                "● দোকান বন্ধ"
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (storeSettings.shopOpen) palette.secondaryAccent else ErrorCrimson,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                                         )
                                     }
@@ -646,12 +671,337 @@ fun ProfileScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Logout (লগ আউট)",
+                                text = storeSettings.logoutButtonLabel.ifBlank { "Logout (লগ আউট)" },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = ErrorCrimson,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                    }
+                }
+            }
+
+            // Past Orders & Status Section inside Profile
+            if (storeSettings.showProfileOrdersSection && isAuthenticated) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.cardBg,
+                        border = BorderStroke(1.dp, palette.divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .testTag("profile_orders_section")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                        contentDescription = null,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "আমার অর্ডারসমূহ (${myOrders.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                TextButton(onClick = onOpenCartOrders) {
+                                    Text("সব দেখুন", color = palette.accent)
+                                }
+                            }
+                            if (myOrders.isEmpty()) {
+                                Text(
+                                    text = "এখনো কোনো অর্ডার করা হয়নি। কার্ট ট্যাব থেকে সহজে অর্ডার করুন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted
+                                )
+                            } else {
+                                myOrders.take(4).forEach { order ->
+                                    val status = OrderStatus.fromRaw(order.status)
+                                    Surface(
+                                        onClick = onOpenCartOrders,
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = palette.cardAltBg,
+                                        border = BorderStroke(1.dp, palette.divider),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.padding(12.dp)
+                                        ) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = order.itemsSummary.ifBlank { "অর্ডার" },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = palette.textPrimary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${formatTaka(order.totalAmount)} • ${order.paymentMethod}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = palette.textMuted
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = palette.accent.copy(alpha = 0.16f)
+                                            ) {
+                                                Text(
+                                                    text = status.labelBn,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = palette.accent,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Referral System Card
+            if (storeSettings.showReferralSection) {
+                item {
+                    val myCode = resolveReferralCode(
+                        uid = userProfile?.userId.orEmpty(),
+                        existingCode = userProfile?.referralCode.orEmpty()
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.cardBg,
+                        border = BorderStroke(1.dp, palette.secondaryAccent.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .testTag("profile_referral_section")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CardGiftcard,
+                                        contentDescription = null,
+                                        tint = palette.secondaryAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "রেফার ও ইনভাইট করুন",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (isAuthenticated) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = palette.secondaryAccent.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "$myReferralCount জন যুক্ত",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.secondaryAccent,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!isAuthenticated) {
+                                Text(
+                                    text = "আপনার ব্যক্তিগত রেফারেল কোড পেতে মেনু বা অর্ডার থেকে ১-ট্যাপ Google লগইন করুন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textMuted
+                                )
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = palette.cardAltBg,
+                                    border = BorderStroke(1.dp, palette.divider),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = "আপনার রেফারেল কোড",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.textMuted
+                                            )
+                                            Text(
+                                                text = myCode,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = palette.accent,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            IconButton(
+                                                onClick = {
+                                                    clipboardManager.setText(AnnotatedString(myCode))
+                                                    onShowMessage("রেফারেল কোড কপি হয়েছে: $myCode")
+                                                },
+                                                modifier = Modifier.testTag("copy_referral_code_button")
+                                            ) {
+                                                Icon(Icons.Rounded.ContentCopy, contentDescription = "কপি", tint = palette.accent)
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val shareMsg = "টাটকা সবজি অর্ডার করতে \"বাজার করুন\" অ্যাপ ডাউনলোড করুন ও আমার রেফারেল কোড ($myCode) ব্যবহার করুন:\n$resolvedDownloadUrl"
+                                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(Intent.EXTRA_TEXT, shareMsg)
+                                                    }
+                                                    context.startActivity(Intent.createChooser(intent, "রেফারেল শেয়ার করুন"))
+                                                },
+                                                modifier = Modifier.testTag("share_referral_code_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Share, contentDescription = "শেয়ার", tint = palette.secondaryAccent)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                val alreadyReferred = userProfile?.referredByCode.orEmpty()
+                                if (alreadyReferred.isNotBlank()) {
+                                    Text(
+                                        text = "ব্যবহৃত রেফারেল কোড: $alreadyReferred",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.secondaryAccent,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = referralInput,
+                                            onValueChange = { referralInput = it.uppercase() },
+                                            label = { Text("বন্ধুর রেফারেল কোড") },
+                                            placeholder = { Text("যেমন: BK123456") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("redeem_referral_input")
+                                        )
+                                        Button(
+                                            onClick = {
+                                                val code = referralInput.trim()
+                                                if (code.length >= 4) {
+                                                    onRedeemReferralCode(code)
+                                                    referralInput = ""
+                                                } else {
+                                                    onShowMessage("সঠিক রেফারেল কোড লিখুন")
+                                                }
+                                            },
+                                            enabled = !isBusy && referralInput.trim().length >= 4,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("redeem_referral_button")
+                                        ) {
+                                            Text("সাবমিট")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // App Review Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.cardBg,
+                    border = BorderStroke(1.dp, palette.divider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = storeSettings.appReviewsSectionTitle.ifBlank { "বাজার করুন অ্যাপ রিভিউ" },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "আমাদের অ্যাপ সম্পর্কে আপনার নাম লিখে মতামত দিন (${appReviews.size} রিভিউ)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textMuted
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { showAppReviewDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("profile_write_app_review_button")
+                        ) {
+                            Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("রিভিউ দিন")
+                        }
+                    }
+                }
+            }
+
+            // Social Media Links inside Profile
+            if (storeSettings.showSocialLinks && storeSettings.hasAnySocialLink()) {
+                item {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        SocialLinksStripCard(
+                            storeSettings = storeSettings,
+                            onError = onShowMessage
+                        )
                     }
                 }
             }
@@ -715,9 +1065,9 @@ fun ProfileScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (storeSettings.shopOpen) {
-                                    "দোকান এখন খোলা আছে — অর্ডার নেওয়া হচ্ছে"
+                                    storeSettings.shopOpenLabel.ifBlank { "ডেলিভারি সার্ভিস চালু আছে" }
                                 } else {
-                                    "দোকান সাময়িকভাবে বন্ধ আছে"
+                                    storeSettings.shopClosedMessage.ifBlank { "দোকান সাময়িকভাবে বন্ধ আছে" }
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
@@ -737,6 +1087,22 @@ fun ProfileScreen(
                     Text("ঠিক আছে")
                 }
             }
+        )
+    }
+
+    if (showAppReviewDialog) {
+        AppReviewComposerDialog(
+            isAuthenticated = isAuthenticated,
+            defaultReviewerName = displayName.takeIf { it != "সম্মানিত ক্রেতা" } ?: defaultName,
+            onDismiss = { showAppReviewDialog = false },
+            onSubmitAuthenticated = { rName, rating, comment, onDone ->
+                onSubmitAppReview(rName, rating, comment) {
+                    showAppReviewDialog = false
+                    onDone()
+                }
+            },
+            onPendingGuestDraft = onPendingGuestAppReviewSubmit,
+            onShowMessage = onShowMessage
         )
     }
 
@@ -975,6 +1341,8 @@ fun ProfileScreen(
 
         SettingsModal.INVITE -> InviteAppDialog(
             downloadUrl = resolvedDownloadUrl,
+            customTitle = storeSettings.qrCustomTitle,
+            customHint = storeSettings.qrCustomHint,
             onDismiss = { activeModal = null },
             onShowMessage = onShowMessage
         )
@@ -1217,6 +1585,8 @@ private fun AddressBookDialog(
 @Composable
 private fun InviteAppDialog(
     downloadUrl: String,
+    customTitle: String = "",
+    customHint: String = "",
     onDismiss: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -1235,7 +1605,10 @@ private fun InviteAppDialog(
             )
         },
         title = {
-            Text("ইনভাইট ও অ্যাপ শেয়ার", fontWeight = FontWeight.Bold)
+            Text(
+                text = customTitle.ifBlank { "ইনভাইট ও অ্যাপ শেয়ার" },
+                fontWeight = FontWeight.Bold
+            )
         },
         text = {
             Column(
@@ -1259,7 +1632,9 @@ private fun InviteAppDialog(
                 }
 
                 Text(
-                    text = "প্লে স্টোরে না থাকায় নিচের QR কোড স্ক্যান করলে বা ডাউনলোড বাটনে চাপ দিলে GitHub Release থেকে সরাসরি APK ডাউনলোড হবে।",
+                    text = customHint.ifBlank {
+                        "প্লে স্টোরে না থাকায় নিচের QR কোড স্ক্যান করলে বা ডাউনলোড বাটনে চাপ দিলে GitHub Release থেকে সরাসরি APK ডাউনলোড হবে।"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center
                 )

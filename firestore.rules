@@ -43,6 +43,9 @@ service cloud.firestore {
              data.deliveryArea in ['', 'পল্লী বিদ্যুৎ', 'কবরস্থান রোড', 'আর ই বি রোড', 'বটতলা'] &&
              data.addressNote is string && data.addressNote.size() <= 200 &&
              (!('seenByAdmin' in data) || data.seenByAdmin is bool) &&
+             (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 20)) &&
+             (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 20)) &&
+             (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -66,6 +69,8 @@ service cloud.firestore {
       return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
              data.categoryId is string && isValidId(data.categoryId) &&
              data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 40 &&
+             (!('subCategory' in data) || (data.subCategory is string && data.subCategory.size() <= 50)) &&
+             (!('sortOrder' in data) || (data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 10000)) &&
              (data.pricePerBaseUnit is int || data.pricePerBaseUnit is float) &&
              data.pricePerBaseUnit > 0 && data.pricePerBaseUnit <= 100000 &&
              data.unitType in ['kg', 'piece', 'bunch'] &&
@@ -75,9 +80,10 @@ service cloud.firestore {
              data.minQuantityUnit in ['gram', 'kg', 'piece', 'bunch'] &&
              data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 50 &&
              (!('customImageBase64' in data) || (data.customImageBase64 is string && data.customImageBase64.size() <= 350000)) &&
-             data.description is string && data.description.size() >= 1 && data.description.size() <= 600 &&
-             data.benefits is string && data.benefits.size() >= 1 && data.benefits.size() <= 800 &&
-             data.nutrition is string && data.nutrition.size() >= 1 && data.nutrition.size() <= 500 &&
+             (!('galleryImagesBase64' in data) || (data.galleryImagesBase64 is list && data.galleryImagesBase64.size() <= 4)) &&
+             data.description is string && data.description.size() <= 800 &&
+             data.benefits is string && data.benefits.size() <= 800 &&
+             data.nutrition is string && data.nutrition.size() <= 500 &&
              data.inStock is bool &&
              (!('offerMinQuantity' in data) || (data.offerMinQuantity is int && data.offerMinQuantity >= 0 && data.offerMinQuantity <= 100000)) &&
              (!('offerDiscountAmount' in data) || ((data.offerDiscountAmount is int || data.offerDiscountAmount is float) && data.offerDiscountAmount >= 0 && data.offerDiscountAmount <= 100000)) &&
@@ -157,58 +163,51 @@ service cloud.firestore {
     function isValidStoreSettings(data) {
       return data.shopOpen is bool &&
              data.announcementText is string && data.announcementText.size() <= 300 &&
-             (!('prepaymentNumber' in data) || (data.prepaymentNumber is string && data.prepaymentNumber.size() <= 30)) &&
-             (!('enableCod' in data) || data.enableCod is bool) &&
-             (!('enableBkash' in data) || data.enableBkash is bool) &&
-             (!('bkashNumber' in data) || (data.bkashNumber is string && data.bkashNumber.size() <= 30)) &&
-             (!('enableNagad' in data) || data.enableNagad is bool) &&
-             (!('nagadNumber' in data) || (data.nagadNumber is string && data.nagadNumber.size() <= 30)) &&
-             (!('enableRocket' in data) || data.enableRocket is bool) &&
-             (!('rocketNumber' in data) || (data.rocketNumber is string && data.rocketNumber.size() <= 30)) &&
-             (!('appDownloadUrl' in data) || (data.appDownloadUrl is string && data.appDownloadUrl.size() <= 500)) &&
-             (!('themePreset' in data) || (data.themePreset is string && data.themePreset.size() <= 30)) &&
-             (!('darkThemeMode' in data) || data.darkThemeMode in ['system', 'light', 'dark']) &&
-             (!('primaryColorHex' in data) || (data.primaryColorHex is string && data.primaryColorHex.size() <= 12)) &&
-             (!('secondaryColorHex' in data) || (data.secondaryColorHex is string && data.secondaryColorHex.size() <= 12)) &&
-             (!('backgroundColorHex' in data) || (data.backgroundColorHex is string && data.backgroundColorHex.size() <= 12)) &&
-             (!('surfaceColorHex' in data) || (data.surfaceColorHex is string && data.surfaceColorHex.size() <= 12)) &&
-             (!('headerStartColorHex' in data) || (data.headerStartColorHex is string && data.headerStartColorHex.size() <= 12)) &&
-             (!('headerEndColorHex' in data) || (data.headerEndColorHex is string && data.headerEndColorHex.size() <= 12)) &&
-             (!('brandTitle' in data) || (data.brandTitle is string && data.brandTitle.size() <= 60)) &&
-             (!('brandSubtitle' in data) || (data.brandSubtitle is string && data.brandSubtitle.size() <= 100)) &&
-             (!('freeDeliveryBadgeText' in data) || (data.freeDeliveryBadgeText is string && data.freeDeliveryBadgeText.size() <= 40)) &&
-             (!('showSearchBar' in data) || data.showSearchBar is bool) &&
-             (!('searchPlaceholder' in data) || (data.searchPlaceholder is string && data.searchPlaceholder.size() <= 120)) &&
-             (!('showOfferBanners' in data) || data.showOfferBanners is bool) &&
-             (!('showNoticeBanner' in data) || data.showNoticeBanner is bool) &&
-             (!('noticeTitle' in data) || (data.noticeTitle is string && data.noticeTitle.size() <= 80)) &&
-             (!('allCategoriesChipLabel' in data) || (data.allCategoriesChipLabel is string && data.allCategoriesChipLabel.size() <= 40)) &&
-             (!('shopClosedMessage' in data) || (data.shopClosedMessage is string && data.shopClosedMessage.size() <= 200)) &&
-             (!('homeProductsTitle' in data) || (data.homeProductsTitle is string && data.homeProductsTitle.size() <= 60)) &&
-             (!('cartTitle' in data) || (data.cartTitle is string && data.cartTitle.size() <= 60)) &&
-             (!('latestVersionCode' in data) || (data.latestVersionCode is int && data.latestVersionCode >= 1 && data.latestVersionCode <= 1000000)) &&
-             (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 30)) &&
-             (!('updateReleaseNotes' in data) || (data.updateReleaseNotes is string && data.updateReleaseNotes.size() <= 500)) &&
-             (!('forceUpdate' in data) || data.forceUpdate is bool) &&
-             (!('profileThemeMode' in data) || data.profileThemeMode in ['follow_app', 'light', 'dark', 'custom']) &&
-             (!('profileBgColorHex' in data) || (data.profileBgColorHex is string && data.profileBgColorHex.size() <= 12)) &&
-             (!('profileCardColorHex' in data) || (data.profileCardColorHex is string && data.profileCardColorHex.size() <= 12)) &&
-             (!('profileAccentColorHex' in data) || (data.profileAccentColorHex is string && data.profileAccentColorHex.size() <= 12)) &&
-             (!('profileDefaultName' in data) || (data.profileDefaultName is string && data.profileDefaultName.size() <= 60)) &&
-             (!('profileDefaultSubtitle' in data) || (data.profileDefaultSubtitle is string && data.profileDefaultSubtitle.size() <= 100)) &&
-             (!('profileMenuTitle' in data) || (data.profileMenuTitle is string && data.profileMenuTitle.size() <= 60)) &&
-             (!('profileNoticeBtnLabel' in data) || (data.profileNoticeBtnLabel is string && data.profileNoticeBtnLabel.size() <= 80)) &&
-             (!('profileInviteBtnLabel' in data) || (data.profileInviteBtnLabel is string && data.profileInviteBtnLabel.size() <= 80)) &&
-             (!('profileDeliveryCardTitle' in data) || (data.profileDeliveryCardTitle is string && data.profileDeliveryCardTitle.size() <= 80)) &&
-             (!('profileDeliveryCardSubtitle' in data) || (data.profileDeliveryCardSubtitle is string && data.profileDeliveryCardSubtitle.size() <= 220)) &&
-             (!('showProfileNoticeBtn' in data) || data.showProfileNoticeBtn is bool) &&
-             (!('showProfileInviteBtn' in data) || data.showProfileInviteBtn is bool) &&
-             (!('showProfileUpdateBtn' in data) || data.showProfileUpdateBtn is bool) &&
-             (!('deliveryFeeBdt' in data) || ((data.deliveryFeeBdt is int || data.deliveryFeeBdt is float) && data.deliveryFeeBdt >= 0 && data.deliveryFeeBdt <= 50000)) &&
-             (!('freeDeliveryMinOrderBdt' in data) || ((data.freeDeliveryMinOrderBdt is int || data.freeDeliveryMinOrderBdt is float) && data.freeDeliveryMinOrderBdt >= 0 && data.freeDeliveryMinOrderBdt <= 500000)) &&
-             (!('minOrderAmountBdt' in data) || ((data.minOrderAmountBdt is int || data.minOrderAmountBdt is float) && data.minOrderAmountBdt >= 0 && data.minOrderAmountBdt <= 500000)) &&
-             (!('sduiLayoutJson' in data) || (data.sduiLayoutJson is string && data.sduiLayoutJson.size() <= 8000)) &&
+             data.get('prepaymentNumber', '') is string && data.get('prepaymentNumber', '').size() <= 30 &&
+             data.get('bkashNumber', '') is string && data.get('bkashNumber', '').size() <= 30 &&
+             data.get('nagadNumber', '') is string && data.get('nagadNumber', '').size() <= 30 &&
+             data.get('rocketNumber', '') is string && data.get('rocketNumber', '').size() <= 30 &&
+             data.get('appDownloadUrl', '') is string && data.get('appDownloadUrl', '').size() <= 500 &&
+             data.get('enableCod', true) is bool &&
+             data.get('enableBkash', true) is bool &&
+             data.get('enableNagad', true) is bool &&
+             data.get('enableRocket', true) is bool &&
+             data.get('darkThemeMode', 'system') in ['system', 'light', 'dark'] &&
+             data.get('profileThemeMode', 'follow_app') in ['follow_app', 'light', 'dark', 'custom'] &&
+             data.get('productSortMode', 'custom') in ['custom', 'price_asc', 'price_desc', 'name_asc', 'newest'] &&
+             data.get('latestVersionCode', 1) is int && data.get('latestVersionCode', 1) >= 1 && data.get('latestVersionCode', 1) <= 1000000 &&
+             data.get('forceUpdate', false) is bool &&
+             (data.get('deliveryFeeBdt', 0) is int || data.get('deliveryFeeBdt', 0) is float) &&
+             data.get('deliveryFeeBdt', 0) >= 0 && data.get('deliveryFeeBdt', 0) <= 50000 &&
+             (data.get('freeDeliveryMinOrderBdt', 0) is int || data.get('freeDeliveryMinOrderBdt', 0) is float) &&
+             data.get('freeDeliveryMinOrderBdt', 0) >= 0 && data.get('freeDeliveryMinOrderBdt', 0) <= 500000 &&
+             (data.get('minOrderAmountBdt', 0) is int || data.get('minOrderAmountBdt', 0) is float) &&
+             data.get('minOrderAmountBdt', 0) >= 0 && data.get('minOrderAmountBdt', 0) <= 500000 &&
+             data.get('sduiLayoutJson', '') is string && data.get('sduiLayoutJson', '').size() <= 8000 &&
+             data.get('launchPopupEnabled', false) is bool &&
+             data.get('launchPopupImageBase64', '') is string && data.get('launchPopupImageBase64', '').size() <= 300000 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidProductReview(data) {
+      return data.productId is string && isValidId(data.productId) &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 80 &&
+             data.orderId is string && isValidId(data.orderId) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 60 &&
+             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+             data.comment is string && data.comment.size() <= 500 &&
+             data.catalogScope == 'public' &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAppReview(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 60 &&
+             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+             data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 500 &&
+             data.catalogScope == 'public' &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
     match /users/{userId} {
@@ -219,7 +218,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'name', 'phone', 'email', 'deliveryArea', 'addressNote', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'name', 'phone', 'email', 'deliveryArea', 'addressNote', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'phone', 'email', 'deliveryArea', 'addressNote', 'referralCode', 'referredByCode', 'referralCount', 'createdAt', 'updatedAt']) &&
                        isValidUser(incoming());
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
@@ -227,10 +226,28 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'deliveryArea', 'addressNote', 'updatedAt'])) ||
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'deliveryArea', 'addressNote', 'seenByAdmin', 'updatedAt']))
+                         (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'deliveryArea', 'addressNote', 'referralCode', 'referredByCode', 'updatedAt'])) ||
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'deliveryArea', 'addressNote', 'seenByAdmin', 'referralCode', 'referredByCode', 'referralCount', 'updatedAt']))
                        );
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /referrals/{refUid} {
+      allow get: if isSignedIn() && isValidId(refUid);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() &&
+                       isValidId(refUid) &&
+                       request.auth.uid == refUid &&
+                       incoming().refereeUid == request.auth.uid &&
+                       incoming().referrerCode is string &&
+                       incoming().referrerCode.size() >= 4 &&
+                       incoming().referrerCode.size() <= 20 &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().keys().hasAll(['refereeUid', 'referrerCode', 'createdAt']) &&
+                       incoming().keys().hasOnly(['refereeUid', 'referrerCode', 'createdAt']);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(refUid);
     }
 
     match /admins/{adminUid} {
@@ -247,8 +264,8 @@ service cloud.firestore {
     }
 
     match /categories/{categoryId} {
-      allow get: if isSignedIn() && isValidId(categoryId);
-      allow list: if isSignedIn() && resource.data.catalogScope == 'public';
+      allow get: if isValidId(categoryId);
+      allow list: if resource.data.catalogScope == 'public';
       allow create: if isAdmin() &&
                        isValidId(categoryId) &&
                        isValidCategory(incoming()) &&
@@ -263,20 +280,20 @@ service cloud.firestore {
     }
 
     match /products/{productId} {
-      allow get: if isSignedIn() && isValidId(productId);
-      allow list: if isSignedIn() && resource.data.catalogScope == 'public';
+      allow get: if isValidId(productId);
+      allow list: if resource.data.catalogScope == 'public';
       allow create: if isAdmin() &&
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
                        incoming().keys().hasAll(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'description', 'benefits', 'nutrition', 'inStock', 'catalogScope', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'catalogScope', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'catalogScope', 'createdAt', 'updatedAt']) &&
                        (exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) ||
                         existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId)));
       allow update: if isAdmin() &&
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(productId);
     }
 
@@ -343,8 +360,8 @@ service cloud.firestore {
     }
 
     match /banners/{bannerId} {
-      allow get: if isSignedIn() && isValidId(bannerId);
-      allow list: if isSignedIn() && resource.data.catalogScope == 'public';
+      allow get: if isValidId(bannerId);
+      allow list: if resource.data.catalogScope == 'public';
       allow create: if isAdmin() &&
                        isValidId(bannerId) &&
                        isValidBanner(incoming()) &&
@@ -358,8 +375,37 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(bannerId);
     }
 
+    match /productReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.catalogScope == 'public';
+      allow create: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       isValidProductReview(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['productId', 'productName', 'orderId', 'userId', 'reviewerName', 'rating', 'comment', 'catalogScope', 'createdAt']) &&
+                       incoming().keys().hasOnly(['productId', 'productName', 'orderId', 'userId', 'reviewerName', 'rating', 'comment', 'catalogScope', 'createdAt']) &&
+                       exists(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+                       get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.userId == request.auth.uid &&
+                       get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.status == 'DELIVERED';
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(reviewId) && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /appReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.catalogScope == 'public';
+      allow create: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       isValidAppReview(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'reviewerName', 'rating', 'comment', 'catalogScope', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'reviewerName', 'rating', 'comment', 'catalogScope', 'createdAt']);
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(reviewId) && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
     match /appSettings/{settingId} {
-      allow get: if isSignedIn() && settingId == 'store';
+      allow get: if settingId == 'store';
       allow list: if false;
       allow create: if isAdmin() &&
                        settingId == 'store' &&
@@ -385,7 +431,19 @@ service cloud.firestore {
                          'showProfileNoticeBtn', 'showProfileInviteBtn',
                          'showProfileUpdateBtn', 'deliveryFeeBdt',
                          'freeDeliveryMinOrderBdt', 'minOrderAmountBdt',
-                         'sduiLayoutJson', 'updatedAt'
+                         'sduiLayoutJson',
+                         'shopOpenLabel', 'savedInfoCardTitle', 'logoutButtonLabel',
+                         'tabHomeLabel', 'tabCategoriesLabel', 'tabCartLabel',
+                         'tabMessagesLabel', 'tabProfileLabel', 'productSortMode',
+                         'showProductRatings', 'showAppReviewsSection', 'appReviewsSectionTitle',
+                         'showCategoriesTab', 'showCartTab', 'showMessagesTab',
+                         'showCartDeliveryRuleBanner', 'showProfileOrdersSection', 'showReferralSection',
+                         'qrCustomTitle', 'qrCustomHint',
+                         'socialFacebookUrl', 'socialWhatsAppNumber', 'socialYouTubeUrl',
+                         'socialWebsiteUrl', 'showSocialLinks',
+                         'launchPopupEnabled', 'launchPopupTitle', 'launchPopupMessage',
+                         'launchPopupImageBase64', 'launchPopupCtaText',
+                         'updatedAt'
                        ]);
       allow update: if isAdmin() &&
                        settingId == 'store' &&
@@ -410,7 +468,19 @@ service cloud.firestore {
                          'showProfileNoticeBtn', 'showProfileInviteBtn',
                          'showProfileUpdateBtn', 'deliveryFeeBdt',
                          'freeDeliveryMinOrderBdt', 'minOrderAmountBdt',
-                         'sduiLayoutJson', 'updatedAt'
+                         'sduiLayoutJson',
+                         'shopOpenLabel', 'savedInfoCardTitle', 'logoutButtonLabel',
+                         'tabHomeLabel', 'tabCategoriesLabel', 'tabCartLabel',
+                         'tabMessagesLabel', 'tabProfileLabel', 'productSortMode',
+                         'showProductRatings', 'showAppReviewsSection', 'appReviewsSectionTitle',
+                         'showCategoriesTab', 'showCartTab', 'showMessagesTab',
+                         'showCartDeliveryRuleBanner', 'showProfileOrdersSection', 'showReferralSection',
+                         'qrCustomTitle', 'qrCustomHint',
+                         'socialFacebookUrl', 'socialWhatsAppNumber', 'socialYouTubeUrl',
+                         'socialWebsiteUrl', 'showSocialLinks',
+                         'launchPopupEnabled', 'launchPopupTitle', 'launchPopupMessage',
+                         'launchPopupImageBase64', 'launchPopupCtaText',
+                         'updatedAt'
                        ]);
       allow delete: if false;
     }

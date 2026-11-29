@@ -77,9 +77,19 @@ data class UserProfile(
     val deliveryArea: String = "",
     val addressNote: String = "",
     val seenByAdmin: Boolean = false,
+    val referralCode: String = "",
+    val referredByCode: String = "",
+    val referralCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+fun resolveReferralCode(uid: String, existingCode: String = ""): String {
+    val cleanExisting = existingCode.trim().uppercase().filter { it.isLetterOrDigit() }
+    if (cleanExisting.length >= 4) return cleanExisting.take(12)
+    val cleanUid = uid.filter { it.isLetterOrDigit() }.uppercase()
+    return ("BK" + cleanUid.take(6)).ifBlank { "BKUSER" }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -100,6 +110,8 @@ data class Product(
     val name: String = "",
     val categoryId: String = "",
     val categoryName: String = "",
+    val subCategory: String = "",
+    val sortOrder: Long = 0L,
     val pricePerBaseUnit: Double = 0.0,
     val unitType: String = "kg", // "kg", "piece", "bunch"
     val unitLabel: String = "কেজি",
@@ -108,6 +120,7 @@ data class Product(
     val minQuantityUnit: String = "gram", // "gram", "kg", "piece", "bunch"
     val imageKey: String = "veg_roots",
     val customImageBase64: String? = null,
+    val galleryImagesBase64: List<String> = emptyList(),
     val description: String = "",
     val benefits: String = "",
     val nutrition: String = "",
@@ -119,6 +132,14 @@ data class Product(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun allImagesBase64(): List<String> {
+        val list = mutableListOf<String>()
+        if (!customImageBase64.isNullOrBlank()) list.add(customImageBase64)
+        galleryImagesBase64.forEach { img ->
+            if (img.isNotBlank() && !list.contains(img)) list.add(img)
+        }
+        return list.take(5)
+    }
     fun calculateBasePriceForQuantity(qty: Int): Int {
         val safeQty = qty.coerceAtLeast(minQuantity.toInt().coerceAtLeast(1))
         val raw = when {
@@ -409,6 +430,36 @@ data class StoreSettings(
     val freeDeliveryMinOrderBdt: Double = 0.0,
     val minOrderAmountBdt: Double = 0.0,
     val sduiLayoutJson: String = "",
+    val shopOpenLabel: String = "ডেলিভারি সার্ভিস চালু আছে",
+    val savedInfoCardTitle: String = "সংরক্ষিত কাস্টমার তথ্য",
+    val logoutButtonLabel: String = "Logout (লগ আউট)",
+    val tabHomeLabel: String = "হোম",
+    val tabCategoriesLabel: String = "ক্যাটাগরি",
+    val tabCartLabel: String = "কার্ট",
+    val tabMessagesLabel: String = "মেসেজ",
+    val tabProfileLabel: String = "আমি",
+    val productSortMode: String = ProductSortMode.CUSTOM.key,
+    val showProductRatings: Boolean = true,
+    val showAppReviewsSection: Boolean = true,
+    val appReviewsSectionTitle: String = "বাজার করুন অ্যাপ রিভিউ",
+    val showCategoriesTab: Boolean = true,
+    val showCartTab: Boolean = true,
+    val showMessagesTab: Boolean = true,
+    val showCartDeliveryRuleBanner: Boolean = true,
+    val showProfileOrdersSection: Boolean = true,
+    val showReferralSection: Boolean = true,
+    val qrCustomTitle: String = "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)",
+    val qrCustomHint: String = "QR কোড স্ক্যান করে সরাসরি বাজার করুন অ্যাপ ডাউনলোড করুন",
+    val socialFacebookUrl: String = "",
+    val socialWhatsAppNumber: String = "",
+    val socialYouTubeUrl: String = "",
+    val socialWebsiteUrl: String = "",
+    val showSocialLinks: Boolean = true,
+    val launchPopupEnabled: Boolean = false,
+    val launchPopupTitle: String = "",
+    val launchPopupMessage: String = "",
+    val launchPopupImageBase64: String? = null,
+    val launchPopupCtaText: String = "ঠিক আছে",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun numberForWallet(wallet: PrepaymentWallet): String = when (wallet) {
@@ -559,3 +610,109 @@ fun validateSignUpDraft(
 }
 
 fun formatTaka(amount: Number): String = "৳${amount.toDouble().roundToInt()}"
+
+enum class ProductSortMode(val key: String, val labelBn: String) {
+    CUSTOM("custom", "অ্যাডমিনের কাস্টম ক্রম"),
+    PRICE_ASC("price_asc", "কম দাম থেকে বেশি"),
+    PRICE_DESC("price_desc", "বেশি দাম থেকে কম"),
+    NAME_ASC("name_asc", "নাম অনুযায়ী (A–Z / অ–হ)"),
+    NEWEST("newest", "নতুন যোগ করা আগে");
+
+    companion object {
+        fun fromKey(raw: String): ProductSortMode =
+            entries.firstOrNull { it.key.equals(raw.trim(), ignoreCase = true) } ?: CUSTOM
+    }
+}
+
+fun sortProducts(products: List<Product>, rawMode: String): List<Product> {
+    val mode = ProductSortMode.fromKey(rawMode)
+    return when (mode) {
+        ProductSortMode.CUSTOM -> products.sortedWith(
+            compareBy<Product> { it.sortOrder }.thenBy { it.name.lowercase() }
+        )
+        ProductSortMode.PRICE_ASC -> products.sortedWith(
+            compareBy<Product> { it.calculatePriceForQuantity(it.minQuantity.toInt().coerceAtLeast(1)) }
+                .thenBy { it.sortOrder }
+        )
+        ProductSortMode.PRICE_DESC -> products.sortedWith(
+            compareByDescending<Product> { it.calculatePriceForQuantity(it.minQuantity.toInt().coerceAtLeast(1)) }
+                .thenBy { it.sortOrder }
+        )
+        ProductSortMode.NAME_ASC -> products.sortedWith(
+            compareBy<Product> { it.name.trim().lowercase() }.thenBy { it.sortOrder }
+        )
+        ProductSortMode.NEWEST -> products.sortedWith(
+            compareByDescending<Product> { it.createdAt?.seconds ?: 0L }.thenBy { it.sortOrder }
+        )
+    }
+}
+
+fun computePackPriceFromKgRate(kgRate: Double, minQty: Long, minQtyUnit: String): Double {
+    if (kgRate <= 0.0) return 0.0
+    val safeQty = minQty.coerceAtLeast(1L).toDouble()
+    return when (minQtyUnit) {
+        "gram" -> (kgRate * (safeQty / 1000.0))
+        "kg" -> kgRate * safeQty
+        else -> kgRate
+    }.let { (it * 100.0).roundToInt() / 100.0 }
+}
+
+fun computeKgRateFromPack(packPrice: Double, minQty: Long, minQtyUnit: String): Double {
+    if (packPrice <= 0.0) return 0.0
+    val safeQty = minQty.coerceAtLeast(1L).toDouble()
+    return when (minQtyUnit) {
+        "gram" -> packPrice * (1000.0 / safeQty)
+        "kg" -> packPrice / safeQty
+        else -> packPrice
+    }.let { (it * 100.0).roundToInt() / 100.0 }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ProductReview(
+    @DocumentId val id: String = "",
+    val productId: String = "",
+    val productName: String = "",
+    val orderId: String = "",
+    val userId: String = "",
+    val reviewerName: String = "",
+    val rating: Int = 5,
+    val comment: String = "",
+    val catalogScope: String = "public",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AppReview(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val reviewerName: String = "",
+    val rating: Int = 5,
+    val comment: String = "",
+    val catalogScope: String = "public",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+data class PendingAppReviewDraft(
+    val reviewerName: String,
+    val rating: Int,
+    val comment: String
+)
+
+data class RatingSummary(
+    val average: Double,
+    val count: Int
+)
+
+fun computeProductRatingsMap(reviews: List<ProductReview>): Map<String, RatingSummary> =
+    reviews
+        .filter { it.productId.isNotBlank() && it.rating in 1..5 }
+        .groupBy { it.productId }
+        .mapValues { (_, list) ->
+            val avg = list.map { it.rating }.average()
+            RatingSummary(
+                average = ((avg * 10.0).roundToInt() / 10.0),
+                count = list.size
+            )
+        }

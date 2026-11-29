@@ -459,7 +459,90 @@ class BazarCatalogTest {
         assertEquals("প্রিয় ক্রেতা", customized.profileDefaultName)
         assertTrue(!customized.showProfileInviteBtn)
     }
+
+    @Test
+    fun `linked kg rate and pack price converters stay reciprocally accurate`() {
+        // 80 BDT/kg for 250g pack -> 20 BDT
+        val packPrice = com.example.data.model.computePackPriceFromKgRate(80.0, 250L, "gram")
+        assertEquals(20.0, packPrice, 0.01)
+        // Reverse: 20 BDT for 250g -> 80 BDT/kg
+        val kgRate = com.example.data.model.computeKgRateFromPack(20.0, 250L, "gram")
+        assertEquals(80.0, kgRate, 0.01)
+        // 500g pack at 100 BDT/kg -> 50 BDT
+        assertEquals(50.0, com.example.data.model.computePackPriceFromKgRate(100.0, 500L, "gram"), 0.01)
+    }
+
+    @Test
+    fun `sortProducts orders items by custom, price ascending, price descending, and name`() {
+        val p1 = DefaultCatalog.products[0].copy(id = "a", name = "টমেটো", pricePerBaseUnit = 100.0, minQuantity = 1000L, minQuantityUnit = "gram", sortOrder = 3L)
+        val p2 = DefaultCatalog.products[0].copy(id = "b", name = "আলু", pricePerBaseUnit = 40.0, minQuantity = 1000L, minQuantityUnit = "gram", sortOrder = 1L)
+        val p3 = DefaultCatalog.products[0].copy(id = "c", name = "পটল", pricePerBaseUnit = 60.0, minQuantity = 1000L, minQuantityUnit = "gram", sortOrder = 2L)
+        val list = listOf(p1, p2, p3)
+
+        assertEquals(listOf("b", "c", "a"), com.example.data.model.sortProducts(list, "custom").map { it.id })
+        assertEquals(listOf("b", "c", "a"), com.example.data.model.sortProducts(list, "price_asc").map { it.id })
+        assertEquals(listOf("a", "c", "b"), com.example.data.model.sortProducts(list, "price_desc").map { it.id })
+        assertEquals(listOf("b", "a", "c"), com.example.data.model.sortProducts(list, "name_asc").map { it.id })
+    }
+
+    @Test
+    fun `computeProductRatingsMap aggregates averages and review counts cleanly`() {
+        val reviews = listOf(
+            com.example.data.model.ProductReview(id = "r1", productId = "prod_tomato", rating = 5),
+            com.example.data.model.ProductReview(id = "r2", productId = "prod_tomato", rating = 4),
+            com.example.data.model.ProductReview(id = "r3", productId = "prod_potato", rating = 3),
+            com.example.data.model.ProductReview(id = "r4", productId = "", rating = 5)
+        )
+        val map = com.example.data.model.computeProductRatingsMap(reviews)
+        assertEquals(2, map.size)
+        assertEquals(4.5, map["prod_tomato"]!!.average, 0.01)
+        assertEquals(2, map["prod_tomato"]!!.count)
+        assertEquals(3.0, map["prod_potato"]!!.average, 0.01)
+        assertEquals(1, map["prod_potato"]!!.count)
+    }
+
+    @Test
+    fun `sdui engine round trips APP_REVIEWS and custom PROMO_CARD sections`() {
+        val customSections = com.example.util.SduiEngine.defaultLayout() + com.example.util.SduiSection(
+            id = "promo_eid",
+            type = com.example.util.SduiSectionType.PROMO_CARD,
+            visible = true,
+            title = "রমজান স্পেশাল",
+            subtitle = "সকল শাকসবজিতে ১০% ছাড়",
+            badgeText = "অফার",
+            ctaText = "দেখুন",
+            accentHex = "#0D9488",
+            actionType = com.example.util.SduiActionType.OPEN_NOTICE
+        )
+        val json = com.example.util.SduiEngine.toJson(customSections)
+        assertTrue(com.example.util.SduiEngine.isValidLayoutJson(json))
+        val reparsed = com.example.util.SduiEngine.parseOrDefault(json)
+        assertTrue(reparsed.any { it.type == com.example.util.SduiSectionType.APP_REVIEWS })
+        val promo = reparsed.firstOrNull { it.id == "promo_eid" }
+        assertTrue(promo != null)
+        assertEquals("রমজান স্পেশাল", promo!!.title)
+        assertEquals(com.example.util.SduiActionType.OPEN_NOTICE, promo.actionType)
+    }
+
+    @Test
+    fun `referral code resolver and store settings delivery rules behave predictably`() {
+        val derived = com.example.data.model.resolveReferralCode("uid123456789", "")
+        assertTrue(derived.startsWith("BK"))
+        assertEquals("CUSTOM1", com.example.data.model.resolveReferralCode("uid123", " custom1 "))
+
+        val settings = com.example.data.model.StoreSettings(
+            deliveryFeeBdt = 40.0,
+            freeDeliveryMinOrderBdt = 500.0,
+            minOrderAmountBdt = 100.0
+        )
+        assertEquals("ডেলিভারি সার্ভিস চালু আছে", settings.shopOpenLabel)
+        assertEquals(40.0, settings.calculateDeliveryFee(300.0), 0.01)
+        assertEquals(0.0, settings.calculateDeliveryFee(500.0), 0.01)
+        assertEquals("৳40 ডেলিভারি চার্জ", settings.resolveDeliveryChargeText(300.0))
+        assertEquals(settings.freeDeliveryBadgeText, settings.resolveDeliveryChargeText(500.0))
+    }
 }
+
 
 
 

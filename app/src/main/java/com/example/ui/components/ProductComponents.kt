@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Product
+import com.example.data.model.RatingSummary
 import com.example.data.model.formatTaka
 import com.example.ui.InAppAlertBanner
 import com.example.util.MediaHelper
@@ -111,6 +113,8 @@ fun VegetableProductCard(
     onAddClick: () -> Unit,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
+    ratingSummary: RatingSummary? = null,
+    showRatingBadge: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -168,6 +172,35 @@ fun VegetableProductCard(
                     )
                 }
 
+                if (showRatingBadge && ratingSummary != null && ratingSummary.count > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xCC111827),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = Color(0xFFFBBF24),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "${ratingSummary.average} (${ratingSummary.count})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
                 val offerBadge = product.offerBadgeText()
                 if (offerBadge != null && product.inStock) {
                     Surface(
@@ -194,8 +227,13 @@ fun VegetableProductCard(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val categorySubtitle = if (product.subCategory.isNotBlank()) {
+                    "${product.categoryName} • ${product.subCategory}"
+                } else {
+                    product.categoryName
+                }
                 Text(
-                    text = product.categoryName,
+                    text = categorySubtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,

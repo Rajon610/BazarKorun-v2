@@ -16,6 +16,9 @@
         },
         "addressNote": { "type": "string", "description": "Detailed house/road address" },
         "seenByAdmin": { "type": "boolean", "description": "Admin seen marker" },
+        "referralCode": { "type": "string", "description": "User shareable referral code" },
+        "referredByCode": { "type": "string", "description": "Referral code redeemed by this user" },
+        "referralCount": { "type": "integer", "description": "Referral count" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
       },
@@ -54,6 +57,8 @@
         "name": { "type": "string", "description": "Vegetable name" },
         "categoryId": { "type": "string", "description": "Referenced category ID" },
         "categoryName": { "type": "string", "description": "Denormalized category name" },
+        "subCategory": { "type": "string", "description": "Optional sub-category label" },
+        "sortOrder": { "type": "integer", "description": "Custom display order in catalog" },
         "pricePerBaseUnit": { "type": "number", "description": "Price in BDT per 1 kg or 1 piece/bunch" },
         "unitType": { "type": "string", "enum": ["kg", "piece", "bunch"], "description": "Base pricing unit" },
         "unitLabel": { "type": "string", "description": "Display unit label" },
@@ -62,9 +67,10 @@
         "minQuantityUnit": { "type": "string", "enum": ["gram", "kg", "piece", "bunch"], "description": "Unit for minQuantity" },
         "imageKey": { "type": "string", "description": "Bundled drawable key" },
         "customImageBase64": { "type": "string", "description": "Optional compressed JPEG base64 image" },
-        "description": { "type": "string", "description": "Product qualities" },
-        "benefits": { "type": "string", "description": "Health benefits" },
-        "nutrition": { "type": "string", "description": "Nutritional facts" },
+        "galleryImagesBase64": { "type": "array", "description": "Optional up to 4 additional gallery base64 images" },
+        "description": { "type": "string", "description": "Optional product qualities" },
+        "benefits": { "type": "string", "description": "Optional health benefits" },
+        "nutrition": { "type": "string", "description": "Optional nutritional facts" },
         "inStock": { "type": "boolean", "description": "Stock availability" },
         "offerMinQuantity": { "type": "integer", "description": "Optional minimum quantity to unlock bulk offer" },
         "offerDiscountAmount": { "type": "number", "description": "Optional flat BDT discount when offer quantity is met" },
@@ -243,9 +249,81 @@
         "freeDeliveryMinOrderBdt": { "type": "number", "description": "Minimum subtotal for automatic free delivery (0 = none)" },
         "minOrderAmountBdt": { "type": "number", "description": "Minimum allowed order subtotal in BDT (0 = none)" },
         "sduiLayoutJson": { "type": "string", "description": "Server-Driven UI JSON layout definition for Home sections and custom promo cards" },
+        "shopOpenLabel": { "type": "string" },
+        "savedInfoCardTitle": { "type": "string" },
+        "logoutButtonLabel": { "type": "string" },
+        "tabHomeLabel": { "type": "string" },
+        "tabCategoriesLabel": { "type": "string" },
+        "tabCartLabel": { "type": "string" },
+        "tabMessagesLabel": { "type": "string" },
+        "tabProfileLabel": { "type": "string" },
+        "productSortMode": { "type": "string", "enum": ["custom", "price_asc", "price_desc", "name_asc", "newest"] },
+        "showProductRatings": { "type": "boolean" },
+        "showAppReviewsSection": { "type": "boolean" },
+        "appReviewsSectionTitle": { "type": "string" },
+        "showCategoriesTab": { "type": "boolean" },
+        "showCartTab": { "type": "boolean" },
+        "showMessagesTab": { "type": "boolean" },
+        "showCartDeliveryRuleBanner": { "type": "boolean" },
+        "showProfileOrdersSection": { "type": "boolean" },
+        "showReferralSection": { "type": "boolean" },
+        "qrCustomTitle": { "type": "string" },
+        "qrCustomHint": { "type": "string" },
+        "socialFacebookUrl": { "type": "string" },
+        "socialWhatsAppNumber": { "type": "string" },
+        "socialYouTubeUrl": { "type": "string" },
+        "socialWebsiteUrl": { "type": "string" },
+        "showSocialLinks": { "type": "boolean" },
+        "launchPopupEnabled": { "type": "boolean" },
+        "launchPopupTitle": { "type": "string" },
+        "launchPopupMessage": { "type": "string" },
+        "launchPopupImageBase64": { "type": "string" },
+        "launchPopupCtaText": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
       "required": ["shopOpen", "announcementText", "updatedAt"]
+    },
+    "ProductReview": {
+      "title": "ProductReview",
+      "description": "Verified delivered-order customer review for a vegetable product",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "orderId": { "type": "string" },
+        "userId": { "type": "string" },
+        "reviewerName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "catalogScope": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "orderId", "userId", "reviewerName", "rating", "comment", "catalogScope", "createdAt"]
+    },
+    "AppReview": {
+      "title": "AppReview",
+      "description": "Customer review for Bazar Korun app with custom typed reviewer name",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reviewerName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "catalogScope": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reviewerName", "rating", "comment", "catalogScope", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Zero-PII referral attribution record keyed by referee UID",
+      "type": "object",
+      "properties": {
+        "refereeUid": { "type": "string" },
+        "referrerCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refereeUid", "referrerCode", "createdAt"]
     }
   },
   "firestore": {
@@ -271,11 +349,11 @@
     },
     "/appSettings/{settingId}": {
       "schema": { "$ref": "#/entities/StoreSettings" },
-      "description": "Store open state and announcement settings"
+      "description": "Public store open state, SDUI config, theme, and announcement settings"
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer Cash on Delivery orders"
+      "description": "Customer Cash on Delivery and Prepayment orders"
     },
     "/threads/{threadId}": {
       "schema": { "$ref": "#/entities/ChatThread" },
@@ -284,6 +362,18 @@
     "/threads/{threadId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages inside each customer-admin conversation"
+    },
+    "/productReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProductReview" },
+      "description": "Public customer reviews for delivered vegetable orders"
+    },
+    "/appReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/AppReview" },
+      "description": "Public customer reviews for Bazar Korun app"
+    },
+    "/referrals/{refUid}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Zero-PII referral attribution records"
     }
   }
 }

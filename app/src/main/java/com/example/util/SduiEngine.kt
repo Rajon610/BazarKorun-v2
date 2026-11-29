@@ -10,6 +10,7 @@ enum class SduiSectionType(val labelBn: String, val supportsToggle: Boolean = tr
     NOTICE_BANNER("মাঝখানের নোটিশ বাটন"),
     PRODUCTS_HEADER("সবজির উপরের শিরোনাম ও ডেলিভারি ব্যাজ"),
     PRODUCTS_GRID("সবজির গ্রিড তালিকা"),
+    APP_REVIEWS("গ্রাহকের অ্যাপ রিভিউ সেকশন"),
     PROMO_CARD("কাস্টম SDUI প্রোমো/অফার কার্ড");
 
     companion object {
@@ -88,6 +89,12 @@ object SduiEngine {
             type = SduiSectionType.PRODUCTS_GRID,
             visible = true,
             title = "সবজির মূল গ্রিড তালিকা"
+        ),
+        SduiSection(
+            id = "sec_app_reviews",
+            type = SduiSectionType.APP_REVIEWS,
+            visible = true,
+            title = "বাজার করুন অ্যাপ রিভিউ"
         )
     )
 

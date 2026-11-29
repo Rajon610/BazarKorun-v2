@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,15 +18,19 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +38,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
@@ -45,6 +53,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.AlertDialog
@@ -86,6 +95,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +107,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.data.model.AdminRecord
+import com.example.data.model.AppReview
 import com.example.data.model.Category
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatThread
@@ -104,8 +116,11 @@ import com.example.data.model.OfferBanner
 import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.model.Product
+import com.example.data.model.ProductReview
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
+import com.example.data.model.computeKgRateFromPack
+import com.example.data.model.computePackPriceFromKgRate
 import com.example.data.model.formatTaka
 import com.example.ui.AdminSubTab
 import com.example.ui.components.ProductThumbnail
@@ -113,6 +128,7 @@ import com.example.ui.components.categoryIconFor
 import com.example.util.MediaHelper
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun AdminPanelScreen(
@@ -128,16 +144,21 @@ fun AdminPanelScreen(
     threads: List<ChatThread>,
     selectedThreadId: String?,
     messages: List<ChatMessage>,
+    productReviews: List<ProductReview> = emptyList(),
+    appReviews: List<AppReview> = emptyList(),
     isBusy: Boolean,
     onSeedDefaultCatalog: () -> Unit,
     onAddCategory: (name: String, iconKey: String, sortOrder: Long) -> Unit,
     onUpdateCategory: (categoryId: String, name: String, iconKey: String) -> Unit,
+    onReorderCategory: (categoryId: String, sortOrder: Long) -> Unit = { _, _ -> },
     onDeleteCategory: (String) -> Unit,
     onSaveProduct: (
         existingId: String?,
         name: String,
         catId: String,
         catName: String,
+        subCategory: String,
+        sortOrder: Long,
         price: Double,
         unitType: String,
         unitLabel: String,
@@ -146,6 +167,7 @@ fun AdminPanelScreen(
         minQtyUnit: String,
         imageKey: String,
         customBase64: String?,
+        galleryImagesBase64: List<String>,
         desc: String,
         benefits: String,
         nutrition: String,
@@ -155,6 +177,7 @@ fun AdminPanelScreen(
         offerLabel: String,
         onDone: () -> Unit
     ) -> Unit,
+    onReorderProduct: (productId: String, sortOrder: Long) -> Unit = { _, _ -> },
     onDeleteProduct: (String) -> Unit,
     onUpdateOrderStatus: (String, OrderStatus) -> Unit,
     onMarkOrderSeen: (String, Boolean) -> Unit,
@@ -173,6 +196,8 @@ fun AdminPanelScreen(
     onDeleteBanner: (String) -> Unit,
     onGrantAdminAccess: (String, String) -> Unit,
     onRevokeAdminAccess: (String) -> Unit,
+    onDeleteProductReview: (String) -> Unit = {},
+    onDeleteAppReview: (String) -> Unit = {},
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -275,12 +300,14 @@ fun AdminPanelScreen(
                 )
 
                 AdminSubTab.PRODUCTS -> AdminProductsTab(
+                    categories = categories,
                     products = products,
                     onSeedDefaultCatalog = onSeedDefaultCatalog,
                     onEditProduct = {
                         editingProduct = it
                         showProductForm = true
                     },
+                    onReorderProduct = onReorderProduct,
                     onDeleteProduct = onDeleteProduct
                 )
 
@@ -289,6 +316,7 @@ fun AdminPanelScreen(
                     isBusy = isBusy,
                     onAddCategory = onAddCategory,
                     onUpdateCategory = onUpdateCategory,
+                    onReorderCategory = onReorderCategory,
                     onDeleteCategory = onDeleteCategory
                 )
 
@@ -298,12 +326,16 @@ fun AdminPanelScreen(
                     products = products,
                     users = users,
                     adminRecords = adminRecords,
+                    productReviews = productReviews,
+                    appReviews = appReviews,
                     isBusy = isBusy,
                     onSaveStoreSettings = onSaveStoreSettings,
                     onSaveBanner = onSaveBanner,
                     onDeleteBanner = onDeleteBanner,
                     onGrantAdminAccess = onGrantAdminAccess,
                     onRevokeAdminAccess = onRevokeAdminAccess,
+                    onDeleteProductReview = onDeleteProductReview,
+                    onDeleteAppReview = onDeleteAppReview,
                     onShowMessage = onShowMessage
                 )
 
@@ -325,16 +357,19 @@ fun AdminPanelScreen(
         ProductEditorDialog(
             existingProduct = editingProduct,
             categories = categories,
+            defaultSortOrder = (products.size + 1).toLong(),
             isBusy = isBusy,
             onAddCategory = onAddCategory,
             onDeleteCategory = onDeleteCategory,
             onDismiss = { showProductForm = false },
-            onSave = { name, catId, catName, price, unitType, unitLabel, minQty, stepQty, minUnit, imageKey, customB64, desc, benefits, nutrition, inStock, offerMinQty, offerDiscount, offerLabel ->
+            onSave = { name, catId, catName, subCategory, sortOrder, price, unitType, unitLabel, minQty, stepQty, minUnit, imageKey, customB64, gallery, desc, benefits, nutrition, inStock, offerMinQty, offerDiscount, offerLabel ->
                 onSaveProduct(
                     editingProduct?.id,
                     name,
                     catId,
                     catName,
+                    subCategory,
+                    sortOrder,
                     price,
                     unitType,
                     unitLabel,
@@ -343,6 +378,7 @@ fun AdminPanelScreen(
                     minUnit,
                     imageKey,
                     customB64,
+                    gallery,
                     desc,
                     benefits,
                     nutrition,
@@ -359,14 +395,56 @@ fun AdminPanelScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdminProductsTab(
+    categories: List<Category>,
     products: List<Product>,
     onSeedDefaultCatalog: () -> Unit,
     onEditProduct: (Product) -> Unit,
+    onReorderProduct: (String, Long) -> Unit,
     onDeleteProduct: (String) -> Unit
 ) {
     var isGridView by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
+    var stockFilter by remember { mutableStateOf("all") }
+
+    val sortedAll = remember(products) {
+        products.sortedWith(compareBy<Product> { it.sortOrder }.thenBy { it.name.lowercase() })
+    }
+    val filteredProducts = remember(sortedAll, searchQuery, selectedCategoryFilter, stockFilter) {
+        val clean = searchQuery.trim().lowercase()
+        sortedAll.filter { p ->
+            val matchesQuery = clean.isEmpty() ||
+                p.name.lowercase().contains(clean) ||
+                p.categoryName.lowercase().contains(clean) ||
+                p.subCategory.lowercase().contains(clean)
+            val matchesCat = selectedCategoryFilter == null || p.categoryId == selectedCategoryFilter
+            val matchesStock = when (stockFilter) {
+                "in_stock" -> p.inStock
+                "out_of_stock" -> !p.inStock
+                else -> true
+            }
+            matchesQuery && matchesCat && matchesStock
+        }
+    }
+
+    val moveProductInGlobalList: (Product, Int) -> Unit = { targetProd, delta ->
+        val idx = sortedAll.indexOfFirst { it.id == targetProd.id }
+        val newIdx = idx + delta
+        if (idx in sortedAll.indices && newIdx in sortedAll.indices) {
+            val reordered = sortedAll.toMutableList()
+            val moved = reordered.removeAt(idx)
+            reordered.add(newIdx, moved)
+            reordered.forEachIndexed { pos, item ->
+                val desiredOrder = (pos + 1).toLong()
+                if (item.sortOrder != desiredOrder) {
+                    onReorderProduct(item.id, desiredOrder)
+                }
+            }
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -374,54 +452,124 @@ private fun AdminProductsTab(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "সবজির তালিকা (${products.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    IconButton(
-                        onClick = { isGridView = !isGridView },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("admin_products_view_toggle")
+                    Text(
+                        text = "সবজির তালিকা (${filteredProducts.size}/${products.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isGridView) Icons.Rounded.ViewList else Icons.Rounded.GridView,
-                            contentDescription = if (isGridView) "লিস্ট ভিউ" else "গ্রিড ভিউ",
-                            tint = MaterialTheme.colorScheme.primary
+                        IconButton(
+                            onClick = { isGridView = !isGridView },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_products_view_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (isGridView) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                                contentDescription = if (isGridView) "লিস্ট ভিউ" else "গ্রিড ভিউ",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSeedDefaultCatalog,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("ডিফল্ট লোড")
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("সবজি, ক্যাটাগরি বা সাব-ক্যাটাগরি খুঁজুন...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_products_search")
+                )
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = selectedCategoryFilter == null,
+                            onClick = { selectedCategoryFilter = null },
+                            label = { Text("সব ক্যাটাগরি") }
                         )
                     }
-                    OutlinedButton(
-                        onClick = onSeedDefaultCatalog,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("ডিফল্ট লোড")
+                    items(categories, key = { "filter_${it.id}" }) { cat ->
+                        FilterChip(
+                            selected = selectedCategoryFilter == cat.id,
+                            onClick = {
+                                selectedCategoryFilter = if (selectedCategoryFilter == cat.id) null else cat.id
+                            },
+                            label = { Text(cat.name) }
+                        )
+                    }
+                }
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("all" to "সব স্টক", "in_stock" to "স্টকে আছে", "out_of_stock" to "স্টক শেষ").forEach { (key, lbl) ->
+                        FilterChip(
+                            selected = stockFilter == key,
+                            onClick = { stockFilter = key },
+                            label = { Text(lbl) }
+                        )
                     }
                 }
             }
         }
 
-        if (isGridView) {
-            items(products.chunked(2), key = { row -> row.joinToString("_") { it.id } }) { rowItems ->
+        if (filteredProducts.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "মিলে যাওয়া কোনো সবজি পাওয়া যায়নি",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(24.dp)
+                    )
+                }
+            }
+        } else if (isGridView) {
+            items(filteredProducts.chunked(2), key = { row -> row.joinToString("_") { it.id } }) { rowItems ->
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     rowItems.forEach { prod ->
+                        val globalIdx = sortedAll.indexOfFirst { it.id == prod.id }
                         AdminProductGridCard(
                             product = prod,
+                            canMoveUp = globalIdx > 0,
+                            canMoveDown = globalIdx in 0 until sortedAll.lastIndex,
+                            onMoveUp = { moveProductInGlobalList(prod, -1) },
+                            onMoveDown = { moveProductInGlobalList(prod, 1) },
                             onEdit = { onEditProduct(prod) },
                             onDelete = { onDeleteProduct(prod.id) },
                             modifier = Modifier.weight(1f)
@@ -433,7 +581,8 @@ private fun AdminProductsTab(
                 }
             }
         } else {
-            items(products, key = { it.id }) { prod ->
+            items(filteredProducts, key = { it.id }) { prod ->
+                val globalIdx = sortedAll.indexOfFirst { it.id == prod.id }
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -479,11 +628,29 @@ private fun AdminProductsTab(
                                     )
                                 }
                             }
+                            val subPart = if (prod.subCategory.isNotBlank()) " › ${prod.subCategory}" else ""
+                            val extraImgs = if (prod.galleryImagesBase64.isNotEmpty()) " • +${prod.galleryImagesBase64.size} ছবি" else ""
                             Text(
-                                text = "${prod.categoryName} • ${if (prod.inStock) "স্টক আছে" else "স্টক শেষ"}",
+                                text = "#${prod.sortOrder} • ${prod.categoryName}$subPart • ${if (prod.inStock) "স্টক আছে" else "স্টক শেষ"}$extraImgs",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(
+                                onClick = { moveProductInGlobalList(prod, -1) },
+                                enabled = globalIdx > 0,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "উপরে নিন", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { moveProductInGlobalList(prod, 1) },
+                                enabled = globalIdx in 0 until sortedAll.lastIndex,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "নিচে নিন", modifier = Modifier.size(18.dp))
+                            }
                         }
                         IconButton(onClick = { onEditProduct(prod) }) {
                             Icon(Icons.Rounded.Edit, contentDescription = "এডিট", tint = MaterialTheme.colorScheme.primary)
@@ -503,6 +670,10 @@ private fun AdminProductsTab(
 @Composable
 private fun AdminProductGridCard(
     product: Product,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -555,26 +726,27 @@ private fun AdminProductGridCard(
                 }
             }
             Text(
-                text = "${product.categoryName} • ${if (product.inStock) "স্টক আছে" else "শেষ"}",
+                text = "${product.categoryName}${if (product.subCategory.isNotBlank()) " (${product.subCategory})" else ""} • ${if (product.inStock) "স্টক" else "শেষ"}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                IconButton(
-                    onClick = onEdit,
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "এডিট", tint = MaterialTheme.colorScheme.primary)
+                IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "উপরে", modifier = Modifier.size(16.dp))
                 }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "ডিলিট", tint = MaterialTheme.colorScheme.error)
+                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "নিচে", modifier = Modifier.size(16.dp))
+                }
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "এডিট", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "ডিলিট", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -588,12 +760,38 @@ private fun AdminCategoriesTab(
     isBusy: Boolean,
     onAddCategory: (String, String, Long) -> Unit,
     onUpdateCategory: (String, String, String) -> Unit,
+    onReorderCategory: (String, Long) -> Unit,
     onDeleteCategory: (String) -> Unit
 ) {
     var newName by remember { mutableStateOf("") }
     var selectedIcon by remember { mutableStateOf("eco") }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
+    var catQuery by remember { mutableStateOf("") }
     val icons = listOf("eco" to "পাতা", "grass" to "মূল", "spa" to "লতা", "local_florist" to "ফুল/মসলা")
+
+    val sortedCats = remember(categories) {
+        categories.sortedWith(compareBy<Category> { it.sortOrder }.thenBy { it.name.lowercase() })
+    }
+    val filteredCats = remember(sortedCats, catQuery) {
+        val clean = catQuery.trim().lowercase()
+        if (clean.isEmpty()) sortedCats else sortedCats.filter { it.name.lowercase().contains(clean) }
+    }
+
+    val moveCategory: (Category, Int) -> Unit = { target, delta ->
+        val idx = sortedCats.indexOfFirst { it.id == target.id }
+        val newIdx = idx + delta
+        if (idx in sortedCats.indices && newIdx in sortedCats.indices) {
+            val reordered = sortedCats.toMutableList()
+            val moved = reordered.removeAt(idx)
+            reordered.add(newIdx, moved)
+            reordered.forEachIndexed { pos, item ->
+                val desiredOrder = (pos + 1).toLong()
+                if (item.sortOrder != desiredOrder) {
+                    onReorderCategory(item.id, desiredOrder)
+                }
+            }
+        }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -666,7 +864,27 @@ private fun AdminCategoriesTab(
             }
         }
 
-        items(categories, key = { it.id }) { cat ->
+        item {
+            OutlinedTextField(
+                value = catQuery,
+                onValueChange = { catQuery = it },
+                placeholder = { Text("ক্যাটাগরি খুঁজুন...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (catQuery.isNotEmpty()) {
+                        IconButton(onClick = { catQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        items(filteredCats, key = { it.id }) { cat ->
+            val globalIdx = sortedCats.indexOfFirst { it.id == cat.id }
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -682,11 +900,32 @@ private fun AdminCategoriesTab(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = cat.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = cat.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "ক্রম #${cat.sortOrder}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = { moveCategory(cat, -1) },
+                        enabled = globalIdx > 0,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "উপরে নিন", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = { moveCategory(cat, 1) },
+                        enabled = globalIdx in 0 until sortedCats.lastIndex,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "নিচে নিন", modifier = Modifier.size(18.dp))
+                    }
                     IconButton(
                         onClick = { editingCategory = cat },
                         modifier = Modifier
@@ -1064,6 +1303,7 @@ private fun AdminOrdersTab(
 private fun ProductEditorDialog(
     existingProduct: Product?,
     categories: List<Category>,
+    defaultSortOrder: Long,
     isBusy: Boolean,
     onAddCategory: (name: String, iconKey: String, sortOrder: Long) -> Unit,
     onDeleteCategory: (String) -> Unit,
@@ -1072,6 +1312,8 @@ private fun ProductEditorDialog(
         name: String,
         catId: String,
         catName: String,
+        subCategory: String,
+        sortOrder: Long,
         price: Double,
         unitType: String,
         unitLabel: String,
@@ -1080,6 +1322,7 @@ private fun ProductEditorDialog(
         minUnit: String,
         imageKey: String,
         customBase64: String?,
+        galleryImagesBase64: List<String>,
         desc: String,
         benefits: String,
         nutrition: String,
@@ -1109,8 +1352,9 @@ private fun ProductEditorDialog(
     var showQuickAddCategoryDialog by remember { mutableStateOf(false) }
     var categoryPendingDelete by remember { mutableStateOf<Category?>(null) }
 
-    var priceText by remember {
-        mutableStateOf(existingProduct?.pricePerBaseUnit?.toInt()?.toString() ?: "")
+    var subCategory by remember { mutableStateOf(existingProduct?.subCategory ?: "") }
+    var sortOrderText by remember {
+        mutableStateOf((existingProduct?.sortOrder?.takeIf { it > 0L } ?: defaultSortOrder).toString())
     }
     var unitType by remember { mutableStateOf(existingProduct?.unitType ?: "kg") }
     var minQtyText by remember {
@@ -1120,8 +1364,41 @@ private fun ProductEditorDialog(
         mutableStateOf(existingProduct?.stepQuantity?.toString() ?: "250")
     }
     var minQtyUnit by remember { mutableStateOf(existingProduct?.minQuantityUnit ?: "gram") }
+
+    val initialKgRate = existingProduct?.pricePerBaseUnit ?: 0.0
+    var priceText by remember {
+        mutableStateOf(
+            if (initialKgRate > 0.0) {
+                if (initialKgRate % 1.0 == 0.0) initialKgRate.toInt().toString() else initialKgRate.toString()
+            } else ""
+        )
+    }
+    var packPriceText by remember {
+        mutableStateOf(
+            if (initialKgRate > 0.0) {
+                val computed = computePackPriceFromKgRate(
+                    kgRate = initialKgRate,
+                    minQty = existingProduct?.minQuantity ?: 250L,
+                    minQtyUnit = existingProduct?.minQuantityUnit ?: "gram"
+                )
+                if (computed % 1.0 == 0.0) computed.roundToInt().toString() else computed.toString()
+            } else ""
+        )
+    }
+
+    val syncPackFromKg: (String, Long, String) -> Unit = { kgRaw, mQty, mUnit ->
+        val kgVal = kgRaw.toDoubleOrNull()
+        packPriceText = if (kgVal != null && kgVal > 0.0) {
+            val packVal = computePackPriceFromKgRate(kgVal, mQty, mUnit)
+            if (packVal % 1.0 == 0.0) packVal.roundToInt().toString() else packVal.toString()
+        } else ""
+    }
+
     var imageKey by remember { mutableStateOf(existingProduct?.imageKey ?: "veg_roots") }
     var customBase64 by remember { mutableStateOf(existingProduct?.customImageBase64) }
+    var galleryImagesBase64 by remember {
+        mutableStateOf(existingProduct?.galleryImagesBase64 ?: emptyList())
+    }
     var description by remember { mutableStateOf(existingProduct?.description ?: "") }
     var benefits by remember { mutableStateOf(existingProduct?.benefits ?: "") }
     var nutrition by remember { mutableStateOf(existingProduct?.nutrition ?: "") }
@@ -1151,9 +1428,28 @@ private fun ProductEditorDialog(
                 val b64 = MediaHelper.compressImageToBase64(context, uri)
                 if (b64 != null) {
                     customBase64 = b64
-                    onShowMessage("গ্যালারি থেকে ছবি যুক্ত হয়েছে")
+                    onShowMessage("গ্যালারি থেকে মূল ছবি যুক্ত হয়েছে")
                 } else {
                     onShowMessage("ছবি বেশি বড়, অন্য ছবি দিন")
+                }
+            }
+        }
+    }
+
+    val multiGalleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(4)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val encoded = uris.mapNotNull { uri ->
+                    MediaHelper.compressGalleryImageToBase64(context, uri)
+                }
+                if (encoded.isNotEmpty()) {
+                    val merged = (galleryImagesBase64 + encoded).distinct().take(4)
+                    galleryImagesBase64 = merged
+                    onShowMessage("${encoded.size}টি গ্যালারি ছবি যুক্ত হয়েছে")
+                } else {
+                    onShowMessage("ছবিগুলো প্রসেস করা যায়নি, ছোট ছবি দিন")
                 }
             }
         }
@@ -1209,13 +1505,14 @@ private fun ProductEditorDialog(
         )
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp)
-                .padding(horizontal = 14.dp, vertical = 20.dp)
+                .widthIn(max = 420.dp)
+                .heightIn(max = 580.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Header bar with explicit Close (✕) button
@@ -1224,11 +1521,11 @@ private fun ProductEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)
+                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 6.dp)
                 ) {
                     Text(
                         text = if (existingProduct == null) "নতুন সবজি যোগ করুন" else "সবজি এডিট করুন",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     IconButton(
@@ -1247,11 +1544,12 @@ private fun ProductEditorDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     OutlinedTextField(
                         value = name,
@@ -1344,24 +1642,117 @@ private fun ProductEditorDialog(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                            value = priceText,
-                            onValueChange = { priceText = it },
-                            label = { Text("দাম (৳) *") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            value = subCategory,
+                            onValueChange = { subCategory = it },
+                            label = { Text("সাব-ক্যাটাগরি (ঐচ্ছিক)") },
+                            placeholder = { Text("দেশি / অরগানিক") },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1.6f)
                         )
                         OutlinedTextField(
-                            value = minQtyText,
-                            onValueChange = { minQtyText = it },
-                            label = { Text("ন্যূনতম পরিমাণ *") },
+                            value = sortOrderText,
+                            onValueChange = { sortOrderText = it.filter { c -> c.isDigit() } },
+                            label = { Text("ক্রম নং") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(0.9f)
+                        )
+                    }
+
+                    if (unitType == "kg") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = priceText,
+                                onValueChange = { next ->
+                                    priceText = next
+                                    val mQty = minQtyText.toLongOrNull() ?: 250L
+                                    syncPackFromKg(next, mQty, minQtyUnit)
+                                },
+                                label = { Text("১ কেজি দর (৳) *") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("product_kg_price_input")
+                            )
+                            OutlinedTextField(
+                                value = packPriceText,
+                                onValueChange = { nextPack ->
+                                    packPriceText = nextPack
+                                    val packVal = nextPack.toDoubleOrNull()
+                                    val mQty = minQtyText.toLongOrNull() ?: 250L
+                                    priceText = if (packVal != null && packVal > 0.0) {
+                                        val kgVal = computeKgRateFromPack(packVal, mQty, minQtyUnit)
+                                        if (kgVal % 1.0 == 0.0) kgVal.roundToInt().toString() else kgVal.toString()
+                                    } else ""
+                                },
+                                label = { Text("প্যাক (${minQtyText.ifBlank { "250" }} $unitHint) ৳") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("product_pack_price_input")
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = minQtyText,
+                                onValueChange = { nextMin ->
+                                    minQtyText = nextMin
+                                    val mQty = nextMin.toLongOrNull() ?: 250L
+                                    syncPackFromKg(priceText, mQty, minQtyUnit)
+                                },
+                                label = { Text("ন্যূনতম পরিমাণ *") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = stepQtyText,
+                                onValueChange = { stepQtyText = it },
+                                label = { Text("ধাপ (Step)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = priceText,
+                                onValueChange = { priceText = it },
+                                label = { Text("দাম (৳) *") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = minQtyText,
+                                onValueChange = { minQtyText = it },
+                                label = { Text("ন্যূনতম পরিমাণ *") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        OutlinedTextField(
+                            value = stepQtyText,
+                            onValueChange = { stepQtyText = it },
+                            label = { Text("কার্টে বাড়ানো/কমানোর ধাপ (Step)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
@@ -1376,6 +1767,7 @@ private fun ProductEditorDialog(
                                         minQtyUnit = "gram"
                                         if (minQtyText == "1") minQtyText = "250"
                                         stepQtyText = "250"
+                                        syncPackFromKg(priceText, minQtyText.toLongOrNull() ?: 250L, "gram")
                                     } else {
                                         minQtyUnit = u
                                         minQtyText = "1"
@@ -1392,21 +1784,16 @@ private fun ProductEditorDialog(
                         listOf("gram" to "গ্রাম", "kg" to "কেজি", "piece" to "পিস", "bunch" to "আঁটি").forEach { (u, lbl) ->
                             FilterChip(
                                 selected = minQtyUnit == u,
-                                onClick = { minQtyUnit = u },
+                                onClick = {
+                                    minQtyUnit = u
+                                    if (unitType == "kg") {
+                                        syncPackFromKg(priceText, minQtyText.toLongOrNull() ?: 250L, u)
+                                    }
+                                },
                                 label = { Text(lbl) }
                             )
                         }
                     }
-
-                    OutlinedTextField(
-                        value = stepQtyText,
-                        onValueChange = { stepQtyText = it },
-                        label = { Text("কার্টে বাড়ানো/কমানোর ধাপ (Step)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
 
                     // Offer Price / Bulk Discount Section
                     Surface(
@@ -1416,8 +1803,8 @@ private fun ProductEditorDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
@@ -1465,7 +1852,7 @@ private fun ProductEditorDialog(
                         }
                     }
 
-                    // Camera & Gallery Photo Upload (preset icon chips removed)
+                    // Camera & Gallery Photo Upload (Main + Multi-Image Gallery)
                     Text("সবজির ছবি", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1501,46 +1888,105 @@ private fun ProductEditorDialog(
                         }
 
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    val granted = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.CAMERA
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (granted) {
-                                        launchCameraCapture()
-                                    } else {
-                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("product_camera_button")
-                            ) {
-                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("ক্যামেরা")
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val granted = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.CAMERA
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (granted) {
+                                            launchCameraCapture()
+                                        } else {
+                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("product_camera_button")
+                                ) {
+                                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("ক্যামেরা", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        galleryPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("product_gallery_button")
+                                ) {
+                                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("গ্যালারি", maxLines = 1)
+                                }
                             }
                             OutlinedButton(
                                 onClick = {
-                                    galleryPicker.launch(
+                                    multiGalleryPicker.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
+                                enabled = galleryImagesBase64.size < 4,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("product_gallery_button")
+                                    .testTag("product_multi_gallery_button")
                             ) {
-                                Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Collections, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("গ্যালারি")
+                                Text("আরও ছবি যোগ (${galleryImagesBase64.size}/৪টি)", maxLines = 1)
+                            }
+                        }
+                    }
+
+                    if (galleryImagesBase64.isNotEmpty()) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            itemsIndexed(galleryImagesBase64) { idx, b64 ->
+                                val bmp = remember(b64) { MediaHelper.decodeBase64ToBitmap(b64) }
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = "গ্যালারি ছবি ${idx + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(58.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            galleryImagesBase64 = galleryImagesBase64.filterIndexed { i, _ -> i != idx }
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(20.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "মুছুন",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1548,21 +1994,21 @@ private fun ProductEditorDialog(
                     OutlinedTextField(
                         value = description,
                         onValueChange = { description = it },
-                        label = { Text("গুণাগুণ *") },
+                        label = { Text("গুণাগুণ (ঐচ্ছিক)") },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = benefits,
                         onValueChange = { benefits = it },
-                        label = { Text("স্বাস্থ্য উপকারিতা *") },
+                        label = { Text("স্বাস্থ্য উপকারিতা (ঐচ্ছিক)") },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = nutrition,
                         onValueChange = { nutrition = it },
-                        label = { Text("পুষ্টি উপাদান *") },
+                        label = { Text("পুষ্টি উপাদান (ঐচ্ছিক)") },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1575,13 +2021,21 @@ private fun ProductEditorDialog(
                         Text("স্টকে আছে", style = MaterialTheme.typography.titleMedium)
                         Switch(checked = inStock, onCheckedChange = { inStock = it })
                     }
+                }
 
+                // Sticky bottom save footer
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Button(
                         onClick = {
                             val cat = selectedCategory
                             val price = priceText.toDoubleOrNull() ?: 0.0
                             val minQty = minQtyText.toLongOrNull() ?: 1L
                             val stepQty = stepQtyText.toLongOrNull() ?: 1L
+                            val sortOrd = sortOrderText.toLongOrNull() ?: defaultSortOrder
                             val offerMinQty = offerMinQtyText.toLongOrNull() ?: 0L
                             val offerDiscount = offerDiscountText.toDoubleOrNull() ?: 0.0
                             val unitLbl = when (unitType) {
@@ -1596,6 +2050,8 @@ private fun ProductEditorDialog(
                                     name,
                                     cat.id,
                                     cat.name,
+                                    subCategory.trim(),
+                                    sortOrd,
                                     price,
                                     unitType,
                                     unitLbl,
@@ -1604,6 +2060,7 @@ private fun ProductEditorDialog(
                                     minQtyUnit,
                                     imageKey,
                                     customBase64,
+                                    galleryImagesBase64,
                                     description,
                                     benefits,
                                     nutrition,
@@ -1615,11 +2072,13 @@ private fun ProductEditorDialog(
                             }
                         },
                         enabled = !isBusy,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .height(48.dp)
+                            .testTag("save_product_button")
                     ) {
                         Text("সংরক্ষণ করুন", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }

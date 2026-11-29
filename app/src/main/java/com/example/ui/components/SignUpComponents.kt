@@ -248,6 +248,7 @@ fun SavedCustomerProfileCard(
                     SavedCustomerDetailsMenuView(
                         savedInfo = savedInfo,
                         palette = palette,
+                        cardTitle = storeSettings.savedInfoCardTitle.ifBlank { "সংরক্ষিত কাস্টমার তথ্য" },
                         onEditClick = {
                             formError = null
                             isEditing = true
@@ -652,6 +653,7 @@ fun SavedCustomerProfileCard(
 private fun SavedCustomerDetailsMenuView(
     savedInfo: SavedCustomerInfo,
     palette: ProfilePalette,
+    cardTitle: String = "সংরক্ষিত কাস্টমার তথ্য",
     onEditClick: () -> Unit,
     onClearClick: () -> Unit
 ) {
@@ -695,7 +697,7 @@ private fun SavedCustomerDetailsMenuView(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "সংরক্ষিত কাস্টমার তথ্য",
+                        text = cardTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary,
                         fontWeight = FontWeight.Bold

@@ -35,9 +35,13 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -48,15 +52,18 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,6 +88,7 @@ import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.model.PendingOrderDraft
 import com.example.data.model.PrepaymentWallet
+import com.example.data.model.ProductReview
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.formatTaka
@@ -89,6 +97,7 @@ import com.example.ui.components.ProductThumbnail
 import com.example.util.CapturedLocation
 import com.example.util.LocationHelper
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,6 +109,7 @@ fun CartCheckoutScreen(
     storeSettings: StoreSettings = StoreSettings(),
     defaultName: String,
     myOrders: List<Order>,
+    productReviews: List<ProductReview> = emptyList(),
     isBusy: Boolean,
     onIncrement: (String) -> Unit,
     onDecrement: (String) -> Unit,
@@ -121,6 +131,15 @@ fun CartCheckoutScreen(
     ) -> Unit,
     onPendingGuestOrderSubmit: (PendingOrderDraft) -> Unit,
     onCancelOrder: (String) -> Unit,
+    onSubmitProductReview: (
+        orderId: String,
+        productId: String,
+        productName: String,
+        reviewerName: String,
+        rating: Int,
+        comment: String,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     onShowMessage: (String) -> Unit = {},
@@ -180,6 +199,7 @@ fun CartCheckoutScreen(
     var isVerifyingSubmit by remember { mutableStateOf(false) }
     var locationError by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
+    var reviewTargetOrder by remember { mutableStateOf<Order?>(null) }
 
     val sendMoneyNumber = storeSettings.numberForWallet(selectedWallet)
 
@@ -282,6 +302,18 @@ fun CartCheckoutScreen(
     }
 
     val totalAmount = remember(cartItems) { cartItems.sumOf { it.subtotal } }
+    val deliveryFee = remember(totalAmount, storeSettings) {
+        storeSettings.calculateDeliveryFee(totalAmount.toDouble()).roundToInt()
+    }
+    val grandTotal = totalAmount + deliveryFee
+    val deliveryChargeLabel = remember(totalAmount, storeSettings) {
+        storeSettings.resolveDeliveryChargeText(totalAmount.toDouble())
+    }
+    val deliveryRuleBanner = remember(totalAmount, storeSettings) {
+        if (storeSettings.showCartDeliveryRuleBanner) {
+            storeSettings.deliveryRuleBannerText(totalAmount.toDouble())
+        } else null
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -425,6 +457,34 @@ fun CartCheckoutScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(16.dp)
                     ) {
+                        if (deliveryRuleBanner != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = deliveryRuleBanner,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (storeSettings.freeDeliveryMinOrderBdt > 0.0) {
+                                        LinearProgressIndicator(
+                                            progress = { storeSettings.freeDeliveryProgress(totalAmount.toDouble()) },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(50))
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
@@ -456,7 +516,7 @@ fun CartCheckoutScreen(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" },
+                                    text = deliveryChargeLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     fontWeight = FontWeight.Bold,
@@ -501,7 +561,7 @@ fun CartCheckoutScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                formatTaka(totalAmount),
+                                formatTaka(grandTotal),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
@@ -919,63 +979,66 @@ fun CartCheckoutScreen(
                                                     }
                                                 }
                                                 HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
-                                                Text(
-                                                    text = "আপনার ${selectedWallet.labelBn} অ্যাপ থেকে $sendMoneyNumber নাম্বারে মোট ${formatTaka(totalAmount)} সেন্ড মানি (Send Money) করে নিচে প্রেরক নাম্বার ও TrxID দিন।",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                                )
-                                            }
-                                        }
-
-                                        OutlinedTextField(
-                                            value = senderPhone,
-                                            onValueChange = { senderPhone = it; formError = null },
-                                            label = { Text("যে নাম্বার থেকে টাকা পাঠিয়েছেন") },
-                                            placeholder = { Text("প্রেরকের মোবাইল নাম্বার (ঐচ্ছিক)") },
-                                            singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("prepay_sender_phone_input")
-                                        )
-                                        OutlinedTextField(
-                                            value = transactionId,
-                                            onValueChange = { transactionId = it; formError = null },
-                                            label = { Text("Transaction ID (TrxID) *") },
-                                            placeholder = { Text("টাকা পাঠানোর পর পাওয়া TrxID লিখুন") },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(14.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("prepay_trx_id_input")
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = "আপনার ${selectedWallet.labelBn} অ্যাপ থেকে $sendMoneyNumber নাম্বারে মোট ${formatTaka(grandTotal)} সেন্ড মানি (Send Money) করে নিচে প্রেরক নাম্বার ও TrxID দিন।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
                         }
 
-                        if (formError != null) {
-                            Text(
-                                text = formError!!,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
+                        OutlinedTextField(
+                            value = senderPhone,
+                            onValueChange = { senderPhone = it; formError = null },
+                            label = { Text("যে নাম্বার থেকে টাকা পাঠিয়েছেন") },
+                            placeholder = { Text("প্রেরকের মোবাইল নাম্বার (ঐচ্ছিক)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("prepay_sender_phone_input")
+                        )
+                        OutlinedTextField(
+                            value = transactionId,
+                            onValueChange = { transactionId = it; formError = null },
+                            label = { Text("Transaction ID (TrxID) *") },
+                            placeholder = { Text("টাকা পাঠানোর পর পাওয়া TrxID লিখুন") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("prepay_trx_id_input")
+                        )
+                    }
+                }
+            }
+        }
 
-                        Button(
-                            onClick = {
-                                val cleanName = name.trim()
-                                val cleanPhone = normalizeCustomerPhoneDigits(phone)
-                                val cleanSender = normalizeCustomerPhoneDigits(senderPhone)
-                                val cleanTrx = transactionId.trim()
-                                when {
-                                    cleanName.isEmpty() -> formError = "আপনার নাম লিখুন"
-                                    cleanPhone.length < 5 -> formError = "সঠিক মোবাইল নাম্বার লিখুন"
-                                    isPrepayment && cleanTrx.length < 4 -> {
-                                        formError = "${selectedWallet.labelBn}-এ সেন্ড মানি করে সঠিক Transaction ID (TrxID) লিখুন"
-                                    }
-                                    else -> {
+        if (formError != null) {
+            Text(
+                text = formError!!,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+
+        Button(
+            onClick = {
+                val cleanName = name.trim()
+                val cleanPhone = normalizeCustomerPhoneDigits(phone)
+                val cleanSender = normalizeCustomerPhoneDigits(senderPhone)
+                val cleanTrx = transactionId.trim()
+                when {
+                    storeSettings.minOrderAmountBdt > 0.0 && totalAmount < storeSettings.minOrderAmountBdt -> {
+                        formError = "অর্ডার করতে কমপক্ষে ৳${storeSettings.minOrderAmountBdt.roundToInt()} টাকার সবজি নিন"
+                    }
+                    cleanName.isEmpty() -> formError = "আপনার নাম লিখুন"
+                    cleanPhone.length < 5 -> formError = "সঠিক মোবাইল নাম্বার লিখুন"
+                    isPrepayment && cleanTrx.length < 4 -> {
+                        formError = "${selectedWallet.labelBn}-এ সেন্ড মানি করে সঠিক Transaction ID (TrxID) লিখুন"
+                    }
+                    else -> {
                                         formError = null
                                         val cleanAddress = addressNote.trim()
                                         val payType = if (isPrepayment) "PREPAYMENT" else "COD"
@@ -1071,9 +1134,9 @@ fun CartCheckoutScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (isPrepayment) {
-                                        "প্রিপেমেন্ট অর্ডার কনফার্ম (${formatTaka(totalAmount)})"
+                                        "প্রিপেমেন্ট অর্ডার কনফার্ম (${formatTaka(grandTotal)})"
                                     } else {
-                                        "অর্ডার কনফার্ম করুন (${formatTaka(totalAmount)})"
+                                        "অর্ডার কনফার্ম করুন (${formatTaka(grandTotal)})"
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
@@ -1192,10 +1255,161 @@ fun CartCheckoutScreen(
                             ) {
                                 Text("অর্ডার বাতিল করুন", color = MaterialTheme.colorScheme.error)
                             }
+                        } else if (status == OrderStatus.DELIVERED && order.items.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { reviewTargetOrder = order },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("review_delivered_order_${order.id}")
+                            ) {
+                                Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("সবজির রিভিউ দিন")
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    val orderForReview = reviewTargetOrder
+    if (orderForReview != null) {
+        DeliveredOrderReviewDialog(
+            order = orderForReview,
+            existingProductReviews = productReviews,
+            onDismiss = { reviewTargetOrder = null },
+            onSubmit = { productId, productName, reviewerName, rating, comment, onDone ->
+                onSubmitProductReview(
+                    orderForReview.id,
+                    productId,
+                    productName,
+                    reviewerName,
+                    rating,
+                    comment,
+                    onDone
+                )
+            },
+            onShowMessage = onShowMessage
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DeliveredOrderReviewDialog(
+    order: Order,
+    existingProductReviews: List<ProductReview>,
+    onDismiss: () -> Unit,
+    onSubmit: (productId: String, productName: String, reviewerName: String, rating: Int, comment: String, onDone: () -> Unit) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val lineItems = remember(order.id, order.items) {
+        order.items.mapNotNull { item ->
+            val pid = (item["productId"] as? String).orEmpty()
+            val pname = (item["name"] as? String).orEmpty()
+            val qtyText = (item["quantityText"] as? String).orEmpty()
+            if (pid.isNotBlank() && pname.isNotBlank()) Triple(pid, pname, qtyText) else null
+        }
+    }
+    var selectedItem by remember(order.id) { mutableStateOf(lineItems.firstOrNull()) }
+    var reviewerName by remember(order.id) { mutableStateOf(order.customerName.ifBlank { "সম্মানিত ক্রেতা" }) }
+    var rating by remember { mutableIntStateOf(5) }
+    var comment by remember { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.RateReview, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text("ডেলিভারি হওয়া সবজির রিভিউ", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (lineItems.isEmpty()) {
+                    Text("এই অর্ডারে রিভিউ দেওয়ার মতো পণ্য পাওয়া যায়নি।")
+                } else {
+                    Text("কোন সবজিটির রিভিউ দিতে চান:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        lineItems.forEach { triple ->
+                            val alreadyReviewed = existingProductReviews.any {
+                                it.orderId == order.id && it.productId == triple.first
+                            }
+                            FilterChip(
+                                selected = selectedItem?.first == triple.first,
+                                onClick = { selectedItem = triple },
+                                label = {
+                                    Text(if (alreadyReviewed) "${triple.second} (দেওয়া হয়েছে)" else triple.second)
+                                }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reviewerName,
+                        onValueChange = { reviewerName = it },
+                        label = { Text("আপনার নাম *") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("রেটিং দিন:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (i in 1..5) {
+                            IconButton(
+                                onClick = { rating = i },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    imageVector = if (i <= rating) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "$i স্টার",
+                                    tint = if (i <= rating) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = comment,
+                        onValueChange = { comment = it },
+                        label = { Text("মন্তব্য লিখুন (ঐচ্ছিক)") },
+                        placeholder = { Text("সবজির মান ও তাজাভাব কেমন ছিল?") },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (lineItems.isNotEmpty()) {
+                Button(
+                    onClick = {
+                        val target = selectedItem
+                        val cleanName = reviewerName.trim()
+                        if (target == null || cleanName.isEmpty()) {
+                            onShowMessage("সবজি ও আপনার নাম দিন")
+                        } else {
+                            isSubmitting = true
+                            onSubmit(target.first, target.second, cleanName, rating, comment.trim()) {
+                                isSubmitting = false
+                                onDismiss()
+                            }
+                        }
+                    },
+                    enabled = !isSubmitting
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    } else {
+                        Text("রিভিউ জমা দিন")
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("বন্ধ করুন") }
+        }
+    )
 }

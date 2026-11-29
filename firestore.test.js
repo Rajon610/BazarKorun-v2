@@ -44,11 +44,41 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user cannot read or write any collection", async () => {
+test("Unauthenticated user can read public catalog & store settings, but cannot read PII or write anything", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_pub").set({
+      name: "তাজা সবজি",
+      iconKey: "eco",
+      catalogScope: "public",
+      sortOrder: 1,
+      createdAt: pastDate(5000),
+      updatedAt: pastDate(5000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("appSettings").doc("store").set({
+      shopOpen: true,
+      announcementText: "স্বাগতম",
+      updatedAt: pastDate(5000),
+    })
+  );
+
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  await assertFails(unauthDb.collection("categories").where("catalogScope", "==", "public").get());
-  await assertFails(unauthDb.collection("products").where("catalogScope", "==", "public").get());
+  await assertSucceeds(unauthDb.collection("categories").where("catalogScope", "==", "public").get());
+  await assertSucceeds(unauthDb.collection("products").where("catalogScope", "==", "public").get());
+  await assertSucceeds(unauthDb.collection("banners").where("catalogScope", "==", "public").get());
+  await assertSucceeds(unauthDb.collection("appSettings").doc("store").get());
+  await assertSucceeds(unauthDb.collection("productReviews").where("catalogScope", "==", "public").get());
+  await assertSucceeds(unauthDb.collection("appReviews").where("catalogScope", "==", "public").get());
+
+  // Unauthenticated reads on private PII / orders fail, and writes everywhere fail
   await assertFails(unauthDb.collection("orders").where("userId", "==", ALICE_UID).get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
@@ -59,6 +89,16 @@ test("Unauthenticated user cannot read or write any collection", async () => {
       addressNote: "",
       createdAt: pastDate(),
       updatedAt: pastDate(),
+    })
+  );
+  await assertFails(
+    unauthDb.collection("appReviews").doc("rev_unauth").set({
+      userId: "guest",
+      reviewerName: "Guest",
+      rating: 5,
+      comment: "Nice",
+      catalogScope: "public",
+      createdAt: pastDate(),
     })
   );
 });
@@ -775,6 +815,201 @@ test("Admin can save SDUI JSON layout and dynamic delivery charge rules; custome
     })
   );
 });
+
+test("Product reviews require DELIVERED order ownership; App reviews & referrals work; Admin can moderate", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+
+  // Create category & multi-image product with optional blank description/benefits/nutrition
+  await assertSucceeds(
+    adminDb.collection("categories").doc("cat_leaf").set({
+      name: "শাক-পাতা",
+      iconKey: "eco",
+      catalogScope: "public",
+      sortOrder: 0,
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("products").doc("prod_spinach").set({
+      name: "পালং শাক",
+      categoryId: "cat_leaf",
+      categoryName: "শাক-পাতা",
+      subCategory: "দেশি শাক",
+      sortOrder: 1,
+      pricePerBaseUnit: 30,
+      unitType: "bunch",
+      unitLabel: "আঁটি",
+      minQuantity: 1,
+      stepQuantity: 1,
+      minQuantityUnit: "bunch",
+      imageKey: "veg_leafy",
+      galleryImagesBase64: ["ZmFrZWltZzE=", "ZmFrZWltZzI="],
+      description: "",
+      benefits: "",
+      nutrition: "",
+      inStock: true,
+      catalogScope: "public",
+      createdAt: pastDate(9000),
+      updatedAt: pastDate(9000),
+    })
+  );
+
+  // Alice places order (PENDING)
+  await assertSucceeds(
+    aliceDb.collection("orders").doc("ord_rev").set({
+      userId: ALICE_UID,
+      customerName: "রহিম",
+      customerPhone: "01712345678",
+      deliveryArea: "",
+      addressNote: "বাড়ি ১০",
+      paymentMethod: "ক্যাশ অন ডেলিভারি",
+      deliveryChargeText: "ফ্রি ডেলিভারি",
+      totalAmount: 60,
+      itemsSummary: "পালং শাক (2 আঁটি) - ৳60",
+      items: [{ productId: "prod_spinach", name: "পালং শাক", quantityText: "2 আঁটি", subtotal: 60 }],
+      status: "PENDING",
+      createdAt: pastDate(8000),
+      updatedAt: pastDate(8000),
+    })
+  );
+
+  // Pending order cannot submit product review yet
+  await assertFails(
+    aliceDb.collection("productReviews").doc("rev_ord_rev_prod_spinach").set({
+      productId: "prod_spinach",
+      productName: "পালং শাক",
+      orderId: "ord_rev",
+      userId: ALICE_UID,
+      reviewerName: "রহিম",
+      rating: 5,
+      comment: "খুবই টাটকা",
+      catalogScope: "public",
+      createdAt: pastDate(7000),
+    })
+  );
+
+  // Admin delivers order
+  await assertSucceeds(
+    adminDb.collection("orders").doc("ord_rev").update({
+      status: "DELIVERED",
+      updatedAt: pastDate(6000),
+    })
+  );
+
+  // Bob cannot hijack Alice's delivered order for review
+  await assertFails(
+    bobDb.collection("productReviews").doc("rev_bob_hijack").set({
+      productId: "prod_spinach",
+      productName: "পালং শাক",
+      orderId: "ord_rev",
+      userId: BOB_UID,
+      reviewerName: "বব",
+      rating: 1,
+      comment: "Fake",
+      catalogScope: "public",
+      createdAt: pastDate(5000),
+    })
+  );
+
+  // Alice submits product review after delivery
+  await assertSucceeds(
+    aliceDb.collection("productReviews").doc("rev_ord_rev_prod_spinach").set({
+      productId: "prod_spinach",
+      productName: "পালং শাক",
+      orderId: "ord_rev",
+      userId: ALICE_UID,
+      reviewerName: "রহিম",
+      rating: 5,
+      comment: "অসাধারণ টাটকা পালং শাক!",
+      catalogScope: "public",
+      createdAt: pastDate(5000),
+    })
+  );
+
+  // Alice submits app review with custom typed name
+  await assertSucceeds(
+    aliceDb.collection("appReviews").doc("apprev_alice").set({
+      userId: ALICE_UID,
+      reviewerName: "মোঃ করিম",
+      rating: 5,
+      comment: "খুব দ্রুত ডেলিভারি পেয়েছি, ধন্যবাদ বাজার করুন!",
+      catalogScope: "public",
+      createdAt: pastDate(4000),
+    })
+  );
+
+  // Admin can delete any review; Bob cannot delete Alice's review
+  await assertFails(bobDb.collection("appReviews").doc("apprev_alice").delete());
+  await assertSucceeds(adminDb.collection("appReviews").doc("apprev_alice").delete());
+  await assertSucceeds(adminDb.collection("productReviews").doc("rev_ord_rev_prod_spinach").delete());
+
+  // Referral tracking + full Part B store settings
+  await assertSucceeds(
+    bobDb.collection("referrals").doc(BOB_UID).set({
+      refereeUid: BOB_UID,
+      referrerCode: "BKALICE1",
+      createdAt: pastDate(3000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("referrals").doc(BOB_UID).set({
+      refereeUid: ALICE_UID,
+      referrerCode: "BKBOB1",
+      createdAt: pastDate(3000),
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("appSettings").doc("store").set({
+      shopOpen: true,
+      announcementText: "স্বাগতম!",
+      shopOpenLabel: "ডেলিভারি সার্ভিস চালু আছে",
+      savedInfoCardTitle: "সংরক্ষিত কাস্টমার তথ্য",
+      logoutButtonLabel: "Logout (লগ আউট)",
+      tabHomeLabel: "হোম",
+      tabCategoriesLabel: "ক্যাটাগরি",
+      tabCartLabel: "কার্ট",
+      tabMessagesLabel: "মেসেজ",
+      tabProfileLabel: "আমি",
+      productSortMode: "price_asc",
+      showProductRatings: true,
+      showAppReviewsSection: true,
+      appReviewsSectionTitle: "বাজার করুন অ্যাপ রিভিউ",
+      showCategoriesTab: true,
+      showCartTab: true,
+      showMessagesTab: true,
+      showCartDeliveryRuleBanner: true,
+      showProfileOrdersSection: true,
+      showReferralSection: true,
+      qrCustomTitle: "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)",
+      qrCustomHint: "QR স্ক্যান করুন",
+      socialFacebookUrl: "https://facebook.com/bazarkorun",
+      socialWhatsAppNumber: "01784636496",
+      socialYouTubeUrl: "",
+      socialWebsiteUrl: "",
+      showSocialLinks: true,
+      launchPopupEnabled: true,
+      launchPopupTitle: "শুভ নববর্ষ!",
+      launchPopupMessage: "আজ সব সবজিতে ফ্রি ডেলিভারি!",
+      launchPopupImageBase64: "ZmFrZXBvcHVw",
+      launchPopupCtaText: "অর্ডার করুন",
+      updatedAt: pastDate(2000),
+    })
+  );
+});
+
 
 
 
