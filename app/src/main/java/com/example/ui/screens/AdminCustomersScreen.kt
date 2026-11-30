@@ -64,6 +64,10 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.Order
 import com.example.data.model.UserProfile
 import com.example.data.model.resolveReferralCode
+import com.example.ui.components.PremiumCategoryChip
+import com.example.ui.components.PremiumEmptyState
+import com.example.ui.components.PremiumSearchField
+import com.example.ui.components.PremiumSectionHeader
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -139,10 +143,9 @@ fun AdminCustomersTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "গ্রাহক তালিকা (${users.size} জন)",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                    PremiumSectionHeader(
+                        title = "গ্রাহক তালিকা",
+                        subtitle = "${users.size} জন গ্রাহক",
                         modifier = Modifier.weight(1f)
                     )
                     Button(
@@ -179,23 +182,11 @@ fun AdminCustomersTab(
                     )
                 }
 
-                OutlinedTextField(
+                PremiumSearchField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("নাম, মোবাইল, ইমেইল, ঠিকানা বা রেফার কোড...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_customers_search")
+                    placeholder = "নাম, মোবাইল, ইমেইল, ঠিকানা বা রেফার কোড...",
+                    testTagValue = "admin_customers_search"
                 )
 
                 FlowRow(
@@ -208,10 +199,10 @@ fun AdminCustomersTab(
                         "has_address" to "ঠিকানা যুক্ত",
                         "has_referral" to "রেফারেল যুক্ত"
                     ).forEach { (key, label) ->
-                        FilterChip(
+                        PremiumCategoryChip(
                             selected = filterMode == key,
-                            onClick = { filterMode = key },
-                            label = { Text(label) }
+                            label = label,
+                            onClick = { filterMode = key }
                         )
                     }
                 }
@@ -220,36 +211,11 @@ fun AdminCustomersTab(
 
         if (filteredUsers.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Group,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Text(
-                            text = if (users.isEmpty()) "এখনো কোনো গ্রাহক যুক্ত হননি" else "কোনো গ্রাহক পাওয়া যায়নি",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "যেকোনো গ্রাহক অর্ডার করলে বা তথ্য সংরক্ষণ করলে তার বিবরণ এখানে দেখাবে।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                PremiumEmptyState(
+                    icon = Icons.Rounded.Group,
+                    title = if (users.isEmpty()) "এখনো কোনো গ্রাহক যুক্ত হননি" else "কোনো গ্রাহক পাওয়া যায়নি",
+                    description = "যেকোনো গ্রাহক অর্ডার করলে বা তথ্য সংরক্ষণ করলে তার বিবরণ এখানে দেখাবে।"
+                )
             }
         } else {
             items(filteredUsers, key = { it.userId.ifBlank { it.id } }) { user ->
@@ -262,8 +228,9 @@ fun AdminCustomersTab(
                 }
 
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("admin_customer_card_$uid")

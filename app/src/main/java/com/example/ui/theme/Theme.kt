@@ -23,13 +23,13 @@ private val LightColors = lightColorScheme(
     onSecondary = PureWhite,
     secondaryContainer = MangoContainer,
     onSecondaryContainer = OnMangoContainer,
-    background = MintSurface,
+    background = PremiumPageBackground,
     onBackground = SlateInk,
     surface = PureWhite,
     onSurface = SlateInk,
-    surfaceVariant = Color(0xFFECF5EE),
+    surfaceVariant = Color(0xFFF1F5F2),
     onSurfaceVariant = SlateMuted,
-    outline = SoftBorder,
+    outline = PremiumCardBorder,
     error = ErrorCrimson,
     errorContainer = ErrorSoft,
     onErrorContainer = ErrorCrimson
@@ -57,10 +57,10 @@ private val DarkColors = darkColorScheme(
 )
 
 val BazarShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(24.dp)
 )
 
 fun parseHexColorOrNull(raw: String): Color? {

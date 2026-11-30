@@ -110,7 +110,7 @@ object CustomerIntentEngine {
         val combinedBehaviorText = (
             snapshot.searchTerms +
                 orderSummaryTokens +
-                interactedProducts.map { "${it.name} ${it.categoryName} ${it.subCategory} ${it.subSubCategory} ${it.benefits}" }
+                interactedProducts.map { "${it.name} ${it.categoryName} ${it.subCategory} ${it.subSubCategory}" }
             ).joinToString(" ").lowercase()
 
         val wantsOffers = searchTokens.any { tok -> OFFER_KEYWORDS.any { tok.contains(it) } } ||
@@ -148,7 +148,7 @@ object CustomerIntentEngine {
                 }
             }
 
-            val searchable = "${product.name} ${product.categoryName} ${product.subCategory} ${product.subSubCategory} ${product.description} ${product.benefits}".lowercase()
+            val searchable = "${product.name} ${product.categoryName} ${product.subCategory} ${product.subSubCategory} ${product.description}".lowercase()
 
             // 1. Direct search term match (strongest intent signal)
             var searchHits = 0
@@ -255,7 +255,7 @@ object CustomerIntentEngine {
 
         val resolvedHeadline = customHeadline.trim().ifBlank {
             when {
-                !hasActivity -> "আপনার জন্য বাছাইকৃত সেরা সবজি ও অফার"
+                !hasActivity -> "আপনার জন্য বাছাইকৃত সেরা পণ্য ও অফার"
                 searchTokens.isNotEmpty() -> "“${snapshot.searchTerms.first()}” ও আপনার আগ্রহ অনুযায়ী পরামর্শ"
                 traits.any { it.key == "offer_seeker" } -> "সেরা ডিসকাউন্ট ও সাশ্রয়ী অফার বাছাই"
                 traits.any { it.key == "health_leafy" } -> "আপনার স্বাস্থ্যসচেতন বাজার অনুযায়ী তাজা শাকসবজি"
@@ -265,9 +265,9 @@ object CustomerIntentEngine {
 
         val resolvedDescription = customDescription.trim().ifBlank {
             when {
-                !hasActivity -> "আপনি যেসব সবজি খুঁজবেন বা দেখবেন, সেই চাহিদা বুঝে এখানে স্বয়ংক্রিয়ভাবে মানানসই অফার ও পণ্য দেখানো হবে।"
+                !hasActivity -> "আপনি যেসব পণ্য খুঁজবেন বা দেখবেন, সেই চাহিদা বুঝে এখানে স্বয়ংক্রিয়ভাবে মানানসই অফার ও পণ্য দেখানো হবে।"
                 myOrders.isNotEmpty() -> "পূর্বের অর্ডার, সার্চ তালিকা ও দেখা পণ্যগুলো বিশ্লেষণ করে এই তালিকা সাজানো হয়েছে।"
-                snapshot.searchTerms.isNotEmpty() -> "আপনার সাম্প্রতিক সার্চ ও ব্রাউজিং অনুযায়ী সবচেয়ে প্রাসঙ্গিক সবজি ও অফারগুলো আগে দেখানো হয়েছে।"
+                snapshot.searchTerms.isNotEmpty() -> "আপনার সাম্প্রতিক সার্চ ও ব্রাউজিং অনুযায়ী সবচেয়ে প্রাসঙ্গিক পণ্য ও অফারগুলো আগে দেখানো হয়েছে।"
                 else -> "আপনার পছন্দের ক্যাটাগরি ও দেখা আইটেম বিশ্লেষণ করে সেরা পণ্যগুলো সাজানো হয়েছে।"
             }
         }

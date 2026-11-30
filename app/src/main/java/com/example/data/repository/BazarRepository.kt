@@ -627,8 +627,10 @@ class BazarRepository(
                             "minQuantityUnit" to prod.minQuantityUnit,
                             "imageKey" to prod.imageKey,
                             "description" to prod.description,
-                            "benefits" to prod.benefits,
-                            "nutrition" to prod.nutrition,
+                            "descriptionEn" to prod.descriptionEn,
+                            "headline" to prod.headline,
+                            "headlineEn" to prod.headlineEn,
+                            "showOnHome" to prod.showOnHome,
                             "inStock" to prod.inStock,
                             "catalogScope" to "public",
                             "createdAt" to FieldValue.serverTimestamp(),
@@ -896,8 +898,10 @@ class BazarRepository(
         customImageBase64: String?,
         galleryImagesBase64: List<String> = emptyList(),
         description: String,
-        benefits: String,
-        nutrition: String,
+        descriptionEn: String = "",
+        headline: String = "",
+        headlineEn: String = "",
+        showOnHome: Boolean = true,
         inStock: Boolean,
         offerMinQuantity: Long = 0L,
         offerDiscountAmount: Double = 0.0,
@@ -907,7 +911,7 @@ class BazarRepository(
         return try {
             requireUserId()
             val cleanName = name.trim().take(80)
-            require(cleanName.isNotEmpty()) { "সবজির নাম লিখুন" }
+            require(cleanName.isNotEmpty()) { "পণ্যের নাম লিখুন" }
             require(categoryId.isNotBlank()) { "ক্যাটাগরি নির্বাচন করুন" }
             require(pricePerBaseUnit > 0 && pricePerBaseUnit <= 100000) { "সঠিক দাম লিখুন" }
             val validUnitTypes = setOf("kg", "half_kg", "gram", "piece", "bunch", "dozen", "packet", "liter", "box")
@@ -951,8 +955,10 @@ class BazarRepository(
                 "customImageBase64" to customImageBase64?.takeIf { it.length <= 350000 },
                 "galleryImagesBase64" to safeGallery,
                 "description" to description.trim().take(800),
-                "benefits" to benefits.trim().take(800),
-                "nutrition" to nutrition.trim().take(500),
+                "descriptionEn" to descriptionEn.trim().take(800),
+                "headline" to headline.trim().take(200),
+                "headlineEn" to headlineEn.trim().take(200),
+                "showOnHome" to showOnHome,
                 "inStock" to inStock,
                 "offerMinQuantity" to cleanOfferMin,
                 "offerDiscountAmount" to cleanOfferDiscount,
@@ -1053,7 +1059,7 @@ class BazarRepository(
             val cleanPhone = customerPhone.trim().take(20)
             require(cleanName.isNotEmpty()) { "আপনার নাম লিখুন" }
             require(cleanPhone.length >= 5) { "সঠিক মোবাইল নাম্বার দিন" }
-            require(cartItems.isNotEmpty()) { "কার্টে কোনো সবজি নেই" }
+            require(cartItems.isNotEmpty()) { "কার্টে কোনো পণ্য নেই" }
 
             val isPrepay = paymentType == "PREPAYMENT"
             val resolvedWallet = if (isPrepay) PrepaymentWallet.fromRaw(paymentWallet) else null
@@ -1205,7 +1211,7 @@ class BazarRepository(
             val cleanSummary = itemsSummary.trim().take(1500)
             require(cleanName.isNotEmpty()) { "গ্রাহকের নাম লিখুন" }
             require(cleanPhone.length >= 5) { "সঠিক মোবাইল নাম্বার লিখুন (কমপক্ষে ৫ অক্ষর)" }
-            require(cleanSummary.isNotEmpty()) { "সবজির বিবরণ লিখুন" }
+            require(cleanSummary.isNotEmpty()) { "পণ্যের বিবরণ লিখুন" }
             require(totalAmount > 0.0 && totalAmount <= 500000.0) { "সঠিক মোট টাকা লিখুন" }
 
             val cleanArea = deliveryArea.trim().take(80)
@@ -1278,7 +1284,7 @@ class BazarRepository(
             val cleanSummary = itemsSummary.trim().take(1500)
             require(cleanName.isNotEmpty()) { "গ্রাহকের নাম লিখুন" }
             require(cleanPhone.length >= 5) { "সঠিক মোবাইল নাম্বার লিখুন" }
-            require(cleanSummary.isNotEmpty()) { "সবজির বিবরণ লিখুন" }
+            require(cleanSummary.isNotEmpty()) { "পণ্যের বিবরণ লিখুন" }
             require(totalAmount > 0.0 && totalAmount <= 500000.0) { "সঠিক মোট টাকা লিখুন" }
 
             val cleanFee = deliveryFeeAmount.takeIf { !it.isNaN() }?.coerceIn(0.0, 50000.0) ?: 0.0
@@ -1873,11 +1879,11 @@ class BazarRepository(
                 "freeDeliveryBadgeText" to settings.freeDeliveryBadgeText.trim().take(40).ifEmpty { "ফ্রি ডেলিভারি" },
                 "showSearchBar" to settings.showSearchBar,
                 "searchPlaceholder" to settings.searchPlaceholder.trim().take(120)
-                    .ifEmpty { "সবজির নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)..." },
+                    .ifEmpty { "পণ্যের নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)..." },
                 "showOfferBanners" to settings.showOfferBanners,
                 "showNoticeBanner" to settings.showNoticeBanner,
                 "noticeTitle" to settings.noticeTitle.trim().take(80).ifEmpty { "দোকানের নোটিশ ও ডেলিভারি তথ্য" },
-                "allCategoriesChipLabel" to settings.allCategoriesChipLabel.trim().take(40).ifEmpty { "সব সবজি" },
+                "allCategoriesChipLabel" to settings.allCategoriesChipLabel.trim().take(40).ifEmpty { "সব পণ্য" },
                 "shopClosedMessage" to settings.shopClosedMessage.trim().take(200)
                     .ifEmpty { "দোকান সাময়িকভাবে বন্ধ আছে — শীঘ্রই ডেলিভারি শুরু হবে" },
                 "homeProductsTitle" to settings.homeProductsTitle.trim().take(60),
@@ -1982,7 +1988,7 @@ class BazarRepository(
             val cleanOrderId = orderId.trim()
             val cleanProductId = productId.trim()
             val cleanName = reviewerName.trim().take(60).ifEmpty { "সম্মানিত ক্রেতা" }
-            val cleanProdName = productName.trim().take(80).ifEmpty { "সবজি" }
+            val cleanProdName = productName.trim().take(80).ifEmpty { "পণ্য" }
             val safeRating = rating.coerceIn(1, 5)
             val cleanComment = comment.trim().take(500)
             require(cleanOrderId.isNotEmpty() && cleanProductId.isNotEmpty()) { "অর্ডার বা পণ্য খুঁজে পাওয়া যায়নি" }

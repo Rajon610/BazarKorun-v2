@@ -386,7 +386,7 @@ fun CartCheckoutScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "হোম পেজ থেকে টাটকা সবজি কার্টে যোগ করুন",
+                            text = "হোম পেজ থেকে টাটকা পণ্য কার্টে যোগ করুন",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -521,7 +521,7 @@ fun CartCheckoutScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("সবজির মোট মূল্য", style = MaterialTheme.typography.bodyLarge)
+                            Text("পণ্যের মোট মূল্য", style = MaterialTheme.typography.bodyLarge)
                             Text(
                                 formatTaka(totalAmount),
                                 style = MaterialTheme.typography.labelLarge,
@@ -892,7 +892,7 @@ fun CartCheckoutScreen(
                                                         color = if (codSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                     )
                                                     Text(
-                                                        text = "সবজি হাতে পেয়ে ডেলিভারিম্যানের কাছে টাকা পরিশোধ করুন",
+                                                        text = "পণ্য হাতে পেয়ে ডেলিভারিম্যানের কাছে টাকা পরিশোধ করুন",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
@@ -1139,7 +1139,7 @@ fun CartCheckoutScreen(
                 val cleanTrx = transactionId.trim()
                 when {
                     storeSettings.minOrderAmountBdt > 0.0 && totalAmount < storeSettings.minOrderAmountBdt -> {
-                        formError = "অর্ডার করতে কমপক্ষে ৳${storeSettings.minOrderAmountBdt.roundToInt()} টাকার সবজি নিন"
+                        formError = "অর্ডার করতে কমপক্ষে ৳${storeSettings.minOrderAmountBdt.roundToInt()} টাকার পণ্য নিন"
                     }
                     cleanName.isEmpty() -> formError = "আপনার নাম লিখুন"
                     cleanPhone.length < 5 -> formError = "সঠিক মোবাইল নাম্বার লিখুন"
@@ -1383,7 +1383,7 @@ fun CartCheckoutScreen(
                             ) {
                                 Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("সবজির রিভিউ দিন")
+                                Text("পণ্যের রিভিউ দিন")
                             }
                         }
                     }
@@ -1441,13 +1441,13 @@ private fun DeliveredOrderReviewDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.RateReview, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-        title = { Text("ডেলিভারি হওয়া সবজির রিভিউ", fontWeight = FontWeight.Bold) },
+        title = { Text("ডেলিভারি হওয়া পণ্যের রিভিউ", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (lineItems.isEmpty()) {
                     Text("এই অর্ডারে রিভিউ দেওয়ার মতো পণ্য পাওয়া যায়নি।")
                 } else {
-                    Text("কোন সবজিটির রিভিউ দিতে চান:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text("কোন পণ্যটির রিভিউ দিতে চান:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1493,7 +1493,7 @@ private fun DeliveredOrderReviewDialog(
                         value = comment,
                         onValueChange = { comment = it },
                         label = { Text("মন্তব্য লিখুন (ঐচ্ছিক)") },
-                        placeholder = { Text("সবজির মান ও তাজাভাব কেমন ছিল?") },
+                        placeholder = { Text("পণ্যের মান ও তাজাভাব কেমন ছিল?") },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1507,7 +1507,7 @@ private fun DeliveredOrderReviewDialog(
                         val target = selectedItem
                         val cleanName = reviewerName.trim()
                         if (target == null || cleanName.isEmpty()) {
-                            onShowMessage("সবজি ও আপনার নাম দিন")
+                            onShowMessage("পণ্য ও আপনার নাম দিন")
                         } else {
                             isSubmitting = true
                             onSubmit(target.first, target.second, cleanName, rating, comment.trim()) {

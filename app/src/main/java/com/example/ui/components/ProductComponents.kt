@@ -54,12 +54,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.Product
 import com.example.data.model.RatingSummary
 import com.example.data.model.formatTaka
+import com.example.ui.theme.StarAmber
 import com.example.ui.InAppAlertBanner
 import com.example.util.MediaHelper
 
@@ -119,13 +121,19 @@ fun VegetableProductCard(
     reasonBadge: String? = null,
     modifier: Modifier = Modifier
 ) {
+    val minQty = product.minQuantity.toInt().coerceAtLeast(1)
+    val baseMinPrice = product.calculateBasePriceForQuantity(minQty)
+    val finalMinPrice = product.calculatePriceForQuantity(minQty)
+    val offerAppliesAtMinQty = product.hasOffer() && product.isOfferAppliedFor(minQty) &&
+        baseMinPrice > finalMinPrice
+
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onCardClick)
             .testTag("product_card_${product.id}")
     ) {
@@ -133,7 +141,7 @@ fun VegetableProductCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(128.dp)
+                    .height(132.dp)
             ) {
                 ProductThumbnail(
                     imageKey = product.imageKey,
@@ -141,37 +149,43 @@ fun VegetableProductCard(
                     contentDescription = product.name,
                     modifier = Modifier.fillMaxSize()
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.25f))
-                            )
+
+                val offerBadge = product.offerBadgeText()
+                if (offerBadge != null && product.inStock) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = offerBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
-                )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (product.inStock) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                ) {
-                    Text(
-                        text = if (product.inStock) product.minQuantityBadge() else "স্টক শেষ",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (product.inStock) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    }
+                }
+                if (!product.inStock) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                    ) {
+                        Text(
+                            text = "স্টক শেষ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
 
                 if (showRatingBadge && ratingSummary != null && ratingSummary.count > 0) {
@@ -190,7 +204,7 @@ fun VegetableProductCard(
                             Icon(
                                 imageVector = Icons.Rounded.Star,
                                 contentDescription = null,
-                                tint = Color(0xFFFBBF24),
+                                tint = StarAmber,
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
@@ -202,31 +216,10 @@ fun VegetableProductCard(
                         }
                     }
                 }
-
-                val offerBadge = product.offerBadgeText()
-                if (offerBadge != null && product.inStock) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(8.dp)
-                    ) {
-                        Text(
-                            text = offerBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
             }
 
             Column(
-                modifier = Modifier.padding(12.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (!reasonBadge.isNullOrBlank()) {
@@ -261,92 +254,62 @@ fun VegetableProductCard(
                     text = product.name,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column {
+                    Text(
+                        text = product.priceHeadline(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    if (offerAppliesAtMinQty) {
                         Text(
-                            text = product.priceHeadline(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        val minPrice = product.calculatePriceForQuantity(
-                            product.minQuantity.toInt().coerceAtLeast(1)
-                        )
-                        Text(
-                            text = "${product.formatQuantity(product.minQuantity.toInt().coerceAtLeast(1))}: ${formatTaka(minPrice)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = formatTaka(baseMinPrice),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                textDecoration = TextDecoration.LineThrough
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                 }
+                Text(
+                    text = "${product.formatQuantity(minQty)}: ${formatTaka(finalMinPrice)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 Spacer(modifier = Modifier.height(4.dp))
 
                 if (cartQuantity > 0) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                RoundedCornerShape(14.dp)
-                            )
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        IconButton(
-                            onClick = onDecrement,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(48.dp)
-                                .testTag("decrement_${product.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Remove,
-                                contentDescription = "কমান",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                        Text(
-                            text = product.formatQuantity(cartQuantity),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold
-                        )
-                        IconButton(
-                            onClick = onIncrement,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(48.dp)
-                                .testTag("increment_${product.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "বাড়ান",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
+                    PremiumQuantityStepper(
+                        quantityText = product.formatQuantity(cartQuantity),
+                        onIncrement = onIncrement,
+                        onDecrement = onDecrement,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 } else {
                     Button(
                         onClick = onAddClick,
                         enabled = product.inStock,
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(44.dp)
                             .testTag("add_to_cart_${product.id}")
                     ) {
                         Icon(
@@ -357,7 +320,8 @@ fun VegetableProductCard(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (product.inStock) "কার্টে নিন" else "স্টক নেই",
-                            style = MaterialTheme.typography.labelLarge
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

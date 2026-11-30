@@ -9,8 +9,8 @@ enum class SduiSectionType(val labelBn: String, val supportsToggle: Boolean = tr
     PERSONALIZED_FOR_YOU("কাস্টমারের পছন্দ ও চাহিদা বিশ্লেষণ"),
     CATEGORIES("ক্যাটাগরি ফিল্টার চিপ"),
     NOTICE_BANNER("মাঝখানের নোটিশ বাটন"),
-    PRODUCTS_HEADER("সবজির উপরের শিরোনাম ও ডেলিভারি ব্যাজ"),
-    PRODUCTS_GRID("সবজির গ্রিড তালিকা"),
+    PRODUCTS_HEADER("পণ্যের উপরের শিরোনাম ও ডেলিভারি ব্যাজ"),
+    PRODUCTS_GRID("পণ্যের গ্রিড তালিকা"),
     APP_REVIEWS("গ্রাহকের অ্যাপ রিভিউ সেকশন"),
     QR_LINKS("QR কোড ও দরকারি লিংক সেকশন"),
     PROMO_CARD("কাস্টম SDUI প্রোমো/অফার কার্ড");
@@ -24,7 +24,7 @@ enum class SduiSectionType(val labelBn: String, val supportsToggle: Boolean = tr
 enum class SduiActionType(val labelBn: String) {
     NONE("শুধু কার্ড দেখাবে"),
     FILTER_CATEGORY("নির্দিষ্ট ক্যাটাগরি ফিল্টার করবে"),
-    OPEN_PRODUCT("নির্দিষ্ট সবজি খুলবে"),
+    OPEN_PRODUCT("নির্দিষ্ট পণ্য খুলবে"),
     OPEN_NOTICE("দোকানের নোটিশ পপ-আপ দেখাবে"),
     OPEN_UPDATE("অ্যাপ আপডেট ডায়ালগ/ডাউনলোড খুলবে");
 
@@ -54,14 +54,14 @@ data class AppSectionCopy(
     val personalizedHeadline: String = "",
     val personalizedDescription: String = "",
     val categoriesScreenTitle: String = "ক্যাটাগরি ও সাব-ক্যাটাগরি",
-    val categoriesScreenHeadline: String = "সহজে আপনার পছন্দের সবজি খুঁজুন",
+    val categoriesScreenHeadline: String = "সহজে আপনার পছন্দের পণ্য খুঁজুন",
     val categoriesScreenDescription: String = "মূল ক্যাটাগরি থেকে ধাপে ধাপে সাব-ক্যাটাগরি ও সাব-সাব ক্যাটাগরি দেখুন",
     val cartHeadline: String = "সহজ ও দ্রুত বাজার চেকআউট",
     val cartDescription: String = "পরিমাণ মিলিয়ে ক্যাশ অন ডেলিভারি বা বিকাশ/নগদ/রকেটে অর্ডার কনফার্ম করুন",
     val checkoutTitle: String = "অর্ডার কনফার্মেশন",
     val checkoutDescription: String = "ডেলিভারির ঠিকানা ও পেমেন্ট মাধ্যম যাচাই করে অর্ডার সম্পন্ন করুন",
     val messagesTitle: String = "দোকানদারের সাথে সরাসরি মেসেজ",
-    val messagesSubtitle: String = "যেকোনো সবজি, দাম বা ডেলিভারি সম্পর্কে সরাসরি কথা বলুন",
+    val messagesSubtitle: String = "যেকোনো পণ্য, দাম বা ডেলিভারি সম্পর্কে সরাসরি কথা বলুন",
     val ordersSectionTitle: String = "আমার অর্ডার তালিকা",
     val ordersSectionDesc: String = "চলমান ও সম্পন্ন হওয়া সকল অর্ডারের অবস্থা দেখুন এবং রিভিউ দিন",
     val referralTitle: String = "রেফারেল ও বোনাস",
@@ -70,8 +70,8 @@ data class AppSectionCopy(
     val appReviewsDesc: String = "শুধু আপনার নাম লিখেই বাজার করুন অ্যাপ সম্পর্কে মূল্যবান রিভিউ দিন",
     val qrSectionTitle: String = "QR কোড ও দরকারি লিংক",
     val qrSectionDesc: String = "স্ক্যান করুন অথবা ট্যাপ করে সরাসরি লিংকে যান",
-    val emptySearchTitle: String = "কোনো সবজি পাওয়া যায়নি",
-    val emptySearchDesc: String = "অন্য নাম লিখে খুঁজুন অথবা 'সব সবজি' নির্বাচন করুন"
+    val emptySearchTitle: String = "কোনো পণ্য পাওয়া যায়নি",
+    val emptySearchDesc: String = "অন্য নাম লিখে খুঁজুন অথবা 'সব পণ্য' নির্বাচন করুন"
 )
 
 object SectionCopyCodec {
@@ -179,14 +179,14 @@ object SduiEngine {
             visible = true,
             title = "আপনার পছন্দ ও বাজার পরামর্শ",
             headline = "আপনার চাহিদা ও বাজারের ধরন বুঝে বাছাইকৃত",
-            description = "আপনার সার্চ, দেখা সবজি ও অর্ডার বিশ্লেষণ করে এখানে সেরা অফার ও পণ্য দেখানো হয়।"
+            description = "আপনার সার্চ, দেখা পণ্য ও অর্ডার বিশ্লেষণ করে এখানে সেরা অফার ও পণ্য দেখানো হয়।"
         ),
         SduiSection(
             id = "sec_categories",
             type = SduiSectionType.CATEGORIES,
             visible = true,
             title = "ক্যাটাগরি ফিল্টার বাটন",
-            headline = "সবজি ও বাজার ক্যাটাগরি"
+            headline = "পণ্য ও বাজার ক্যাটাগরি"
         ),
         SduiSection(
             id = "sec_notice",
@@ -198,13 +198,13 @@ object SduiEngine {
             id = "sec_products_header",
             type = SduiSectionType.PRODUCTS_HEADER,
             visible = true,
-            title = "সবজির শিরোনাম ও ডেলিভারি নিয়ম"
+            title = "পণ্যের শিরোনাম ও ডেলিভারি নিয়ম"
         ),
         SduiSection(
             id = "sec_products_grid",
             type = SduiSectionType.PRODUCTS_GRID,
             visible = true,
-            title = "সবজির মূল গ্রিড তালিকা"
+            title = "পণ্যের মূল গ্রিড তালিকা"
         ),
         SduiSection(
             id = "sec_app_reviews",

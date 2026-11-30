@@ -41,8 +41,8 @@ object DefaultCatalog {
     val offerBanners = listOf(
         OfferBanner(
             id = "banner_fresh_offer",
-            title = "ফ্রেশ ও টাটকা সবজি পেতে এখনই অর্ডার করুন",
-            subtitle = "প্রতিদিন সকালের বাছাইকৃত সবজি • ক্যাশ অন ডেলিভারি",
+            title = "ফ্রেশ ও টাটকা পণ্য পেতে এখনই অর্ডার করুন",
+            subtitle = "প্রতিদিন সকালের বাছাইকৃত পণ্য • ক্যাশ অন ডেলিভারি",
             badgeText = "ফ্রি ডেলিভারি",
             imageKey = "hero_veggies",
             linkedProductId = "prod_tomato",
@@ -53,7 +53,7 @@ object DefaultCatalog {
         OfferBanner(
             id = "banner_tomato_carrot",
             title = "টাটকা টমেটো ও মিষ্টি গাজরে বিশেষ ছাড়",
-            subtitle = "সালাদ ও রান্নার ফ্রেশ সবজি সরাসরি পৌঁছে যাবে আপনার ঠিকানায়",
+            subtitle = "সালাদ ও রান্নার ফ্রেশ পণ্য সরাসরি পৌঁছে যাবে আপনার ঠিকানায়",
             badgeText = "আজকের অফার",
             imageKey = "veg_roots",
             linkedProductId = "prod_carrot",
@@ -94,9 +94,11 @@ object DefaultCatalog {
             stepQuantity = 250L,
             minQuantityUnit = "gram",
             imageKey = "veg_roots",
-            description = "বগুড়ার বাছাইকৃত টাটকা দেশি লাল আলু। ভর্তা, ভাজি ও তরকারির জন্য সেরা স্বাদ।",
-            benefits = "তাৎক্ষণিক শক্তি জোগায়, রক্তচাপ নিয়ন্ত্রণে সাহায্য করে এবং হজমশক্তি বাড়ায়।",
-            nutrition = "প্রতি 100g: 77 kcal শক্তি, কার্বোহাইড্রেট 17g, ভিটামিন C ও পটাশিয়াম।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -111,9 +113,11 @@ object DefaultCatalog {
             stepQuantity = 250L,
             minQuantityUnit = "gram",
             imageKey = "veg_roots",
-            description = "বাগান থেকে সংগৃহীত রসালো ও পাকা লাল টমেটো। সালাদ ও তরকারিতে দারুণ স্বাদ আনে।",
-            benefits = "ত্বক উজ্জ্বল রাখে, রোগ প্রতিরোধ ক্ষমতা বাড়ায় এবং হৃদযন্ত্র সুস্থ রাখে।",
-            nutrition = "লাইকোপিন, ভিটামিন C, ভিটামিন K এবং ফোলেট সমৃদ্ধ।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -128,9 +132,11 @@ object DefaultCatalog {
             stepQuantity = 250L,
             minQuantityUnit = "gram",
             imageKey = "veg_roots",
-            description = "ঝাঁঝালো ও শুকনো বাছাইকৃত দেশি পেঁয়াজ। প্রতিদিনের রান্নার অপরিহার্য উপাদান।",
-            benefits = "অ্যান্টিঅক্সিডেন্ট সমৃদ্ধ, রক্তে শর্করা নিয়ন্ত্রণে সহায়তা করে।",
-            nutrition = "ভিটামিন B6, ভিটামিন C, কোয়ারসেটিন এবং ডায়েটারি ফাইবার।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -145,9 +151,11 @@ object DefaultCatalog {
             stepQuantity = 250L,
             minQuantityUnit = "gram",
             imageKey = "veg_roots",
-            description = "নরম, মিষ্টি ও কচকচে কমলা রঙের ফ্রেশ গাজর। সালাদ, জুস ও রান্নার জন্য উপযুক্ত।",
-            benefits = "চোখের দৃষ্টিশক্তি ভালো রাখে এবং শরীরের রোগ প্রতিরোধ ক্ষমতা বাড়ায়।",
-            nutrition = "বিটা-ক্যারোটিন, ভিটামিন A (100%+ দৈনিক চাহিদা), ফাইবার।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -162,9 +170,11 @@ object DefaultCatalog {
             stepQuantity = 1L,
             minQuantityUnit = "bunch",
             imageKey = "veg_leafy",
-            description = "সকালের ক্ষেত থেকে তোলা সম্পূর্ণ বিষমুক্ত ও সবুজ সতেজ পালং শাক।",
-            benefits = "রক্তশূন্যতা দূর করে, হাড় মজবুত করে এবং কোষ্ঠকাঠিন্য কমায়।",
-            nutrition = "আয়রন, ক্যালসিয়াম, ম্যাগনেসিয়াম, ভিটামিন A ও K।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -179,9 +189,11 @@ object DefaultCatalog {
             stepQuantity = 1L,
             minQuantityUnit = "bunch",
             imageKey = "veg_leafy",
-            description = "কচি ও টাটকা দেশি লাল শাক, যা অল্প সময়েই সুস্বাদু ভাজি তৈরি করে।",
-            benefits = "রক্তে হিমোগ্লোবিন বাড়ায় এবং চুল ও ত্বকের স্বাস্থ্য রক্ষা করে।",
-            nutrition = "আয়রন, ভিটামিন C, ক্যালসিয়াম ও অ্যান্টিঅক্সিডেন্ট।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -196,9 +208,11 @@ object DefaultCatalog {
             stepQuantity = 50L,
             minQuantityUnit = "gram",
             imageKey = "veg_leafy",
-            description = "তীব্র সুগন্ধযুক্ত দেশি ধনেপাতা। ভর্তা, ডাল, মাছ ও মাংসে দারুণ ঘ্রাণ ছড়ায়।",
-            benefits = "হজমশক্তি বৃদ্ধি করে, রক্তের কোলেস্টেরল কমাতে সাহায্য করে।",
-            nutrition = "ভিটামিন A, C, K এবং প্রাকৃতিক এসেনশিয়াল অয়েল।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -213,9 +227,11 @@ object DefaultCatalog {
             stepQuantity = 1L,
             minQuantityUnit = "piece",
             imageKey = "veg_gourds",
-            description = "একদম কচি, নরম ও মাঝারি সাইজের গাছের লাউ। ডাল বা চিংড়ি দিয়ে রান্নার জন্য অতুলনীয়।",
-            benefits = "শরীর ঠান্ডা রাখে, ওজন কমাতে সাহায্য করে এবং পানিশূন্যতা দূর করে।",
-            nutrition = "96% পানি, ভিটামিন C, জিঙ্ক এবং দ্রবণীয় ফাইবার।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -230,9 +246,11 @@ object DefaultCatalog {
             stepQuantity = 250L,
             minQuantityUnit = "gram",
             imageKey = "veg_gourds",
-            description = "গাঢ় সবুজ ও কচি দেশি করলা। ভাজি ও চচ্চড়ির জন্য দারুণ।",
-            benefits = "ডায়াবেটিস নিয়ন্ত্রণে অত্যন্ত কার্যকর এবং রক্ত পরিষ্কার রাখে।",
-            nutrition = "ভিটামিন C, ফোলেট, পটাশিয়াম এবং চ্যারান্টিন।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         ),
         Product(
@@ -247,9 +265,11 @@ object DefaultCatalog {
             stepQuantity = 250L,
             minQuantityUnit = "gram",
             imageKey = "veg_gourds",
-            description = "হাতে বাছাই করা নরম ও কচি ঢেঁড়স (ভেন্ডি)।",
-            benefits = "হজমে সহায়ক, হৃদরোগের ঝুঁকি কমায় এবং গর্ভবতী মায়েদের জন্য উপকারী।",
-            nutrition = "ফোলেট, ভিটামিন C, ভিটামিন K1 এবং প্রচুর ফাইবার।",
+            description = "",
+            descriptionEn = "",
+            headline = "",
+            headlineEn = "",
+            showOnHome = true,
             inStock = true
         )
     )

@@ -7,10 +7,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -37,6 +39,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -56,8 +67,18 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -77,10 +98,8 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -94,13 +113,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -129,6 +151,10 @@ import com.example.data.model.computePackPriceFromUnitRate
 import com.example.data.model.computeUnitRateFromPack
 import com.example.data.model.formatTaka
 import com.example.ui.AdminSubTab
+import com.example.ui.components.PremiumCategoryChip
+import com.example.ui.components.PremiumEmptyState
+import com.example.ui.components.PremiumSearchField
+import com.example.ui.components.PremiumSectionHeader
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.categoryIconFor
 import com.example.util.MediaHelper
@@ -182,8 +208,10 @@ fun AdminPanelScreen(
         customBase64: String?,
         galleryImagesBase64: List<String>,
         desc: String,
-        benefits: String,
-        nutrition: String,
+        descEn: String,
+        headline: String,
+        headlineEn: String,
+        showOnHome: Boolean,
         inStock: Boolean,
         offerMinQuantity: Long,
         offerDiscountAmount: Double,
@@ -264,6 +292,9 @@ fun AdminPanelScreen(
         orders.count { it.status == OrderStatus.PENDING.name }
     }
 
+    val adminDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val adminScope = rememberCoroutineScope()
+
     Scaffold(
         floatingActionButton = {
             if (activeSubTab == AdminSubTab.PRODUCTS) {
@@ -276,119 +307,62 @@ fun AdminPanelScreen(
                     contentColor = Color.White,
                     modifier = Modifier.testTag("admin_add_product_fab")
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "নতুন সবজি যোগ করুন")
+                    Icon(Icons.Rounded.Add, contentDescription = "নতুন পণ্য যোগ করুন")
                 }
             }
         },
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            ScrollableTabRow(
-                selectedTabIndex = activeSubTab.ordinal,
-                edgePadding = 12.dp
-            ) {
-                AdminSubTab.entries.forEach { tab ->
-                    val badgeNum = when (tab) {
-                        AdminSubTab.DASHBOARD, AdminSubTab.ORDERS -> pendingOrderCount
-                        AdminSubTab.INBOX -> unreadCount
-                        else -> 0
-                    }
-                    Tab(
-                        selected = activeSubTab == tab,
-                        onClick = { onSelectSubTab(tab) },
-                        text = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(tab.labelBn, maxLines = 1)
-                                if (badgeNum > 0) {
-                                    Badge(containerColor = MaterialTheme.colorScheme.secondary) {
-                                        Text("$badgeNum", color = Color.White)
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.testTag("admin_tab_${tab.name.lowercase()}")
-                    )
-                }
-            }
-
-            when (activeSubTab) {
-                AdminSubTab.DASHBOARD -> AdminDashboardScreen(
-                    orders = orders,
-                    registeredCustomersCount = users.size,
-                    unreadMessagesCount = unreadCount,
-                    isBusy = isBusy,
-                    onUpdateOrderStatus = onUpdateOrderStatus,
-                    onOpenCustomerThread = { customerUid ->
-                        onSelectThread(customerUid)
-                        onSelectSubTab(AdminSubTab.INBOX)
-                    },
-                    onOpenCustomers = { onSelectSubTab(AdminSubTab.CUSTOMERS) },
-                    onOpenAllOrders = { onSelectSubTab(AdminSubTab.ORDERS) },
-                    onOpenInbox = { onSelectSubTab(AdminSubTab.INBOX) }
-                )
-
-                AdminSubTab.ORDERS -> AdminOrdersTab(
-                    orders = orders,
-                    isBusy = isBusy,
-                    onUpdateOrderStatus = onUpdateOrderStatus,
-                    onMarkOrderSeen = onMarkOrderSeen,
-                    onCreateManualOrder = onCreateManualOrder,
-                    onUpdateOrder = onUpdateOrderByAdmin,
-                    onDeleteOrder = onDeleteOrder
-                )
-
-                AdminSubTab.CUSTOMERS -> AdminCustomersTab(
-                    users = users,
-                    orders = orders,
-                    isBusy = isBusy,
-                    onOpenCustomerThread = { customerUid ->
-                        onSelectThread(customerUid)
-                        onSelectSubTab(AdminSubTab.INBOX)
-                    },
-                    onMarkCustomerSeen = onMarkCustomerSeen,
-                    onCreateCustomer = onCreateCustomer,
-                    onUpdateCustomer = onUpdateCustomer,
-                    onDeleteCustomer = onDeleteCustomer
-                )
-
-                AdminSubTab.PRODUCTS -> AdminProductsTab(
+            val useRail = maxWidth >= 840.dp
+            val adminContent: @Composable () -> Unit = {
+                AdminPanelContent(
+                    activeSubTab = activeSubTab,
+                    onSelectSubTab = onSelectSubTab,
                     categories = categories,
                     products = products,
+                    banners = banners,
+                    qrLinks = qrLinks,
+                    storeSettings = storeSettings,
+                    orders = orders,
+                    users = users,
+                    adminRecords = adminRecords,
+                    threads = threads,
+                    selectedThreadId = selectedThreadId,
+                    messages = messages,
+                    productReviews = productReviews,
+                    appReviews = appReviews,
+                    isBusy = isBusy,
                     onSeedDefaultCatalog = onSeedDefaultCatalog,
+                    onAddCategory = onAddCategory,
+                    onUpdateCategory = onUpdateCategory,
+                    onReorderCategory = onReorderCategory,
+                    onDeleteCategory = onDeleteCategory,
                     onEditProduct = {
                         editingProduct = it
                         showProductForm = true
                     },
                     onReorderProduct = onReorderProduct,
-                    onDeleteProduct = onDeleteProduct
-                )
-
-                AdminSubTab.CATEGORIES -> AdminCategoriesTab(
-                    categories = categories,
-                    isBusy = isBusy,
-                    onAddCategory = onAddCategory,
-                    onUpdateCategory = onUpdateCategory,
-                    onReorderCategory = onReorderCategory,
-                    onDeleteCategory = onDeleteCategory
-                )
-
-                AdminSubTab.CONTROLS -> AdminControlsTab(
-                    banners = banners,
-                    qrLinks = qrLinks,
-                    storeSettings = storeSettings,
-                    products = products,
-                    users = users,
-                    adminRecords = adminRecords,
-                    productReviews = productReviews,
-                    appReviews = appReviews,
-                    isBusy = isBusy,
+                    onDeleteProduct = onDeleteProduct,
+                    onUpdateOrderStatus = onUpdateOrderStatus,
+                    onMarkOrderSeen = onMarkOrderSeen,
+                    onCreateManualOrder = onCreateManualOrder,
+                    onUpdateOrderByAdmin = onUpdateOrderByAdmin,
+                    onDeleteOrder = onDeleteOrder,
+                    onCreateCustomer = onCreateCustomer,
+                    onUpdateCustomer = onUpdateCustomer,
+                    onMarkCustomerSeen = onMarkCustomerSeen,
+                    onDeleteCustomer = onDeleteCustomer,
+                    onSelectThread = onSelectThread,
+                    onSetThreadSeen = onSetThreadSeen,
+                    onCreateOrUpdateThread = onCreateOrUpdateThread,
+                    onDeleteThread = onDeleteThread,
+                    onDeleteMessage = onDeleteMessage,
+                    onSendAdminMessage = onSendAdminMessage,
                     onSaveStoreSettings = onSaveStoreSettings,
                     onSaveBanner = onSaveBanner,
                     onDeleteBanner = onDeleteBanner,
@@ -400,20 +374,55 @@ fun AdminPanelScreen(
                     onDeleteAppReview = onDeleteAppReview,
                     onShowMessage = onShowMessage
                 )
-
-                AdminSubTab.INBOX -> AdminThreadsInboxScreen(
-                    threads = threads,
-                    selectedThreadId = selectedThreadId,
-                    messages = messages,
-                    isBusy = isBusy,
-                    onSelectThread = onSelectThread,
-                    onSetThreadSeen = onSetThreadSeen,
-                    onCreateOrUpdateThread = onCreateOrUpdateThread,
-                    onDeleteThread = onDeleteThread,
-                    onDeleteMessage = onDeleteMessage,
-                    onSendMessage = onSendAdminMessage,
-                    onShowMessage = onShowMessage
-                )
+            }
+            if (useRail) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    AdminNavRail(
+                        activeSubTab = activeSubTab,
+                        pendingOrderCount = pendingOrderCount,
+                        unreadCount = unreadCount,
+                        onSelectSubTab = onSelectSubTab
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    ) {
+                        adminContent()
+                    }
+                }
+            } else {
+                ModalNavigationDrawer(
+                    drawerState = adminDrawerState,
+                    drawerContent = {
+                        ModalDrawerSheet {
+                            AdminNavDrawerContent(
+                                activeSubTab = activeSubTab,
+                                pendingOrderCount = pendingOrderCount,
+                                unreadCount = unreadCount,
+                                onSelectSubTab = {
+                                    onSelectSubTab(it)
+                                    adminScope.launch { adminDrawerState.close() }
+                                }
+                            )
+                        }
+                    }
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        AdminTopBar(
+                            activeSubTab = activeSubTab,
+                            pendingOrderCount = pendingOrderCount,
+                            onMenuClick = { adminScope.launch { adminDrawerState.open() } }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        ) {
+                            adminContent()
+                        }
+                    }
+                }
             }
         }
     }
@@ -427,7 +436,7 @@ fun AdminPanelScreen(
             onAddCategory = onAddCategory,
             onDeleteCategory = onDeleteCategory,
             onDismiss = { showProductForm = false },
-            onSave = { name, catId, catName, subCatId, subCategory, subSubCatId, subSubCategory, sortOrder, price, unitType, unitLabel, displayPriceQty, displayPriceUnit, displayPriceLabel, minQty, stepQty, minUnit, imageKey, customB64, gallery, desc, benefits, nutrition, inStock, offerMinQty, offerDiscount, offerLabel ->
+            onSave = { name, catId, catName, subCatId, subCategory, subSubCatId, subSubCategory, sortOrder, price, unitType, unitLabel, displayPriceQty, displayPriceUnit, displayPriceLabel, minQty, stepQty, minUnit, imageKey, customB64, gallery, desc, descEn, headline, headlineEn, showHome, inStock, offerMinQty, offerDiscount, offerLabel ->
                 onSaveProduct(
                     editingProduct?.id,
                     name,
@@ -451,8 +460,10 @@ fun AdminPanelScreen(
                     customB64,
                     gallery,
                     desc,
-                    benefits,
-                    nutrition,
+                    descEn,
+                    headline,
+                    headlineEn,
+                    showHome,
                     inStock,
                     offerMinQty,
                     offerDiscount,
@@ -463,6 +474,363 @@ fun AdminPanelScreen(
             },
             onShowMessage = onShowMessage
         )
+    }
+}
+
+
+@Composable
+private fun AdminPanelContent(
+    activeSubTab: AdminSubTab,
+    onSelectSubTab: (AdminSubTab) -> Unit,
+    categories: List<Category>,
+    products: List<Product>,
+    banners: List<OfferBanner>,
+    qrLinks: List<QrLinkItem>,
+    storeSettings: StoreSettings,
+    orders: List<Order>,
+    users: List<UserProfile>,
+    adminRecords: List<AdminRecord>,
+    threads: List<ChatThread>,
+    selectedThreadId: String?,
+    messages: List<ChatMessage>,
+    productReviews: List<ProductReview>,
+    appReviews: List<AppReview>,
+    isBusy: Boolean,
+    onSeedDefaultCatalog: () -> Unit,
+    onAddCategory: (String, String, Long, String, Long) -> Unit,
+    onUpdateCategory: (String, String, String, String?, Long?) -> Unit,
+    onReorderCategory: (String, Long) -> Unit,
+    onDeleteCategory: (String) -> Unit,
+    onEditProduct: (Product) -> Unit,
+    onReorderProduct: (String, Long) -> Unit,
+    onDeleteProduct: (String) -> Unit,
+    onUpdateOrderStatus: (String, OrderStatus) -> Unit,
+    onMarkOrderSeen: (String, Boolean) -> Unit,
+    onCreateManualOrder: (String, String, String, String, String, Double, Double, String, String, OrderStatus, () -> Unit) -> Unit,
+    onUpdateOrderByAdmin: (String, String, String, String, String, String, Double, Double, String, String, OrderStatus, () -> Unit) -> Unit,
+    onDeleteOrder: (String) -> Unit,
+    onCreateCustomer: (String, String, String, String, String, () -> Unit) -> Unit,
+    onUpdateCustomer: (String, String, String, String, String, String) -> Unit,
+    onMarkCustomerSeen: (String, Boolean) -> Unit,
+    onDeleteCustomer: (String) -> Unit,
+    onSelectThread: (String?) -> Unit,
+    onSetThreadSeen: (String, Boolean) -> Unit,
+    onCreateOrUpdateThread: (String?, String, String, String) -> Unit,
+    onDeleteThread: (String) -> Unit,
+    onDeleteMessage: (String, String) -> Unit,
+    onSendAdminMessage: (String, String, String, MessageType, String, String?, String?, String?) -> Unit,
+    onSaveStoreSettings: (StoreSettings) -> Unit,
+    onSaveBanner: (String?, String, String, String, String, String?, String?, String, Boolean, Long, () -> Unit) -> Unit,
+    onDeleteBanner: (String) -> Unit,
+    onSaveQrLink: (String?, String, String, String, String?, String, Boolean, Long, () -> Unit) -> Unit,
+    onDeleteQrLink: (String) -> Unit,
+    onGrantAdminAccess: (String, String) -> Unit,
+    onRevokeAdminAccess: (String) -> Unit,
+    onDeleteProductReview: (String) -> Unit,
+    onDeleteAppReview: (String) -> Unit,
+    onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (activeSubTab) {
+        AdminSubTab.DASHBOARD -> AdminDashboardScreen(
+            orders = orders,
+            registeredCustomersCount = users.size,
+            productsCount = products.size,
+            unreadMessagesCount = unreadCount,
+            isBusy = isBusy,
+            onUpdateOrderStatus = onUpdateOrderStatus,
+            onOpenCustomerThread = { customerUid ->
+                onSelectThread(customerUid)
+                onSelectSubTab(AdminSubTab.INBOX)
+            },
+            onOpenCustomers = { onSelectSubTab(AdminSubTab.CUSTOMERS) },
+            onOpenAllOrders = { onSelectSubTab(AdminSubTab.ORDERS) },
+            onOpenInbox = { onSelectSubTab(AdminSubTab.INBOX) }
+        )
+
+        AdminSubTab.ORDERS -> AdminOrdersTab(
+            orders = orders,
+            isBusy = isBusy,
+            onUpdateOrderStatus = onUpdateOrderStatus,
+            onMarkOrderSeen = onMarkOrderSeen,
+            onCreateManualOrder = onCreateManualOrder,
+            onUpdateOrder = onUpdateOrderByAdmin,
+            onDeleteOrder = onDeleteOrder
+        )
+
+        AdminSubTab.CUSTOMERS -> AdminCustomersTab(
+            users = users,
+            orders = orders,
+            isBusy = isBusy,
+            onOpenCustomerThread = { customerUid ->
+                onSelectThread(customerUid)
+                onSelectSubTab(AdminSubTab.INBOX)
+            },
+            onMarkCustomerSeen = onMarkCustomerSeen,
+            onCreateCustomer = onCreateCustomer,
+            onUpdateCustomer = onUpdateCustomer,
+            onDeleteCustomer = onDeleteCustomer
+        )
+
+        AdminSubTab.PRODUCTS -> AdminProductsTab(
+            categories = categories,
+            products = products,
+            onSeedDefaultCatalog = onSeedDefaultCatalog,
+            onEditProduct = onEditProduct,
+            onReorderProduct = onReorderProduct,
+            onDeleteProduct = onDeleteProduct
+        )
+
+        AdminSubTab.CATEGORIES -> AdminCategoriesTab(
+            categories = categories,
+            isBusy = isBusy,
+            onAddCategory = onAddCategory,
+            onUpdateCategory = onUpdateCategory,
+            onReorderCategory = onReorderCategory,
+            onDeleteCategory = onDeleteCategory
+        )
+
+        AdminSubTab.CONTROLS -> AdminControlsTab(
+            banners = banners,
+            qrLinks = qrLinks,
+            storeSettings = storeSettings,
+            products = products,
+            users = users,
+            adminRecords = adminRecords,
+            productReviews = productReviews,
+            appReviews = appReviews,
+            isBusy = isBusy,
+            onSaveStoreSettings = onSaveStoreSettings,
+            onSaveBanner = onSaveBanner,
+            onDeleteBanner = onDeleteBanner,
+            onSaveQrLink = onSaveQrLink,
+            onDeleteQrLink = onDeleteQrLink,
+            onGrantAdminAccess = onGrantAdminAccess,
+            onRevokeAdminAccess = onRevokeAdminAccess,
+            onDeleteProductReview = onDeleteProductReview,
+            onDeleteAppReview = onDeleteAppReview,
+            onShowMessage = onShowMessage
+        )
+
+        AdminSubTab.INBOX -> AdminThreadsInboxScreen(
+            threads = threads,
+            selectedThreadId = selectedThreadId,
+            messages = messages,
+            isBusy = isBusy,
+            onSelectThread = onSelectThread,
+            onSetThreadSeen = onSetThreadSeen,
+            onCreateOrUpdateThread = onCreateOrUpdateThread,
+            onDeleteThread = onDeleteThread,
+            onDeleteMessage = onDeleteMessage,
+            onSendMessage = onSendAdminMessage,
+            onShowMessage = onShowMessage
+        )
+    }
+}
+
+private fun adminTabIcon(tab: AdminSubTab): androidx.compose.ui.graphics.vector.ImageVector =
+    when (tab) {
+        AdminSubTab.DASHBOARD -> Icons.Rounded.Dashboard
+        AdminSubTab.ORDERS -> Icons.Rounded.ReceiptLong
+        AdminSubTab.CUSTOMERS -> Icons.Rounded.People
+        AdminSubTab.PRODUCTS -> Icons.Rounded.Inventory2
+        AdminSubTab.CATEGORIES -> Icons.Rounded.Category
+        AdminSubTab.CONTROLS -> Icons.Rounded.Settings
+        AdminSubTab.INBOX -> Icons.Rounded.ChatBubble
+    }
+
+private fun adminTabBadge(tab: AdminSubTab, pendingOrderCount: Int, unreadCount: Int): Int =
+    when (tab) {
+        AdminSubTab.DASHBOARD, AdminSubTab.ORDERS -> pendingOrderCount
+        AdminSubTab.INBOX -> unreadCount
+        else -> 0
+    }
+
+/** Left navigation rail for wide screens (tablets / landscape). */
+@Composable
+private fun AdminNavRail(
+    activeSubTab: AdminSubTab,
+    pendingOrderCount: Int,
+    unreadCount: Int,
+    onSelectSubTab: (AdminSubTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    NavigationRail(
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = modifier.testTag("admin_nav_rail")
+    ) {
+        Spacer(modifier = Modifier.height(12.dp))
+        AdminSubTab.entries.forEach { tab ->
+            val badgeNum = adminTabBadge(tab, pendingOrderCount, unreadCount)
+            NavigationRailItem(
+                selected = activeSubTab == tab,
+                onClick = { onSelectSubTab(tab) },
+                icon = {
+                    BadgedBox(
+                        badge = {
+                            if (badgeNum > 0) {
+                                Badge(containerColor = MaterialTheme.colorScheme.secondary) {
+                                    Text("$badgeNum", color = Color.White)
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(adminTabIcon(tab), contentDescription = tab.labelBn)
+                    }
+                },
+                label = { Text(tab.labelBn, maxLines = 1) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                modifier = Modifier.testTag("admin_rail_${tab.name.lowercase()}")
+            )
+        }
+    }
+}
+
+/** Drawer content for phones — brand header + one clean item per section. */
+@Composable
+private fun AdminNavDrawerContent(
+    activeSubTab: AdminSubTab,
+    pendingOrderCount: Int,
+    unreadCount: Int,
+    onSelectSubTab: (AdminSubTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF0B5D2B), Color(0xFF16A34A))
+                    )
+                )
+                .padding(horizontal = 20.dp, vertical = 20.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.2f),
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.AdminPanelSettings,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = "বাজার করুন",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "এডমিন প্যানেল",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFDCFCE7)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        AdminSubTab.entries.forEach { tab ->
+            val badgeNum = adminTabBadge(tab, pendingOrderCount, unreadCount)
+            NavigationDrawerItem(
+                label = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = tab.labelBn,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (badgeNum > 0) {
+                            Badge(containerColor = MaterialTheme.colorScheme.secondary) {
+                                Text("$badgeNum", color = Color.White)
+                            }
+                        }
+                    }
+                },
+                selected = activeSubTab == tab,
+                onClick = { onSelectSubTab(tab) },
+                icon = { Icon(adminTabIcon(tab), contentDescription = null) },
+                colors = NavigationDrawerItemDefaults.colors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurface
+                ),
+                modifier = Modifier
+                    .padding(NavigationDrawerItemDefaults.ItemPadding)
+                    .testTag("admin_drawer_${tab.name.lowercase()}")
+            )
+        }
+    }
+}
+
+/** Slim top bar for phones — menu button + current section + pending orders. */
+@Composable
+private fun AdminTopBar(
+    activeSubTab: AdminSubTab,
+    pendingOrderCount: Int,
+    onMenuClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            IconButton(
+                onClick = onMenuClick,
+                modifier = Modifier.testTag("admin_menu_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = "এডমিন মেনু",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = "এডমিন • ${activeSubTab.labelBn}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (pendingOrderCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondary
+                ) {
+                    Text(
+                        text = "$pendingOrderCount টি নতুন অর্ডার",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -530,10 +898,9 @@ private fun AdminProductsTab(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "সবজির তালিকা (${filteredProducts.size}/${products.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                    PremiumSectionHeader(
+                        title = "পণ্যের তালিকা",
+                        subtitle = "${filteredProducts.size} / ${products.size} টি পণ্য দেখানো হচ্ছে",
                         modifier = Modifier.weight(1f)
                     )
                     Row(
@@ -563,50 +930,38 @@ private fun AdminProductsTab(
                     }
                 }
 
-                OutlinedTextField(
+                PremiumSearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("সবজি, ক্যাটাগরি বা সাব-ক্যাটাগরি খুঁজুন...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_products_search")
+                    placeholder = "পণ্য, ক্যাটাগরি বা সাব-ক্যাটাগরি খুঁজুন...",
+                    testTagValue = "admin_products_search"
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
-                        FilterChip(
+                        PremiumCategoryChip(
                             selected = selectedCategoryFilter == null,
-                            onClick = { selectedCategoryFilter = null },
-                            label = { Text("সব ক্যাটাগরি") }
+                            label = "সব ক্যাটাগরি",
+                            onClick = { selectedCategoryFilter = null }
                         )
                     }
                     items(categories, key = { "filter_${it.id}" }) { cat ->
-                        FilterChip(
+                        PremiumCategoryChip(
                             selected = selectedCategoryFilter == cat.id,
+                            label = cat.name,
                             onClick = {
                                 selectedCategoryFilter = if (selectedCategoryFilter == cat.id) null else cat.id
-                            },
-                            label = { Text(cat.name) }
+                            }
                         )
                     }
                 }
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("all" to "সব স্টক", "in_stock" to "স্টকে আছে", "out_of_stock" to "স্টক শেষ").forEach { (key, lbl) ->
-                        FilterChip(
+                        PremiumCategoryChip(
                             selected = stockFilter == key,
-                            onClick = { stockFilter = key },
-                            label = { Text(lbl) }
+                            label = lbl,
+                            onClick = { stockFilter = key }
                         )
                     }
                 }
@@ -615,18 +970,11 @@ private fun AdminProductsTab(
 
         if (filteredProducts.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "মিলে যাওয়া কোনো সবজি পাওয়া যায়নি",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(24.dp)
-                    )
-                }
+                PremiumEmptyState(
+                    icon = Icons.Rounded.Search,
+                    title = "মিলে যাওয়া কোনো পণ্য পাওয়া যায়নি",
+                    description = "অন্য নাম লিখে খুঁজুন বা ফিল্টার পরিবর্তন করুন"
+                )
             }
         } else if (isGridView) {
             items(filteredProducts.chunked(2), key = { row -> row.joinToString("_") { it.id } }) { rowItems ->
@@ -656,8 +1004,9 @@ private fun AdminProductsTab(
             items(filteredProducts, key = { it.id }) { prod ->
                 val globalIdx = sortedAll.indexOfFirst { it.id == prod.id }
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -759,8 +1108,9 @@ private fun AdminProductGridCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
     ) {
         Column(
@@ -1437,10 +1787,9 @@ private fun AdminOrdersTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "অর্ডারসমূহ (${filteredOrders.size}/${orders.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                    PremiumSectionHeader(
+                        title = "অর্ডারসমূহ",
+                        subtitle = "${filteredOrders.size} / ${orders.size} টি অর্ডার দেখানো হচ্ছে",
                         modifier = Modifier.weight(1f)
                     )
                     Button(
@@ -1456,23 +1805,11 @@ private fun AdminOrdersTab(
                     }
                 }
 
-                OutlinedTextField(
+                PremiumSearchField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("নাম, মোবাইল, সবজি, TrxID বা এলাকা খুঁজুন...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("admin_orders_search")
+                    placeholder = "নাম, মোবাইল, পণ্য, TrxID বা এলাকা খুঁজুন...",
+                    testTagValue = "admin_orders_search"
                 )
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1487,10 +1824,10 @@ private fun AdminOrdersTab(
                         "prepayment" to "প্রিপেমেন্ট"
                     )
                     items(chips, key = { it.first }) { (key, label) ->
-                        FilterChip(
+                        PremiumCategoryChip(
                             selected = filterKey == key,
-                            onClick = { filterKey = key },
-                            label = { Text(label) }
+                            label = label,
+                            onClick = { filterKey = key }
                         )
                     }
                 }
@@ -1499,24 +1836,19 @@ private fun AdminOrdersTab(
 
         if (filteredOrders.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (orders.isEmpty()) "এখনো কোনো অর্ডার আসেনি" else "খোঁজা অনুযায়ী কোনো অর্ডার পাওয়া যায়নি",
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(24.dp)
-                    )
-                }
+                PremiumEmptyState(
+                    icon = Icons.Rounded.ReceiptLong,
+                    title = if (orders.isEmpty()) "এখনো কোনো অর্ডার আসেনি" else "খোঁজা অনুযায়ী কোনো অর্ডার পাওয়া যায়নি",
+                    description = "নতুন অর্ডার এলে এখানে সাথে সাথে দেখাবে।"
+                )
             }
         } else {
             items(filteredOrders, key = { it.id }) { order ->
                 val currentStatus = OrderStatus.fromRaw(order.status)
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1924,7 +2256,7 @@ private fun OrderEditorDialog(
                 OutlinedTextField(
                     value = itemsSummary,
                     onValueChange = { itemsSummary = it },
-                    label = { Text("সবজির বিবরণ (যেমন: আলু ২ কেজি, টমেটো ১ কেজি)") },
+                    label = { Text("পণ্যের বিবরণ (যেমন: আলু ২ কেজি, টমেটো ১ কেজি)") },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -2033,8 +2365,10 @@ private fun ProductEditorDialog(
         customBase64: String?,
         galleryImagesBase64: List<String>,
         desc: String,
-        benefits: String,
-        nutrition: String,
+        descEn: String,
+        headline: String,
+        headlineEn: String,
+        showOnHome: Boolean,
         inStock: Boolean,
         offerMinQuantity: Long,
         offerDiscountAmount: Double,
@@ -2152,10 +2486,125 @@ private fun ProductEditorDialog(
     var galleryImagesBase64 by remember {
         mutableStateOf(existingProduct?.galleryImagesBase64 ?: emptyList())
     }
-    var description by remember { mutableStateOf(existingProduct?.description ?: "") }
-    var benefits by remember { mutableStateOf(existingProduct?.benefits ?: "") }
-    var nutrition by remember { mutableStateOf(existingProduct?.nutrition ?: "") }
+    var descriptionField by remember {
+        mutableStateOf(TextFieldValue(existingProduct?.description ?: ""))
+    }
+    var descriptionEnField by remember {
+        mutableStateOf(TextFieldValue(existingProduct?.descriptionEn ?: ""))
+    }
+    var headlineField by remember {
+        mutableStateOf(TextFieldValue(existingProduct?.headline ?: ""))
+    }
+    var headlineEnField by remember {
+        mutableStateOf(TextFieldValue(existingProduct?.headlineEn ?: ""))
+    }
+
+    // Wraps the current selection (or inserts an empty tag pair at the cursor)
+    // with <b>...</b> / <small>...</small> for the description rich text.
+    fun wrapDescriptionWith(tag: String) {
+        val current = descriptionField
+        val text = current.text
+        val selection = current.selection
+        val openTag = "<$tag>"
+        val closeTag = "</$tag>"
+        if (selection.collapsed) {
+            val cursor = selection.start.coerceIn(0, text.length)
+            val newText = text.substring(0, cursor) + openTag + closeTag + text.substring(cursor)
+            descriptionField = current.copy(
+                text = newText,
+                selection = TextRange(cursor + openTag.length)
+            )
+        } else {
+            val start = selection.min.coerceIn(0, text.length)
+            val end = selection.max.coerceIn(0, text.length)
+            val wrapped = openTag + text.substring(start, end) + closeTag
+            val newText = text.substring(0, start) + wrapped + text.substring(end)
+            descriptionField = current.copy(
+                text = newText,
+                selection = TextRange(start + wrapped.length)
+            )
+        }
+    }
+
+    // Same wrap helper for the English description field.
+    fun wrapDescriptionEnWith(tag: String) {
+        val current = descriptionEnField
+        val text = current.text
+        val selection = current.selection
+        val openTag = "<$tag>"
+        val closeTag = "</$tag>"
+        if (selection.collapsed) {
+            val cursor = selection.start.coerceIn(0, text.length)
+            val newText = text.substring(0, cursor) + openTag + closeTag + text.substring(cursor)
+            descriptionEnField = current.copy(
+                text = newText,
+                selection = TextRange(cursor + openTag.length)
+            )
+        } else {
+            val start = selection.min.coerceIn(0, text.length)
+            val end = selection.max.coerceIn(0, text.length)
+            val wrapped = openTag + text.substring(start, end) + closeTag
+            val newText = text.substring(0, start) + wrapped + text.substring(end)
+            descriptionEnField = current.copy(
+                text = newText,
+                selection = TextRange(start + wrapped.length)
+            )
+        }
+    }
+
+    // Same wrap helper for the Bengali headline field.
+    fun wrapHeadlineWith(tag: String) {
+        val current = headlineField
+        val text = current.text
+        val selection = current.selection
+        val openTag = "<$tag>"
+        val closeTag = "</$tag>"
+        if (selection.collapsed) {
+            val cursor = selection.start.coerceIn(0, text.length)
+            val newText = text.substring(0, cursor) + openTag + closeTag + text.substring(cursor)
+            headlineField = current.copy(
+                text = newText,
+                selection = TextRange(cursor + openTag.length)
+            )
+        } else {
+            val start = selection.min.coerceIn(0, text.length)
+            val end = selection.max.coerceIn(0, text.length)
+            val wrapped = openTag + text.substring(start, end) + closeTag
+            val newText = text.substring(0, start) + wrapped + text.substring(end)
+            headlineField = current.copy(
+                text = newText,
+                selection = TextRange(start + wrapped.length)
+            )
+        }
+    }
+
+    // Same wrap helper for the English headline field.
+    fun wrapHeadlineEnWith(tag: String) {
+        val current = headlineEnField
+        val text = current.text
+        val selection = current.selection
+        val openTag = "<$tag>"
+        val closeTag = "</$tag>"
+        if (selection.collapsed) {
+            val cursor = selection.start.coerceIn(0, text.length)
+            val newText = text.substring(0, cursor) + openTag + closeTag + text.substring(cursor)
+            headlineEnField = current.copy(
+                text = newText,
+                selection = TextRange(cursor + openTag.length)
+            )
+        } else {
+            val start = selection.min.coerceIn(0, text.length)
+            val end = selection.max.coerceIn(0, text.length)
+            val wrapped = openTag + text.substring(start, end) + closeTag
+            val newText = text.substring(0, start) + wrapped + text.substring(end)
+            headlineEnField = current.copy(
+                text = newText,
+                selection = TextRange(start + wrapped.length)
+            )
+        }
+    }
     var inStock by remember { mutableStateOf(existingProduct?.inStock ?: true) }
+    var showOnHome by remember { mutableStateOf(existingProduct?.showOnHome ?: true) }
 
     var offerMinQtyText by remember {
         mutableStateOf(
@@ -2286,7 +2735,7 @@ private fun ProductEditorDialog(
                         .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 6.dp)
                 ) {
                     Text(
-                        text = if (existingProduct == null) "নতুন সবজি যোগ করুন" else "সবজি এডিট করুন",
+                        text = if (existingProduct == null) "নতুন পণ্য যোগ করুন" else "পণ্য এডিট করুন",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -2316,7 +2765,7 @@ private fun ProductEditorDialog(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("সবজির নাম *") },
+                        label = { Text("পণ্যের নাম *") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -2850,7 +3299,7 @@ private fun ProductEditorDialog(
                     }
 
                     // Camera & Gallery Photo Upload (Main + Multi-Image Gallery)
-                    Text("সবজির ছবি", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text("পণ্যের ছবি", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2860,7 +3309,7 @@ private fun ProductEditorDialog(
                             ProductThumbnail(
                                 imageKey = imageKey,
                                 customImageBase64 = customBase64,
-                                contentDescription = "সবজির ছবি প্রিভিউ",
+                                contentDescription = "পণ্যের ছবি প্রিভিউ",
                                 modifier = Modifier
                                     .size(72.dp)
                                     .clip(RoundedCornerShape(14.dp))
@@ -2988,27 +3437,138 @@ private fun ProductEditorDialog(
                         }
                     }
 
-                    OutlinedTextField(
-                        value = description,
-                        onValueChange = { description = it },
-                        label = { Text("গুণাগুণ (ঐচ্ছিক)") },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = benefits,
-                        onValueChange = { benefits = it },
-                        label = { Text("স্বাস্থ্য উপকারিতা (ঐচ্ছিক)") },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = nutrition,
-                        onValueChange = { nutrition = it },
-                        label = { Text("পুষ্টি উপাদান (ঐচ্ছিক)") },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    PremiumFormSection(
+                        title = "শিরোনাম ও বিবরণ",
+                        subtitle = "চারটি ঘরই ঐচ্ছিক — ফাঁকা রাখলে কিছু দেখাবে না"
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { wrapHeadlineWith("b") },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("B", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { wrapHeadlineWith("small") },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("ছোট")
+                            }
+                            Text(
+                                "লেখা সিলেক্ট করে বোল্ড / ছোট করুন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedTextField(
+                            value = headlineField,
+                            onValueChange = { headlineField = it },
+                            label = { Text("শিরোনাম (বাংলা)") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { wrapDescriptionWith("b") },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("B", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { wrapDescriptionWith("small") },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("ছোট")
+                            }
+                            Text(
+                                "লেখা সিলেক্ট করে বোল্ড / ছোট করুন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedTextField(
+                            value = descriptionField,
+                            onValueChange = { descriptionField = it },
+                            label = { Text("বিবরণ (বাংলা)") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { wrapHeadlineEnWith("b") },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("B", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { wrapHeadlineEnWith("small") },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("ছোট")
+                            }
+                            Text(
+                                "ইংরেজি লেখা সিলেক্ট করে বোল্ড / ছোট করুন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedTextField(
+                            value = headlineEnField,
+                            onValueChange = { headlineEnField = it },
+                            label = { Text("Headline (English)") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { wrapDescriptionEnWith("b") },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("B", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = { wrapDescriptionEnWith("small") },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("ছোট")
+                            }
+                            Text(
+                                "ইংরেজি লেখা সিলেক্ট করে বোল্ড / ছোট করুন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedTextField(
+                            value = descriptionEnField,
+                            onValueChange = { descriptionEnField = it },
+                            label = { Text("Description (English)") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -3017,6 +3577,22 @@ private fun ProductEditorDialog(
                     ) {
                         Text("স্টকে আছে", style = MaterialTheme.typography.titleMedium)
                         Switch(checked = inStock, onCheckedChange = { inStock = it })
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("হোম স্ক্রিনে দেখান", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "বন্ধ করলে পণ্যটি হোম স্ক্রিনে দেখাবে না, ক্যাটাগরি থেকে পাওয়া যাবে",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = showOnHome, onCheckedChange = { showOnHome = it })
                     }
                 }
 
@@ -3037,7 +3613,7 @@ private fun ProductEditorDialog(
                             val offerDiscount = offerDiscountText.toDoubleOrNull() ?: 0.0
                             val unitLbl = SELLING_UNIT_OPTIONS.firstOrNull { it.key == unitType }?.shortLabelBn ?: "কেজি"
                             if (name.isBlank() || cat == null || price <= 0.0) {
-                                onShowMessage("সবজির নাম, ক্যাটাগরি ও সঠিক দাম লিখুন")
+                                onShowMessage("পণ্যের নাম, ক্যাটাগরি ও সঠিক দাম লিখুন")
                             } else {
                                 onSave(
                                     name.trim(),
@@ -3060,9 +3636,11 @@ private fun ProductEditorDialog(
                                     imageKey,
                                     customBase64,
                                     galleryImagesBase64,
-                                    description,
-                                    benefits,
-                                    nutrition,
+                                    descriptionField.text,
+                                    descriptionEnField.text,
+                                    headlineField.text,
+                                    headlineEnField.text,
+                                    showOnHome,
                                     inStock,
                                     offerMinQty,
                                     offerDiscount,

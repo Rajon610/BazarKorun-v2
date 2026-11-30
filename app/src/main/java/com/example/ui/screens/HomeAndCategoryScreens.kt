@@ -46,8 +46,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -92,7 +90,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -149,12 +146,18 @@ import com.example.data.model.formatTaka
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.VegetableProductCard
 import com.example.ui.components.categoryIconFor
+import com.example.ui.components.PremiumCategoryChip
+import com.example.ui.components.PremiumEmptyState
+import com.example.ui.components.PremiumQuantityStepper
+import com.example.ui.components.PremiumSearchField
+import com.example.ui.components.PremiumSectionHeader
 import com.example.ui.components.drawableResForKey
 import com.example.ui.theme.parseHexColorOrNull
 import com.example.util.AppSectionCopy
 import com.example.util.AppUpdateInfo
 import com.example.util.MediaHelper
 import com.example.util.PersonalizedRecommendationBundle
+import com.example.util.parseProductDescription
 import com.example.util.SduiActionType
 import com.example.util.SduiEngine
 import com.example.util.SduiSectionType
@@ -207,6 +210,12 @@ fun HomeScreen(
     val personalizedReasonMap = remember(personalizedBundle) {
         personalizedBundle?.recommendedProducts?.associate { it.product.id to it.reasonTag }.orEmpty()
     }
+    // হোমের "আপনার জন্য" সেকশনে শুধু "হোম স্ক্রিনে দেখান" চালু থাকা পণ্য দেখাবে।
+    val homePersonalizedBundle = remember(personalizedBundle) {
+        personalizedBundle?.copy(
+            recommendedProducts = personalizedBundle.recommendedProducts.filter { it.product.showOnHome }
+        )
+    }
 
     val trimmedQuery = if (storeSettings.showSearchBar) searchQuery.trim() else ""
     LaunchedEffect(trimmedQuery) {
@@ -225,7 +234,10 @@ fun HomeScreen(
                 prod.subCategory.contains(trimmedQuery, ignoreCase = true) ||
                 prod.subSubCategory.contains(trimmedQuery, ignoreCase = true) ||
                 prod.description.contains(trimmedQuery, ignoreCase = true)
-            matchesCat && matchesQuery
+            // হোম ফিডে (কোনো ক্যাটাগরি নির্বাচন না থাকলে) শুধু "হোম স্ক্রিনে দেখান"
+            // চালু থাকা পণ্য দেখাবে; ক্যাটাগরি ব্রাউজ করলে সেই ক্যাটাগরির সব পণ্য দেখাবে।
+            val onHomeScreen = selectedCategoryId != null || prod.showOnHome
+            matchesCat && matchesQuery && onHomeScreen
         }
     }
 
@@ -234,55 +246,20 @@ fun HomeScreen(
         if (storeSettings.showSearchBar) {
             Surface(
                 color = MaterialTheme.colorScheme.background,
-                tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedTextField(
+                PremiumSearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = {
-                        Text(
-                            storeSettings.searchPlaceholder.ifBlank {
-                                "সবজির নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)..."
-                            }
-                        )
+                    placeholder = storeSettings.searchPlaceholder.ifBlank {
+                        "পণ্যের নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)..."
                     },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "সবজি খুঁজুন",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    onSearch = {
+                        if (trimmedQuery.length >= 2) onTrackSearch(trimmedQuery)
+                        keyboardController?.hide()
                     },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { searchQuery = "" },
-                                modifier = Modifier.testTag("home_search_clear")
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "সার্চ মুছুন")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            if (trimmedQuery.length >= 2) onTrackSearch(trimmedQuery)
-                            keyboardController?.hide()
-                        }
-                    ),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .testTag("home_search_input")
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    testTagValue = "home_search_input"
                 )
             }
         }
@@ -411,22 +388,11 @@ fun HomeScreen(
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (section.headline.isNotBlank() || section.description.isNotBlank()) {
-                                            Column(modifier = Modifier.padding(horizontal = 2.dp)) {
-                                                if (section.headline.isNotBlank()) {
-                                                    Text(
-                                                        text = section.headline,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                                if (section.description.isNotBlank()) {
-                                                    Text(
-                                                        text = section.description,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
+                                            PremiumSectionHeader(
+                                                title = section.headline,
+                                                subtitle = section.description,
+                                                modifier = Modifier.padding(horizontal = 2.dp)
+                                            )
                                         }
                                         HeroBannerSlideshow(
                                             banners = displayBanners,
@@ -446,7 +412,7 @@ fun HomeScreen(
                         }
 
                         SduiSectionType.PERSONALIZED_FOR_YOU -> {
-                            val bundle = personalizedBundle
+                            val bundle = homePersonalizedBundle
                             if (bundle != null && bundle.recommendedProducts.isNotEmpty() && trimmedQuery.isBlank()) {
                                 item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
                                     HomePersonalizedSection(
@@ -505,65 +471,39 @@ fun HomeScreen(
 
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (section.headline.isNotBlank() || section.description.isNotBlank()) {
-                                        Column(modifier = Modifier.padding(horizontal = 2.dp)) {
-                                            if (section.headline.isNotBlank()) {
-                                                Text(
-                                                    text = section.headline,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                            if (section.description.isNotBlank()) {
-                                                Text(
-                                                    text = section.description,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
+                                        PremiumSectionHeader(
+                                            title = section.headline,
+                                            subtitle = section.description,
+                                            modifier = Modifier.padding(horizontal = 2.dp)
+                                        )
                                     }
                                     LazyRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         item {
-                                            FilterChip(
+                                            PremiumCategoryChip(
                                                 selected = selectedCategoryId == null,
+                                                label = storeSettings.allCategoriesChipLabel.ifBlank { "সব পণ্য" },
                                                 onClick = {
                                                     onTrackCategory(null)
                                                     onSelectCategory(null)
                                                 },
-                                                label = { Text(storeSettings.allCategoriesChipLabel.ifBlank { "সব সবজি" }) },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                                ),
-                                                modifier = Modifier.testTag("filter_all_categories")
+                                                testTagValue = "filter_all_categories"
                                             )
                                         }
                                         items(rootCategories, key = { it.id }) { cat ->
                                             val isSelected = selectedCategoryId == cat.id || activeRootId == cat.id
-                                            FilterChip(
+                                            PremiumCategoryChip(
                                                 selected = isSelected,
+                                                label = cat.name,
+                                                icon = categoryIconFor(cat.iconKey),
                                                 onClick = {
                                                     val next = if (selectedCategoryId == cat.id) null else cat.id
                                                     onTrackCategory(next)
                                                     onSelectCategory(next)
                                                 },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = categoryIconFor(cat.iconKey),
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                },
-                                                label = { Text(cat.name) },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
-                                                ),
-                                                modifier = Modifier.testTag("filter_cat_${cat.id}")
+                                                testTagValue = "filter_cat_${cat.id}"
                                             )
                                         }
                                     }
@@ -575,19 +515,15 @@ fun HomeScreen(
                                         ) {
                                             items(level1Children, key = { it.id }) { subCat ->
                                                 val subSel = selectedCategoryId == subCat.id || activeLevel1Id == subCat.id
-                                                FilterChip(
+                                                PremiumCategoryChip(
                                                     selected = subSel,
+                                                    label = subCat.name,
                                                     onClick = {
                                                         val next = if (selectedCategoryId == subCat.id) activeRootId else subCat.id
                                                         onTrackCategory(next)
                                                         onSelectCategory(next)
                                                     },
-                                                    label = { Text(subCat.name) },
-                                                    colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                                                        selectedLabelColor = Color.White
-                                                    ),
-                                                    modifier = Modifier.testTag("filter_subcat_${subCat.id}")
+                                                    testTagValue = "filter_subcat_${subCat.id}"
                                                 )
                                             }
                                         }
@@ -600,19 +536,15 @@ fun HomeScreen(
                                         ) {
                                             items(level2Children, key = { it.id }) { subSubCat ->
                                                 val subSubSel = selectedCategoryId == subSubCat.id
-                                                FilterChip(
+                                                PremiumCategoryChip(
                                                     selected = subSubSel,
+                                                    label = "↳ ${subSubCat.name}",
                                                     onClick = {
                                                         val next = if (subSubSel) activeLevel1Id else subSubCat.id
                                                         onTrackCategory(next)
                                                         onSelectCategory(next)
                                                     },
-                                                    label = { Text("↳ ${subSubCat.name}") },
-                                                    colors = FilterChipDefaults.filterChipColors(
-                                                        selectedContainerColor = MaterialTheme.colorScheme.tertiary,
-                                                        selectedLabelColor = MaterialTheme.colorScheme.onTertiary
-                                                    ),
-                                                    modifier = Modifier.testTag("filter_subsubcat_${subSubCat.id}")
+                                                    testTagValue = "filter_subsubcat_${subSubCat.id}"
                                                 )
                                             }
                                         }
@@ -715,42 +647,29 @@ fun HomeScreen(
                             }
                             if (headerTitle.isNotBlank() || section.description.isNotBlank()) {
                                 item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(top = 2.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier.fillMaxWidth()
+                                        PremiumSectionHeader(
+                                            title = headerTitle.ifBlank { "পণ্যের তালিকা" },
+                                            subtitle = section.description,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.primaryContainer
                                         ) {
                                             Text(
-                                                text = headerTitle.ifBlank { "সবজির তালিকা" },
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = MaterialTheme.colorScheme.primaryContainer
-                                            ) {
-                                                Text(
-                                                    text = storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                                )
-                                            }
-                                        }
-                                        if (section.description.isNotBlank()) {
-                                            Text(
-                                                text = section.description,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                text = storeSettings.freeDeliveryBadgeText.ifBlank { "ফ্রি ডেলিভারি" },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                             )
                                         }
                                     }
@@ -762,7 +681,7 @@ fun HomeScreen(
                             if (trimmedQuery.isNotBlank()) {
                                 item(key = "search_summary_${section.id}", span = { GridItemSpan(columns) }) {
                                     Text(
-                                        text = "\"$trimmedQuery\" — ${filteredProducts.size} টি সবজি পাওয়া গেছে",
+                                        text = "\"$trimmedQuery\" — ${filteredProducts.size} টি পণ্য পাওয়া গেছে",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(vertical = 2.dp)
@@ -771,40 +690,12 @@ fun HomeScreen(
                             }
                             if (filteredProducts.isEmpty()) {
                                 item(key = "empty_${section.id}", span = { GridItemSpan(columns) }) {
-                                    Card(
-                                        shape = RoundedCornerShape(20.dp),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.surface
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 24.dp)
-                                    ) {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(32.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ShoppingBag,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(48.dp)
-                                            )
-                                            Text(
-                                                text = sectionCopy.emptySearchTitle.ifBlank { "কোনো সবজি পাওয়া যায়নি" },
-                                                style = MaterialTheme.typography.titleMedium
-                                            )
-                                            Text(
-                                                text = sectionCopy.emptySearchDesc.ifBlank { "অন্য ক্যাটাগরি নির্বাচন করুন বা সার্চ পরিবর্তন করুন" },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
+                                    PremiumEmptyState(
+                                        icon = Icons.Rounded.ShoppingBag,
+                                        title = sectionCopy.emptySearchTitle.ifBlank { "কোনো পণ্য পাওয়া যায়নি" },
+                                        description = sectionCopy.emptySearchDesc.ifBlank { "অন্য ক্যাটাগরি নির্বাচন করুন বা সার্চ পরিবর্তন করুন" },
+                                        modifier = Modifier.padding(vertical = 24.dp)
+                                    )
                                 }
                             } else {
                                 items(filteredProducts, key = { it.id }) { product ->
@@ -1182,11 +1073,11 @@ fun HeroBannerSlideshow(
             }
 
             Card(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .clickable { onBannerClick(banner) }
                     .testTag("hero_banner_card")
             ) {
@@ -1364,7 +1255,7 @@ fun CategoriesScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = sectionCopy.categoriesScreenTitle.ifBlank { "সবজির ক্যাটাগরি" },
+                    text = sectionCopy.categoriesScreenTitle.ifBlank { "পণ্যের ক্যাটাগরি" },
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -1378,7 +1269,7 @@ fun CategoriesScreen(
                 }
                 Text(
                     text = sectionCopy.categoriesScreenDescription.ifBlank {
-                        "আপনার পছন্দের ক্যাটাগরিতে ট্যাপ করে টাটকা সবজি দেখুন"
+                        "আপনার পছন্দের ক্যাটাগরিতে ট্যাপ করে টাটকা পণ্য দেখুন"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1396,9 +1287,9 @@ fun CategoriesScreen(
             }
             val isExpanded = category.id !in collapsedRootIds && subCategories.isNotEmpty()
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("category_row_${category.id}")
@@ -1446,7 +1337,7 @@ fun CategoriesScreen(
                             )
                             Text(
                                 text = buildString {
-                                    append("$count টি টাটকা সবজি")
+                                    append("$count টি টাটকা পণ্য")
                                     if (subCategories.isNotEmpty()) {
                                         append(" • ${subCategories.size} টি সাব-ক্যাটাগরি")
                                     }
@@ -1598,7 +1489,7 @@ fun ProductDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(220.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(20.dp))
             ) {
                 if (galleryImages.isEmpty()) {
                     ProductThumbnail(
@@ -1821,62 +1712,34 @@ fun ProductDetailSheet(
                             }
                         }
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .background(
-                                MaterialTheme.colorScheme.primaryContainer,
-                                RoundedCornerShape(14.dp)
-                            )
-                    ) {
-                        IconButton(
-                            onClick = {
-                                val next = selectedQty - step
-                                if (next >= minQty) selectedQty = next
-                            },
-                            enabled = selectedQty - step >= minQty,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "পরিমাণ কমান")
-                        }
-                        Text(
-                            text = product.formatQuantity(selectedQty),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-                        IconButton(
-                            onClick = { selectedQty += step },
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "পরিমাণ বাড়ান")
-                        }
-                    }
+                    PremiumQuantityStepper(
+                        quantityText = product.formatQuantity(selectedQty),
+                        onIncrement = { selectedQty += step },
+                        onDecrement = {
+                            val next = selectedQty - step
+                            if (next >= minQty) selectedQty = next
+                        },
+                        decrementEnabled = selectedQty - step >= minQty,
+                        modifier = Modifier.width(168.dp)
+                    )
                 }
             }
 
-            if (product.description.isNotBlank()) {
+            if (product.headline.isNotBlank() || product.description.isNotBlank()) {
                 DetailInfoSection(
                     icon = Icons.Rounded.Verified,
-                    title = "গুণাগুণ",
-                    body = product.description,
+                    title = "বিবরণ",
+                    body = headlineAndDescriptionText(product.headline, product.description),
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
-            if (product.benefits.isNotBlank()) {
+
+            if (product.headlineEn.isNotBlank() || product.descriptionEn.isNotBlank()) {
                 DetailInfoSection(
-                    icon = Icons.Rounded.Favorite,
-                    title = "স্বাস্থ্য উপকারিতা",
-                    body = product.benefits,
-                    tint = MaterialTheme.colorScheme.secondary
-                )
-            }
-            if (product.nutrition.isNotBlank()) {
-                DetailInfoSection(
-                    icon = Icons.Rounded.Science,
-                    title = "পুষ্টি উপাদান",
-                    body = product.nutrition,
-                    tint = Color(0xFF0284C7)
+                    icon = Icons.Rounded.Language,
+                    title = "Description (English)",
+                    body = headlineAndDescriptionText(product.headlineEn, product.descriptionEn),
+                    tint = MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -2371,10 +2234,23 @@ private fun openExternalSocialUri(context: Context, rawUrl: String, onError: (St
 }
 
 @Composable
+// Headline as a bold heading line, description under it. Either part may be
+// blank; the caller shows the section only when at least one is present.
+private fun headlineAndDescriptionText(headline: String, description: String): AnnotatedString {
+    val combined = buildString {
+        if (headline.isNotBlank()) {
+            append("**").append(headline.trim()).append("**")
+            if (description.isNotBlank()) append("\n")
+        }
+        append(description)
+    }
+    return parseProductDescription(combined)
+}
+
 private fun DetailInfoSection(
     icon: ImageVector,
     title: String,
-    body: String,
+    body: AnnotatedString,
     tint: Color
 ) {
     Card(

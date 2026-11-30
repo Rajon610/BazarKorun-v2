@@ -909,7 +909,7 @@ fun ProfileScreen(
                                             }
                                             IconButton(
                                                 onClick = {
-                                                    val shareMsg = "টাটকা সবজি অর্ডার করতে \"বাজার করুন\" অ্যাপ ডাউনলোড করুন ও আমার রেফারেল কোড ($myCode) ব্যবহার করুন:\n$resolvedDownloadUrl"
+                                                    val shareMsg = "টাটকা পণ্য অর্ডার করতে \"বাজার করুন\" অ্যাপ ডাউনলোড করুন ও আমার রেফারেল কোড ($myCode) ব্যবহার করুন:\n$resolvedDownloadUrl"
                                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                                         type = "text/plain"
                                                         putExtra(Intent.EXTRA_TEXT, shareMsg)
@@ -1510,7 +1510,7 @@ fun ProfileScreen(
 
         SettingsModal.FEEDBACK -> ActionInfoDialog(
             title = "মতামত (Feedback)",
-            body = "আমাদের সবজির মান বা সেবা নিয়ে আপনার যেকোনো মতামত বা পরামর্শ মেসেজ ট্যাবে পাঠান।",
+            body = "আমাদের পণ্যের মান বা সেবা নিয়ে আপনার যেকোনো মতামত বা পরামর্শ মেসেজ ট্যাবে পাঠান।",
             actionLabel = "মতামত লিখুন",
             onAction = {
                 activeModal = null

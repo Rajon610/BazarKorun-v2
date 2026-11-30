@@ -336,8 +336,10 @@ data class Product(
     val customImageBase64: String? = null,
     val galleryImagesBase64: List<String> = emptyList(),
     val description: String = "",
-    val benefits: String = "",
-    val nutrition: String = "",
+    val descriptionEn: String = "",
+    val headline: String = "",
+    val headlineEn: String = "",
+    val showOnHome: Boolean = true,
     val inStock: Boolean = true,
     val offerMinQuantity: Long = 0L,
     val offerDiscountAmount: Double = 0.0,
@@ -654,14 +656,14 @@ data class StoreSettings(
     val headerStartColorHex: String = AppThemePreset.EMERALD.headerStartHex,
     val headerEndColorHex: String = AppThemePreset.EMERALD.headerEndHex,
     val brandTitle: String = "বাজার করুন",
-    val brandSubtitle: String = "টাটকা সবজি • ফ্রি হোম ডেলিভারি",
+    val brandSubtitle: String = "টাটকা পণ্য • ফ্রি হোম ডেলিভারি",
     val freeDeliveryBadgeText: String = "ফ্রি ডেলিভারি",
     val showSearchBar: Boolean = true,
-    val searchPlaceholder: String = "সবজির নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)...",
+    val searchPlaceholder: String = "পণ্যের নাম লিখে খুঁজুন (যেমন: আলু, টমেটো, শাক)...",
     val showOfferBanners: Boolean = true,
     val showNoticeBanner: Boolean = true,
     val noticeTitle: String = "দোকানের নোটিশ ও ডেলিভারি তথ্য",
-    val allCategoriesChipLabel: String = "সব সবজি",
+    val allCategoriesChipLabel: String = "সব পণ্য",
     val shopClosedMessage: String = "দোকান সাময়িকভাবে বন্ধ আছে — শীঘ্রই ডেলিভারি শুরু হবে",
     val homeProductsTitle: String = "",
     val cartTitle: String = "আমার বাজারের কার্ট",
@@ -757,7 +759,7 @@ data class StoreSettings(
         return if (freeDeliveryMinOrderBdt > 0.0) {
             if (itemsSubtotal < freeDeliveryMinOrderBdt) {
                 val remaining = (freeDeliveryMinOrderBdt - itemsSubtotal).roundToInt().coerceAtLeast(1)
-                "আরও ৳$remaining টাকার সবজি যোগ করলে ফ্রি ডেলিভারি পাবেন!"
+                "আরও ৳$remaining টাকার পণ্য যোগ করলে ফ্রি ডেলিভারি পাবেন!"
             } else {
                 "অভিনন্দন! আপনার অর্ডারে সম্পূর্ণ ফ্রি ডেলিভারি প্রযোজ্য হয়েছে।"
             }

@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
@@ -74,6 +76,10 @@ import com.example.data.model.Order
 import com.example.data.model.OrderStatus
 import com.example.data.model.computeDailySalesSummary
 import com.example.data.model.formatTaka
+import com.example.ui.components.PremiumCategoryChip
+import com.example.ui.components.PremiumEmptyState
+import com.example.ui.components.PremiumSectionHeader
+import com.example.ui.components.PremiumStatCard
 import com.example.data.model.isActiveOrder
 import com.example.data.model.nextAction
 import java.text.SimpleDateFormat
@@ -99,6 +105,7 @@ private enum class DashboardRangePreset(val days: Int, val labelBn: String) {
 fun AdminDashboardScreen(
     orders: List<Order>,
     registeredCustomersCount: Int,
+    productsCount: Int = 0,
     unreadMessagesCount: Int,
     isBusy: Boolean,
     onUpdateOrderStatus: (String, OrderStatus) -> Unit,
@@ -156,6 +163,50 @@ fun AdminDashboardScreen(
                 unreadMessagesCount = unreadMessagesCount,
                 onOpenInbox = onOpenInbox
             )
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PremiumStatCard(
+                        icon = Icons.Rounded.TrendingUp,
+                        label = "আজকের বিক্রি",
+                        value = formatTaka(summary.todayRevenue),
+                        accent = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PremiumStatCard(
+                        icon = Icons.Rounded.ReceiptLong,
+                        label = "আজকের অর্ডার",
+                        value = "${summary.todayOrderCount} টি",
+                        accent = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PremiumStatCard(
+                        icon = Icons.Rounded.ShoppingBag,
+                        label = "মোট অর্ডার",
+                        value = "${orders.size} টি",
+                        accent = Color(0xFF2563EB),
+                        onClick = onOpenAllOrders,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PremiumStatCard(
+                        icon = Icons.Rounded.Inventory2,
+                        label = "মোট পণ্য",
+                        value = "$productsCount টি",
+                        accent = Color(0xFF0D9488),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         // Date Range Filter Presets + Custom Date Range Picker
@@ -255,30 +306,12 @@ fun AdminDashboardScreen(
         }
 
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
-                    Text(
-                        text = "সক্রিয় কাস্টমার অর্ডার (${activeOrders.size})",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "অর্ডার স্ট্যাটাস দ্রুত আপডেট করুন",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(
-                    onClick = onOpenAllOrders,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text("সব অর্ডার (${orders.size})")
-                }
-            }
+            PremiumSectionHeader(
+                title = "সক্রিয় কাস্টমার অর্ডার (${activeOrders.size})",
+                subtitle = "অর্ডার স্ট্যাটাস দ্রুত আপডেট করুন",
+                actionText = "সব অর্ডার (${orders.size})",
+                onActionClick = onOpenAllOrders
+            )
         }
 
         item {
@@ -295,15 +328,11 @@ fun AdminDashboardScreen(
                         ActiveOrderFilter.CONFIRMED -> summary.confirmedCount
                         ActiveOrderFilter.DELIVERING -> summary.deliveringCount
                     }
-                    FilterChip(
+                    PremiumCategoryChip(
                         selected = selectedFilter == filter,
+                        label = "${filter.labelBn} ($count)",
                         onClick = { selectedFilter = filter },
-                        label = { Text("${filter.labelBn} ($count)") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier.testTag("dashboard_filter_${filter.name.lowercase()}")
+                        testTagValue = "dashboard_filter_${filter.name.lowercase()}"
                     )
                 }
             }
@@ -311,36 +340,11 @@ fun AdminDashboardScreen(
 
         if (filteredOrders.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Text(
-                            text = "এই মুহূর্তে কোনো সক্রিয় অর্ডার নেই",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "নতুন অর্ডার এলে এখানে সাথে সাথে দেখাবে এবং স্ট্যাটাস আপডেট করা যাবে।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                PremiumEmptyState(
+                    icon = Icons.Rounded.CheckCircle,
+                    title = "এই মুহূর্তে কোনো সক্রিয় অর্ডার নেই",
+                    description = "নতুন অর্ডার এলে এখানে সাথে সাথে দেখাবে এবং স্ট্যাটাস আপডেট করা যাবে।"
+                )
             }
         } else {
             items(filteredOrders, key = { it.id }) { order ->

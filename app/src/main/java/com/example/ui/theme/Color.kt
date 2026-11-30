@@ -22,6 +22,12 @@ val SlateMuted = Color(0xFF475569)
 val ErrorCrimson = Color(0xFFDC2626)
 val ErrorSoft = Color(0xFFFEE2E2)
 
+// Premium design tokens — one consistent system for the whole app
+val StarAmber = Color(0xFFF59E0B)
+val PremiumPageBackground = Color(0xFFFAFBFA)
+val PremiumCardBorder = Color(0xFFE8EDE9)
+val PremiumSoftShadow = Color(0x140F172A)
+
 // Dark Theme Tokens
 val DarkSurface = Color(0xFF0B140E)
 val DarkSurfaceElevated = Color(0xFF132218)

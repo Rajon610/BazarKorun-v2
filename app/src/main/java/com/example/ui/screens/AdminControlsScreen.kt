@@ -244,7 +244,7 @@ fun AdminControlsTab(
         // 1. Live Storefront, Notice, Download Links (GitHub + Google Drive), Payment Wallets & Dynamic Theme/UI Control
         item {
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -935,7 +935,7 @@ fun AdminControlsTab(
                                     OutlinedTextField(
                                         value = draft.allCategoriesChipLabel,
                                         onValueChange = { draft = draft.copy(allCategoriesChipLabel = it) },
-                                        label = { Text("'সব সবজি' ফিল্টার বাটনের লেখা") },
+                                        label = { Text("'সব পণ্য' ফিল্টার বাটনের লেখা") },
                                         singleLine = true,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
@@ -1062,7 +1062,7 @@ fun AdminControlsTab(
                                     AdminToggleRow("প্রোফাইলে 'রেফার ও ইনভাইট' দেখান", draft.showReferralSection) {
                                         draft = draft.copy(showReferralSection = it)
                                     }
-                                    AdminToggleRow("সবজি কার্ডে স্টার রেটিং ব্যাজ দেখান", draft.showProductRatings) {
+                                    AdminToggleRow("পণ্য কার্ডে স্টার রেটিং ব্যাজ দেখান", draft.showProductRatings) {
                                         draft = draft.copy(showProductRatings = it)
                                     }
                                     AdminToggleRow("হোমে 'অ্যাপ রিভিউ' সেকশন দেখান", draft.showAppReviewsSection) {
@@ -1491,7 +1491,7 @@ fun AdminControlsTab(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "ডেলিভারি চার্জ ও সবজি সাজানোর নিয়ম",
+                                        text = "ডেলিভারি চার্জ ও পণ্য সাজানোর নিয়ম",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1555,7 +1555,7 @@ fun AdminControlsTab(
                                     )
                                     HorizontalDivider()
                                     Text(
-                                        text = "সবজি সাজানোর ক্রম (Sorting):",
+                                        text = "পণ্য সাজানোর ক্রম (Sorting):",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1956,7 +1956,7 @@ fun AdminControlsTab(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "সবজির অফার স্লাইড শো যোগ, সার্চ ও ক্রম নিয়ন্ত্রণ করুন",
+                            text = "পণ্যের অফার স্লাইড শো যোগ, সার্চ ও ক্রম নিয়ন্ত্রণ করুন",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2006,7 +2006,7 @@ fun AdminControlsTab(
         items(filteredBanners, key = { it.id }) { banner ->
             val bIdx = sortedBanners.indexOfFirst { it.id == banner.id }
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -2190,7 +2190,7 @@ fun AdminControlsTab(
         if (filteredQrLinks.isEmpty()) {
             item {
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -2214,7 +2214,7 @@ fun AdminControlsTab(
                     else -> "সব জায়গায়"
                 }
                 Card(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -2311,7 +2311,7 @@ fun AdminControlsTab(
         // 3. Admin Credentials & Access Management
         item {
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -2404,7 +2404,7 @@ fun AdminControlsTab(
         // 4. Customer Reviews Moderation (Product Reviews & App Reviews)
         item {
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -2420,7 +2420,7 @@ fun AdminControlsTab(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "গ্রাহকের রিভিউ নিয়ন্ত্রণ (সবজি ${productReviews.size} • অ্যাপ ${appReviews.size})",
+                            text = "গ্রাহকের রিভিউ নিয়ন্ত্রণ (পণ্য ${productReviews.size} • অ্যাপ ${appReviews.size})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -2447,7 +2447,7 @@ fun AdminControlsTab(
                     OutlinedTextField(
                         value = reviewSearchQuery,
                         onValueChange = { reviewSearchQuery = it },
-                        placeholder = { Text("রিভিউয়ার, সবজি বা মন্তব্য খুঁজুন...") },
+                        placeholder = { Text("রিভিউয়ার, পণ্য বা মন্তব্য খুঁজুন...") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         trailingIcon = {
                             if (reviewSearchQuery.isNotEmpty()) {
@@ -2464,7 +2464,7 @@ fun AdminControlsTab(
                     )
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("all" to "সব", "app" to "অ্যাপ রিভিউ", "product" to "সবজি রিভিউ").forEach { (k, lbl) ->
+                        listOf("all" to "সব", "app" to "অ্যাপ রিভিউ", "product" to "পণ্য রিভিউ").forEach { (k, lbl) ->
                             FilterChip(
                                 selected = reviewTypeFilter == k,
                                 onClick = { reviewTypeFilter = k },
@@ -2530,7 +2530,7 @@ fun AdminControlsTab(
                     }
                     if (matchingProductReviews.isNotEmpty()) {
                         Text(
-                            text = "সবজির রিভিউ (${matchingProductReviews.size}):",
+                            text = "পণ্যের রিভিউ (${matchingProductReviews.size}):",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -2573,7 +2573,7 @@ fun AdminControlsTab(
                                         }
                                     }
                                     IconButton(onClick = { onDeleteProductReview(rev.id) }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "সবজি রিভিউ ডিলিট", tint = MaterialTheme.colorScheme.error)
+                                        Icon(Icons.Rounded.Delete, contentDescription = "পণ্য রিভিউ ডিলিট", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
@@ -3201,7 +3201,7 @@ private fun BannerEditorSheet(
                 }
             }
 
-            Text("স্লাইডে ক্লিক করলে যে সবজি খুলবে (ঐচ্ছিক)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text("স্লাইডে ক্লিক করলে যে পণ্য খুলবে (ঐচ্ছিক)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(
                     selected = linkedProductId == null,

@@ -63,6 +63,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -464,7 +465,7 @@ private fun GuestBazarShell(
         onUpdateCategory = { _, _, _, _, _ -> },
         onReorderCategory = { _, _ -> },
         onDeleteCategory = {},
-        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
         onReorderProduct = { _, _ -> },
         onDeleteProduct = {},
         onUpdateOrderStatus = { _, _ -> },
@@ -745,7 +746,7 @@ private fun AuthenticatedBazarShell(
         onUpdateCategory = { id, n, i, pId, lvl -> viewModel.updateCategory(id, n, i, pId, lvl) },
         onReorderCategory = { id, s -> viewModel.reorderCategory(id, s) },
         onDeleteCategory = { viewModel.deleteCategory(it) },
-        onSaveProduct = { id, n, cId, cName, subCatId, subCat, subSubCatId, subSubCat, sortOrd, price, uType, uLabel, dispQty, dispUnit, dispLabel, minQ, stepQ, minUnit, imgK, b64, gallery, desc, ben, nut, stock, offerMinQ, offerDisc, offerLbl, onDone ->
+        onSaveProduct = { id, n, cId, cName, subCatId, subCat, subSubCatId, subSubCat, sortOrd, price, uType, uLabel, dispQty, dispUnit, dispLabel, minQ, stepQ, minUnit, imgK, b64, gallery, desc, descEn, head, headEn, showHome, stock, offerMinQ, offerDisc, offerLbl, onDone ->
             viewModel.saveProduct(
                 existingProductId = id,
                 name = n,
@@ -769,8 +770,10 @@ private fun AuthenticatedBazarShell(
                 customImageBase64 = b64,
                 galleryImagesBase64 = gallery,
                 description = desc,
-                benefits = ben,
-                nutrition = nut,
+                descriptionEn = descEn,
+                headline = head,
+                headlineEn = headEn,
+                showOnHome = showHome,
                 inStock = stock,
                 offerMinQuantity = offerMinQ,
                 offerDiscountAmount = offerDisc,
@@ -952,7 +955,7 @@ private fun BazarScaffoldShell(
     onSaveProduct: (
         String?, String, String, String, String, String, String, String, Long,
         Double, String, String, Long, String, String, Long, Long, String,
-        String, String?, List<String>, String, String, String, Boolean, Long, Double, String, () -> Unit
+        String, String?, List<String>, String, String, String, String, Boolean, Boolean, Long, Double, String, () -> Unit
     ) -> Unit,
     onReorderProduct: (String, Long) -> Unit,
     onDeleteProduct: (String) -> Unit,
@@ -1139,7 +1142,10 @@ private fun BazarScaffoldShell(
                 },
             bottomBar = {
                 if (!isAdminMode) {
-                    NavigationBar {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp
+                    ) {
                         visibleTabs.forEach { tab ->
                             val selected = currentTab == tab
                             val badgeCount = when (tab) {
@@ -1178,7 +1184,21 @@ private fun BazarScaffoldShell(
                                         Icon(icon, contentDescription = customLabel)
                                     }
                                 },
-                                label = { Text(customLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = {
+                                    Text(
+                                        customLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                ),
                                 modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
                             )
                         }
@@ -1808,7 +1828,7 @@ private fun FullWidthBrandHeader(
                         text = if (isAdminMode) {
                             "লাইভ ম্যানেজমেন্ট ও অটো সিঙ্ক"
                         } else {
-                            storeSettings.brandSubtitle.ifBlank { "টাটকা সবজি • ফ্রি হোম ডেলিভারি" }
+                            storeSettings.brandSubtitle.ifBlank { "টাটকা পণ্য • ফ্রি হোম ডেলিভারি" }
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFDCFCE7),
@@ -1960,7 +1980,7 @@ private fun LaunchBrandOverlay(
                     border = BorderStroke(1.dp, BinanceGold.copy(alpha = 0.45f))
                 ) {
                     Text(
-                        text = "টাটকা সবজি • ফ্রি হোম ডেলিভারি",
+                        text = "টাটকা পণ্য • ফ্রি হোম ডেলিভারি",
                         style = MaterialTheme.typography.labelLarge,
                         color = BinanceGold,
                         fontWeight = FontWeight.SemiBold,

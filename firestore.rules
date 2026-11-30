@@ -90,9 +90,13 @@ service cloud.firestore {
              (!('customImageBase64' in data) || (data.customImageBase64 is string && data.customImageBase64.size() <= 350000)) &&
              (!('galleryImagesBase64' in data) || (data.galleryImagesBase64 is list && data.galleryImagesBase64.size() <= 4)) &&
              data.description is string && data.description.size() <= 800 &&
-             data.benefits is string && data.benefits.size() <= 800 &&
-             data.nutrition is string && data.nutrition.size() <= 500 &&
+             (!('descriptionEn' in data) || (data.descriptionEn is string && data.descriptionEn.size() <= 800)) &&
+             (!('headline' in data) || (data.headline is string && data.headline.size() <= 200)) &&
+             (!('headlineEn' in data) || (data.headlineEn is string && data.headlineEn.size() <= 200)) &&
+             (!('benefits' in data) || (data.benefits is string && data.benefits.size() <= 800)) &&
+             (!('nutrition' in data) || (data.nutrition is string && data.nutrition.size() <= 500)) &&
              data.inStock is bool &&
+             (!('showOnHome' in data) || data.showOnHome is bool) &&
              (!('offerMinQuantity' in data) || (data.offerMinQuantity is int && data.offerMinQuantity >= 0 && data.offerMinQuantity <= 100000)) &&
              (!('offerDiscountAmount' in data) || ((data.offerDiscountAmount is int || data.offerDiscountAmount is float) && data.offerDiscountAmount >= 0 && data.offerDiscountAmount <= 100000)) &&
              (!('offerLabel' in data) || (data.offerLabel is string && data.offerLabel.size() <= 80)) &&
@@ -321,15 +325,15 @@ service cloud.firestore {
       allow create: if isAdmin() &&
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
-                       incoming().keys().hasAll(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'description', 'benefits', 'nutrition', 'inStock', 'catalogScope', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategoryId', 'subCategory', 'subSubCategoryId', 'subSubCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'displayPriceQuantity', 'displayPriceUnit', 'displayPriceLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'catalogScope', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['name', 'categoryId', 'categoryName', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'description', 'inStock', 'catalogScope', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategoryId', 'subCategory', 'subSubCategoryId', 'subSubCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'displayPriceQuantity', 'displayPriceUnit', 'displayPriceLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'descriptionEn', 'headline', 'headlineEn', 'benefits', 'nutrition', 'inStock', 'showOnHome', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'catalogScope', 'createdAt', 'updatedAt']) &&
                        (exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) ||
                         existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId)));
       allow update: if isAdmin() &&
                        isValidId(productId) &&
                        isValidProduct(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategoryId', 'subCategory', 'subSubCategoryId', 'subSubCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'displayPriceQuantity', 'displayPriceUnit', 'displayPriceLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'benefits', 'nutrition', 'inStock', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'subCategoryId', 'subCategory', 'subSubCategoryId', 'subSubCategory', 'sortOrder', 'pricePerBaseUnit', 'unitType', 'unitLabel', 'displayPriceQuantity', 'displayPriceUnit', 'displayPriceLabel', 'minQuantity', 'stepQuantity', 'minQuantityUnit', 'imageKey', 'customImageBase64', 'galleryImagesBase64', 'description', 'descriptionEn', 'headline', 'headlineEn', 'benefits', 'nutrition', 'inStock', 'showOnHome', 'offerMinQuantity', 'offerDiscountAmount', 'offerLabel', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(productId);
     }
 

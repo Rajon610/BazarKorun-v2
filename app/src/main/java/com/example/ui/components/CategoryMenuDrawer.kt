@@ -87,8 +87,8 @@ fun CategoryMenuBarStrip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = BinanceDivider,
-        shadowElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("category_menu_strip_bar")
@@ -98,29 +98,40 @@ fun CategoryMenuBarStrip(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            // মেনু বাটন একপাশে (ডানে) — বাম দিকের শিরোনামে ট্যাপে ড্রয়ার খোলে না
+            // মেনু বাটন একপাশে (বামে) — সবুজ বৃত্তে সাদা আইকন
+            Surface(
+                onClick = onOpenDrawer,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("menu_bar_quick_drawer_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = "ক্যাটাগরি ড্রয়ার",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenDrawer)
                     .defaultMinSize(minHeight = 48.dp)
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 12.dp)
                     .testTag("menu_bar_categories_button")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Menu,
-                    contentDescription = "পণ্য তালিকা মেনু খুলুন",
-                    tint = PureWhite,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = menuTitle.ifBlank { "পণ্য তালিকা" },
                     style = MaterialTheme.typography.titleSmall,
-                    color = PureWhite,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -129,12 +140,13 @@ fun CategoryMenuBarStrip(
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = PureWhite.copy(alpha = 0.16f)
+                        color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
                             text = selectedCategoryName,
                             style = MaterialTheme.typography.labelSmall,
-                            color = PureWhite,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -154,8 +166,8 @@ fun CategoryMenuBarStrip(
                         badge = {
                             if (cartCount > 0) {
                                 Badge(
-                                    containerColor = PureWhite,
-                                    contentColor = BinanceCardAlt
+                                    containerColor = MaterialTheme.colorScheme.secondary,
+                                    contentColor = Color.White
                                 ) {
                                     Text(
                                         text = "$cartCount",
@@ -168,23 +180,10 @@ fun CategoryMenuBarStrip(
                         Icon(
                             imageVector = Icons.Rounded.ShoppingCart,
                             contentDescription = "কার্ট দেখুন",
-                            tint = PureWhite,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                }
-                IconButton(
-                    onClick = onOpenDrawer,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("menu_bar_quick_drawer_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Menu,
-                        contentDescription = "ক্যাটাগরি ড্রয়ার",
-                        tint = PureWhite,
-                        modifier = Modifier.size(22.dp)
-                    )
                 }
             }
         }
@@ -205,8 +204,17 @@ fun CategoryMenuDrawerOverlay(
     BackHandler(enabled = visible, onBack = onDismiss)
 
     val rootCategories = remember(categories) { CategoryTreeHelper.roots(categories) }
-    var expandedRootIds by remember(visible) { mutableStateOf<Set<String>>(emptySet()) }
-    var expandedSubIds by remember(visible) { mutableStateOf<Set<String>>(emptySet()) }
+    // মেনু খুললেই সব ক্যাটাগরি ও সাব-ক্যাটাগরি দেখাবে: সবগুলো ডিফল্টভাবে খোলা থাকে
+    val expandableRootIds = remember(categories) {
+        rootCategories.filter { CategoryTreeHelper.childrenOf(categories, it.id).isNotEmpty() }
+            .map { it.id }.toSet()
+    }
+    val expandableSubIds = remember(categories) {
+        categories.filter { CategoryTreeHelper.childrenOf(categories, it.id).isNotEmpty() }
+            .map { it.id }.toSet()
+    }
+    var expandedRootIds by remember(visible) { mutableStateOf(expandableRootIds) }
+    var expandedSubIds by remember(visible) { mutableStateOf(expandableSubIds) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -230,11 +238,11 @@ fun CategoryMenuDrawerOverlay(
             visible = visible,
             enter = slideInHorizontally(
                 animationSpec = tween(260),
-                initialOffsetX = { it }
+                initialOffsetX = { -it }
             ),
             exit = slideOutHorizontally(
                 animationSpec = tween(220),
-                targetOffsetX = { it }
+                targetOffsetX = { -it }
             )
         ) {
             BoxWithConstraints(
@@ -243,42 +251,8 @@ fun CategoryMenuDrawerOverlay(
                     .testTag("category_menu_drawer")
             ) {
                 val drawerWidth = (maxWidth * 0.82f).coerceAtMost(330.dp)
-                // ড্রয়ার ডান পাশে (end): প্রথমে স্ক্রিম, তারপর ডানদিকে ড্রয়ার
+                // ড্রয়ার বাম পাশে (start): প্রথমে ড্রয়ার, তারপর ডানদিকে স্ক্রিম
                 Row(modifier = Modifier.fillMaxSize()) {
-                    // Left scrim area with prominent Close 'X' button immediately beside drawer edge
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .statusBarsPadding()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onDismiss
-                            )
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.35f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(end = 10.dp, top = 12.dp)
-                        ) {
-                            IconButton(
-                                onClick = onDismiss,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("category_drawer_close_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "মেনু বন্ধ করুন",
-                                    tint = PureWhite,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 16.dp,
@@ -639,6 +613,40 @@ fun CategoryMenuDrawerOverlay(
                                 HorizontalDivider(
                                     thickness = 0.8.dp,
                                     color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                )
+                            }
+                        }
+                    }
+                    // Right scrim area with prominent Close 'X' button immediately beside drawer edge
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .statusBarsPadding()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss
+                            )
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.35f),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 10.dp, top = 12.dp)
+                        ) {
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("category_drawer_close_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "মেনু বন্ধ করুন",
+                                    tint = PureWhite,
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         }

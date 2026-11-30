@@ -75,7 +75,7 @@ enum class AdminSubTab(val labelBn: String) {
     DASHBOARD("ড্যাশবোর্ড"),
     ORDERS("অর্ডার"),
     CUSTOMERS("গ্রাহক"),
-    PRODUCTS("সবজি"),
+    PRODUCTS("পণ্য"),
     CATEGORIES("ক্যাটাগরি"),
     CONTROLS("কন্ট্রোল"),
     INBOX("মেসেজ")
@@ -588,13 +588,13 @@ class BazarViewModel(
     ) {
         val items = cartController.cartItems.value
         if (items.isEmpty()) {
-            emitSnackbar("কার্ট খালি! আগে সবজি যোগ করুন")
+            emitSnackbar("কার্ট খালি! আগে পণ্য যোগ করুন")
             return
         }
         val activeSettings = latestStoreSettings
         val itemsSubtotal = items.sumOf { it.subtotal }.toDouble()
         if (activeSettings.minOrderAmountBdt > 0.0 && itemsSubtotal < activeSettings.minOrderAmountBdt) {
-            emitSnackbar("সর্বনিম্ন ৳${activeSettings.minOrderAmountBdt.roundToInt()} টাকার সবজি অর্ডার করতে হবে")
+            emitSnackbar("সর্বনিম্ন ৳${activeSettings.minOrderAmountBdt.roundToInt()} টাকার পণ্য অর্ডার করতে হবে")
             return
         }
         val deliveryFee = activeSettings.calculateDeliveryFee(itemsSubtotal)
@@ -886,8 +886,10 @@ class BazarViewModel(
         customImageBase64: String?,
         galleryImagesBase64: List<String> = emptyList(),
         description: String,
-        benefits: String,
-        nutrition: String,
+        descriptionEn: String = "",
+        headline: String = "",
+        headlineEn: String = "",
+        showOnHome: Boolean = true,
         inStock: Boolean,
         offerMinQuantity: Long = 0L,
         offerDiscountAmount: Double = 0.0,
@@ -921,8 +923,10 @@ class BazarViewModel(
                 customImageBase64 = customImageBase64,
                 galleryImagesBase64 = galleryImagesBase64,
                 description = description,
-                benefits = benefits,
-                nutrition = nutrition,
+                descriptionEn = descriptionEn,
+                headline = headline,
+                headlineEn = headlineEn,
+                showOnHome = showOnHome,
                 inStock = inStock,
                 offerMinQuantity = offerMinQuantity,
                 offerDiscountAmount = offerDiscountAmount,
@@ -947,7 +951,7 @@ class BazarViewModel(
                         )
                     }
                 }
-                emitSnackbar(if (existingProductId == null) "নতুন সবজি যোগ হয়েছে" else "সবজির তথ্য আপডেট হয়েছে")
+                emitSnackbar(if (existingProductId == null) "নতুন পণ্য যোগ হয়েছে" else "পণ্যের তথ্য আপডেট হয়েছে")
                 onDone()
             }.onFailure {
                 emitSnackbar(it.localizedMessage ?: "সংরক্ষণ করা যায়নি")
@@ -958,14 +962,14 @@ class BazarViewModel(
     fun reorderProduct(productId: String, sortOrder: Long) {
         viewModelScope.launch {
             val res = repository.updateProductSortOrder(productId, sortOrder)
-            res.onFailure { emitSnackbar(it.localizedMessage ?: "সবজির ক্রম পরিবর্তন ব্যর্থ") }
+            res.onFailure { emitSnackbar(it.localizedMessage ?: "পণ্যের ক্রম পরিবর্তন ব্যর্থ") }
         }
     }
 
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
             val res = repository.deleteProduct(productId)
-            res.onSuccess { emitSnackbar("সবজি মুছে ফেলা হয়েছে") }
+            res.onSuccess { emitSnackbar("পণ্য মুছে ফেলা হয়েছে") }
                 .onFailure { emitSnackbar(it.localizedMessage ?: "মুছে ফেলা যায়নি") }
         }
     }
@@ -991,7 +995,7 @@ class BazarViewModel(
             )
             _isBusy.value = false
             res.onSuccess {
-                emitSnackbar("সবজির রিভিউ সংরক্ষণ হয়েছে!")
+                emitSnackbar("পণ্যের রিভিউ সংরক্ষণ হয়েছে!")
                 onDone()
             }.onFailure {
                 emitSnackbar(it.localizedMessage ?: "রিভিউ সংরক্ষণ করা যায়নি")
@@ -1053,7 +1057,7 @@ class BazarViewModel(
             _isBusy.value = true
             val res = repository.seedDefaultCatalogIfNeeded()
             _isBusy.value = false
-            res.onSuccess { emitSnackbar("ডিফল্ট সবজি ও ব্যানার সিঙ্ক হয়েছে") }
+            res.onSuccess { emitSnackbar("ডিফল্ট পণ্য ও ব্যানার সিঙ্ক হয়েছে") }
                 .onFailure { emitSnackbar(it.localizedMessage ?: "সিঙ্ক ব্যর্থ হয়েছে") }
         }
     }
