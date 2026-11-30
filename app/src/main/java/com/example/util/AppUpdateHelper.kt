@@ -2,7 +2,9 @@ package com.example.util
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.browser.customtabs.CustomTabsIntent
 import com.example.data.DefaultCatalog
 import com.example.data.model.StoreSettings
 import com.example.data.model.compareSemanticVersions
@@ -139,11 +141,38 @@ object AppUpdateHelper {
         val target = url.trim().ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL }
         if (!target.startsWith("https://") && !target.startsWith("http://")) return false
         return runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Open the download link in the system browser as a Custom Tab.
+            // A plain ACTION_VIEW lets any app that claims github.com links
+            // (e.g. the GitHub app) intercept it, and the GitHub app cannot
+            // open a release download link, so it shows a 404 page instead
+            // of downloading the APK. A Custom Tab always runs in a real
+            // browser, so the APK downloads normally.
+            val customTabsIntent = CustomTabsIntent.Builder().build()
+            findDefaultBrowserPackage(context)?.let { browserPackage ->
+                customTabsIntent.intent.setPackage(browserPackage)
             }
-            context.startActivity(intent)
+            customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            customTabsIntent.launchUrl(context, Uri.parse(target))
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * The package of the user's default web browser, found by resolving a
+     * generic https link (apps that only claim github.com, such as the
+     * GitHub app, do not handle a generic link). Null when no default
+     * browser is set; Custom Tabs then picks the browser itself.
+     */
+    private fun findDefaultBrowserPackage(context: Context): String? {
+        return runCatching {
+            val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com")).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            val resolved = context.packageManager.resolveActivity(
+                probe,
+                PackageManager.MATCH_DEFAULT_ONLY
+            )
+            resolved?.activityInfo?.packageName?.takeIf { it != context.packageName }
+        }.getOrNull()
     }
 }
