@@ -131,6 +131,7 @@ import com.example.data.model.ProductReview
 import com.example.data.model.QrLinkItem
 import com.example.data.model.RatingSummary
 import com.example.data.model.SenderRole
+import com.example.data.model.StoreNotice
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.computeProductRatingsMap
@@ -438,6 +439,7 @@ private fun GuestBazarShell(
         activeMessages = emptyList(),
         alertBanner = null,
         customerAlertBanner = null,
+        latestStoreNotice = null,
         isBusy = false,
         snackbarHostState = snackbarHostState,
         onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
@@ -702,6 +704,7 @@ private fun AuthenticatedBazarShell(
         activeMessages = activeMessages,
         alertBanner = alertBanner,
         customerAlertBanner = customerAlertBanner,
+        latestStoreNotice = latestStoreNotice,
         isBusy = isBusy,
         snackbarHostState = snackbarHostState,
         onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
@@ -927,6 +930,7 @@ private fun BazarScaffoldShell(
     activeMessages: List<ChatMessage>,
     alertBanner: InAppAlertBanner?,
     customerAlertBanner: InAppAlertBanner?,
+    latestStoreNotice: StoreNotice?,
     isBusy: Boolean,
     snackbarHostState: SnackbarHostState,
     onShowMessage: (String) -> Unit,
