@@ -2247,6 +2247,7 @@ private fun headlineAndDescriptionText(headline: String, description: String): A
     return parseProductDescription(combined)
 }
 
+@Composable
 private fun DetailInfoSection(
     icon: ImageVector,
     title: String,

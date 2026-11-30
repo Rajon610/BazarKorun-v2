@@ -153,6 +153,7 @@ import com.example.data.model.formatTaka
 import com.example.ui.AdminSubTab
 import com.example.ui.components.PremiumCategoryChip
 import com.example.ui.components.PremiumEmptyState
+import com.example.ui.components.PremiumFormSection
 import com.example.ui.components.PremiumSearchField
 import com.example.ui.components.PremiumSectionHeader
 import com.example.ui.components.ProductThumbnail
@@ -531,6 +532,8 @@ private fun AdminPanelContent(
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val unreadCount = remember(threads) { threads.sumOf { it.unreadByAdmin }.toInt() }
+
     when (activeSubTab) {
         AdminSubTab.DASHBOARD -> AdminDashboardScreen(
             orders = orders,
