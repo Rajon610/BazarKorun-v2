@@ -176,6 +176,12 @@ service cloud.firestore {
              data.get('nagadNumber', '') is string && data.get('nagadNumber', '').size() <= 30 &&
              data.get('rocketNumber', '') is string && data.get('rocketNumber', '').size() <= 30 &&
              data.get('appDownloadUrl', '') is string && data.get('appDownloadUrl', '').size() <= 500 &&
+             data.get('appDriveDownloadUrl', '') is string && data.get('appDriveDownloadUrl', '').size() <= 500 &&
+             data.get('contactTitle', '') is string && data.get('contactTitle', '').size() <= 80 &&
+             data.get('contactLink', '') is string && data.get('contactLink', '').size() <= 300 &&
+             data.get('contactDescription', '') is string && data.get('contactDescription', '').size() <= 300 &&
+             data.get('showContactSection', true) is bool &&
+             data.get('downloadSectionTitle', '') is string && data.get('downloadSectionTitle', '').size() <= 80 &&
              data.get('enableCod', true) is bool &&
              data.get('enableBkash', true) is bool &&
              data.get('enableNagad', true) is bool &&
@@ -209,6 +215,14 @@ service cloud.firestore {
              data.catalogScope == 'public' &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStoreNotice(data) {
+      return data.title is string && data.title.size() <= 90 &&
+             data.message is string && data.message.size() <= 300 &&
+             data.productId is string && data.productId.size() <= 80 &&
+             data.catalogScope == 'public' &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
     function isValidProductReview(data) {
@@ -441,6 +455,18 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(qrId);
     }
 
+    match /storeNotices/{noticeId} {
+      allow get: if isValidId(noticeId);
+      allow list: if resource.data.catalogScope == 'public';
+      allow create: if isAdmin() &&
+                       isValidId(noticeId) &&
+                       isValidStoreNotice(incoming()) &&
+                       incoming().keys().hasAll(['title', 'message', 'productId', 'catalogScope', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'message', 'productId', 'catalogScope', 'createdAt']);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(noticeId);
+    }
+
     match /appSettings/{settingId} {
       allow get: if settingId == 'store';
       allow list: if false;
@@ -452,7 +478,7 @@ service cloud.firestore {
                          'shopOpen', 'announcementText', 'prepaymentNumber',
                          'enableCod', 'enableBkash', 'bkashNumber',
                          'enableNagad', 'nagadNumber', 'enableRocket', 'rocketNumber',
-                         'appDownloadUrl', 'themePreset', 'darkThemeMode',
+                         'appDownloadUrl', 'appDriveDownloadUrl', 'themePreset', 'darkThemeMode',
                          'primaryColorHex', 'secondaryColorHex', 'backgroundColorHex',
                          'surfaceColorHex', 'headerStartColorHex', 'headerEndColorHex',
                          'brandTitle', 'brandSubtitle', 'freeDeliveryBadgeText',
@@ -478,6 +504,8 @@ service cloud.firestore {
                          'qrCustomTitle', 'qrCustomHint',
                          'socialFacebookUrl', 'socialWhatsAppNumber', 'socialYouTubeUrl',
                          'socialWebsiteUrl', 'showSocialLinks',
+                         'contactTitle', 'contactLink', 'contactDescription',
+                         'showContactSection', 'downloadSectionTitle',
                          'launchPopupEnabled', 'launchPopupTitle', 'launchPopupMessage',
                          'launchPopupImageBase64', 'launchPopupCtaText',
                          'updatedAt'
@@ -489,7 +517,7 @@ service cloud.firestore {
                          'shopOpen', 'announcementText', 'prepaymentNumber',
                          'enableCod', 'enableBkash', 'bkashNumber',
                          'enableNagad', 'nagadNumber', 'enableRocket', 'rocketNumber',
-                         'appDownloadUrl', 'themePreset', 'darkThemeMode',
+                         'appDownloadUrl', 'appDriveDownloadUrl', 'themePreset', 'darkThemeMode',
                          'primaryColorHex', 'secondaryColorHex', 'backgroundColorHex',
                          'surfaceColorHex', 'headerStartColorHex', 'headerEndColorHex',
                          'brandTitle', 'brandSubtitle', 'freeDeliveryBadgeText',
@@ -515,6 +543,8 @@ service cloud.firestore {
                          'qrCustomTitle', 'qrCustomHint',
                          'socialFacebookUrl', 'socialWhatsAppNumber', 'socialYouTubeUrl',
                          'socialWebsiteUrl', 'showSocialLinks',
+                         'contactTitle', 'contactLink', 'contactDescription',
+                         'showContactSection', 'downloadSectionTitle',
                          'launchPopupEnabled', 'launchPopupTitle', 'launchPopupMessage',
                          'launchPopupImageBase64', 'launchPopupCtaText',
                          'updatedAt'

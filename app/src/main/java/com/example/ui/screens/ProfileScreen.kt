@@ -44,7 +44,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
@@ -119,12 +119,10 @@ import com.example.ui.theme.resolveProfilePalette
 import com.example.util.AppSectionCopy
 import com.example.util.AppUpdateInfo
 import com.example.util.MediaHelper
-import com.example.util.QrCodeGenerator
 
 private enum class SettingsModal {
     ACCOUNT_INFO,
     ADDRESS_BOOK,
-    INVITE,
     MERCHANT_CONSOLE,
     POLICIES,
     HELP,
@@ -176,12 +174,14 @@ fun ProfileScreen(
     var showMenuSheet by remember { mutableStateOf(false) }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showAppReviewDialog by remember { mutableStateOf(false) }
-    var activeQrPreview by remember { mutableStateOf<QrLinkItem?>(null) }
     var activeModal by remember { mutableStateOf<SettingsModal?>(null) }
     var referralInput by remember { mutableStateOf("") }
 
     val resolvedDownloadUrl = storeSettings.appDownloadUrl.ifBlank {
         DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL
+    }
+    val driveDownloadUrl = storeSettings.appDriveDownloadUrl.ifBlank {
+        DefaultCatalog.DEFAULT_APP_DRIVE_DOWNLOAD_URL
     }
     val walletSummaryLines = buildList {
         if (storeSettings.enableBkash) add("বিকাশ: ${storeSettings.numberForWallet(PrepaymentWallet.BKASH)}")
@@ -416,60 +416,66 @@ fun ProfileScreen(
                             }
                         }
 
-                        // Invite Friends & QR Code CTA button inside Profile ('আমি')
-                        if (storeSettings.showProfileInviteBtn) {
-                            Surface(
-                                onClick = { activeModal = SettingsModal.INVITE },
-                                shape = RoundedCornerShape(16.dp),
-                                color = palette.secondaryAccent.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, palette.secondaryAccent.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("profile_invite_button")
+                        // Google Drive অ্যাপ ডাউনলোড বাটন (প্রোফাইল 'আমি')
+                        Surface(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(driveDownloadUrl))
+                                    )
+                                }.onFailure {
+                                    onShowMessage("ডাউনলোড লিঙ্ক খোলা যায়নি")
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = palette.secondaryAccent.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, palette.secondaryAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("profile_drive_download_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = palette.secondaryAccent.copy(alpha = 0.2f),
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = palette.secondaryAccent.copy(alpha = 0.2f),
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.QrCode2,
-                                                contentDescription = "অ্যাপ ইনভাইট QR কোড",
-                                                tint = palette.secondaryAccent,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = storeSettings.profileInviteBtnLabel.ifBlank {
-                                                "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)"
-                                            },
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = palette.textPrimary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "QR কোড স্ক্যান বা শেয়ার লিঙ্ক দিয়ে অ্যাপ ডাউনলোড",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = palette.secondaryAccent,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Link,
+                                            contentDescription = "Google Drive ডাউনলোড লিংক",
+                                            tint = palette.secondaryAccent,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = palette.secondaryAccent
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = storeSettings.downloadSectionTitle.ifBlank {
+                                            "অ্যাপ ডাউনলোড করুন"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Google Drive থেকে সরাসরি ডাউনলোড করুন",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.secondaryAccent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = palette.secondaryAccent
+                                )
                             }
                         }
 
@@ -1022,7 +1028,7 @@ fun ProfileScreen(
                 }
             }
 
-            // Custom QR Codes & Useful Links strip
+            // Useful Links strip (QR সরানো হয়েছে — ট্যাপ করলে সরাসরি লিংক খুলবে)
             val profileQrs = qrLinks
                 .filter { it.matchesPlacement("profile") }
                 .sortedBy { it.sortOrder }
@@ -1042,7 +1048,7 @@ fun ProfileScreen(
                             modifier = Modifier.padding(16.dp)
                         ) {
                             Text(
-                                text = sectionCopy.qrSectionTitle.ifBlank { "QR কোড ও দরকারি লিংক" },
+                                text = sectionCopy.qrSectionTitle.ifBlank { "দরকারি লিংক" },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.textPrimary,
                                 fontWeight = FontWeight.Bold
@@ -1059,13 +1065,21 @@ fun ProfileScreen(
                                     val cBmp = remember(qrItem.customImageBase64) {
                                         MediaHelper.decodeBase64ToBitmap(qrItem.customImageBase64)
                                     }
-                                    val gBmp = remember(qrItem.targetUrl, cBmp) {
-                                        if (cBmp == null && qrItem.targetUrl.isNotBlank()) {
-                                            QrCodeGenerator.generateQrBitmap(qrItem.targetUrl, 220)
-                                        } else null
-                                    }
                                     Surface(
-                                        onClick = { activeQrPreview = qrItem },
+                                        onClick = {
+                                            if (qrItem.targetUrl.isNotBlank()) {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(
+                                                            Intent.ACTION_VIEW,
+                                                            Uri.parse(qrItem.targetUrl.trim())
+                                                        )
+                                                    )
+                                                }.onFailure {
+                                                    onShowMessage("লিংক খোলা যায়নি")
+                                                }
+                                            }
+                                        },
                                         shape = RoundedCornerShape(14.dp),
                                         color = palette.cardAltBg,
                                         border = BorderStroke(1.dp, palette.divider),
@@ -1081,22 +1095,21 @@ fun ProfileScreen(
                                                 color = Color.White,
                                                 modifier = Modifier.size(84.dp)
                                             ) {
-                                                val bmp = cBmp ?: gBmp
-                                                if (bmp != null) {
+                                                if (cBmp != null) {
                                                     Image(
-                                                        bitmap = bmp.asImageBitmap(),
+                                                        bitmap = cBmp.asImageBitmap(),
                                                         contentDescription = qrItem.title,
                                                         contentScale = ContentScale.Fit,
                                                         modifier = Modifier.fillMaxSize().padding(4.dp)
                                                     )
                                                 } else {
                                                     Box(contentAlignment = Alignment.Center) {
-                                                        Icon(Icons.Rounded.QrCode2, contentDescription = qrItem.title, tint = palette.accent, modifier = Modifier.size(36.dp))
+                                                        Icon(Icons.Rounded.Link, contentDescription = qrItem.title, tint = palette.accent, modifier = Modifier.size(36.dp))
                                                     }
                                                 }
                                             }
                                             Text(
-                                                text = qrItem.title.ifBlank { "QR লিংক" },
+                                                text = qrItem.title.ifBlank { "দরকারি লিংক" },
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = palette.textPrimary,
                                                 fontWeight = FontWeight.Bold,
@@ -1117,6 +1130,20 @@ fun ProfileScreen(
                 item {
                     Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                         SocialLinksStripCard(
+                            storeSettings = storeSettings,
+                            onError = onShowMessage
+                        )
+                    }
+                }
+            }
+
+            // Contact Section (শিরোনাম + লিংক, কোনো সোশ্যাল আইকন নেই)
+            if (storeSettings.showContactSection &&
+                (storeSettings.contactLink.isNotBlank() || storeSettings.contactDescription.isNotBlank())
+            ) {
+                item {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        ContactSectionCard(
                             storeSettings = storeSettings,
                             onError = onShowMessage
                         )
@@ -1327,30 +1354,7 @@ fun ProfileScreen(
                                     testTag = "settings_address_book",
                                     onClick = { activeModal = SettingsModal.ADDRESS_BOOK }
                                 )
-                                SettingsRowDivider(palette)
-                                SettingsListRow(
-                                    title = "ইনভাইট ও শেয়ার (QR কোড)",
-                                    subtitle = "অ্যাপ ডাউনলোড লিঙ্ক শেয়ার ও QR কোড স্ক্যান করুন",
-                                    palette = palette,
-                                    testTag = "settings_invite",
-                                    leadingContent = {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = palette.secondaryAccent.copy(alpha = 0.16f),
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.QrCode2,
-                                                    contentDescription = null,
-                                                    tint = palette.secondaryAccent,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onClick = { activeModal = SettingsModal.INVITE }
-                                )
+
                             }
                         }
 
@@ -1457,16 +1461,6 @@ fun ProfileScreen(
             onDismiss = { activeModal = null }
         )
 
-        SettingsModal.INVITE -> InviteAppDialog(
-            downloadUrl = resolvedDownloadUrl,
-            customTitle = storeSettings.qrCustomTitle,
-            customHint = storeSettings.qrCustomHint,
-            qrLinks = qrLinks.filter { it.matchesPlacement("profile") }.sortedBy { it.sortOrder },
-            onSelectQrLink = { activeQrPreview = it },
-            onDismiss = { activeModal = null },
-            onShowMessage = onShowMessage
-        )
-
         SettingsModal.MERCHANT_CONSOLE -> MerchantConsoleDialog(
             isAuthenticated = isAuthenticated,
             userEmail = userEmail,
@@ -1529,14 +1523,6 @@ fun ProfileScreen(
         null -> Unit
     }
 
-    val previewQr = activeQrPreview
-    if (previewQr != null) {
-        QrLinkPreviewDialog(
-            item = previewQr,
-            onDismiss = { activeQrPreview = null },
-            onShowMessage = onShowMessage
-        )
-    }
 }
 
 @Composable
@@ -1708,231 +1694,6 @@ private fun AddressBookDialog(
             ) { Text("ঠিকানা সংরক্ষণ") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("বন্ধ করুন") } }
-    )
-}
-
-@Composable
-private fun InviteAppDialog(
-    downloadUrl: String,
-    customTitle: String = "",
-    customHint: String = "",
-    qrLinks: List<QrLinkItem> = emptyList(),
-    onSelectQrLink: (QrLinkItem) -> Unit = {},
-    onDismiss: () -> Unit,
-    onShowMessage: (String) -> Unit
-) {
-    val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
-    val resolvedUrl = downloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL }
-    val qrBitmap = remember(resolvedUrl) { QrCodeGenerator.generateQrBitmap(resolvedUrl, 640) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.QrCode2,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        title = {
-            Text(
-                text = customTitle.ifBlank { "ইনভাইট ও অ্যাপ শেয়ার" },
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = "GitHub Release ডিরেক্ট APK ডাউনলোড",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
-
-                Text(
-                    text = customHint.ifBlank {
-                        "প্লে স্টোরে না থাকায় নিচের QR কোড স্ক্যান করলে বা ডাউনলোড বাটনে চাপ দিলে GitHub Release থেকে সরাসরি APK ডাউনলোড হবে।"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.5.dp, BinanceGold.copy(alpha = 0.7f)),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.size(216.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp)
-                    ) {
-                        Image(
-                            bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = "GitHub রিলিজ APK ডাউনলোড QR কোড",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("invite_qr_image")
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = resolvedUrl,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            clipboardManager.setText(AnnotatedString(resolvedUrl))
-                            onShowMessage("GitHub ডিরেক্ট ডাউনলোড লিঙ্ক কপি হয়েছে!")
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("invite_copy_link_button")
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("লিঙ্ক কপি", maxLines = 1)
-                    }
-
-                    Button(
-                        onClick = {
-                            val shareText = "টাটকা সবজি ও ফ্রি হোম ডেলিভারি পেতে \"বাজার করুন\" অ্যাপটি সরাসরি ডাউনলোড করুন (GitHub Release APK):\n$resolvedUrl"
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "বাজার করুন অ্যাপ ডাউনলোড করুন")
-                                putExtra(Intent.EXTRA_TEXT, shareText)
-                            }
-                            context.startActivity(Intent.createChooser(intent, "অ্যাপ ইনভাইট শেয়ার করুন"))
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("invite_share_button")
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("শেয়ার করুন", maxLines = 1)
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(resolvedUrl)))
-                        }.onFailure {
-                            onShowMessage("ব্রাউজার খোলা যায়নি, লিঙ্ক কপি করে ডাউনলোড করুন")
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("invite_direct_download_button")
-                ) {
-                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("ডিরেক্ট APK ডাউনলোড খুলুন")
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "APK ইনস্টল করার সময় Play Protect সতর্কতা দেখালে 'Got it' না চেপে 'Install anyway'-তে ট্যাপ করুন।",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
-                }
-
-                if (qrLinks.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(
-                        text = "অতিরিক্ত QR কোড ও লিংক (${qrLinks.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    qrLinks.forEach { qrItem ->
-                        Surface(
-                            onClick = { onSelectQrLink(qrItem) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = qrItem.title.ifBlank { "QR লিংক" },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    if (qrItem.targetUrl.isNotBlank()) {
-                                        Text(
-                                            text = qrItem.targetUrl,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                Icon(Icons.Rounded.QrCode2, contentDescription = qrItem.title, tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("বন্ধ করুন")
-            }
-        }
     )
 }
 

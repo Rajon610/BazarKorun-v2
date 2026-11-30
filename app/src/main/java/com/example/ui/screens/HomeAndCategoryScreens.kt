@@ -56,17 +56,16 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Science
@@ -144,6 +143,7 @@ import com.example.data.model.Product
 import com.example.data.model.ProductReview
 import com.example.data.model.QrLinkItem
 import com.example.data.model.RatingSummary
+import com.example.data.model.StoreNotice
 import com.example.data.model.StoreSettings
 import com.example.data.model.formatTaka
 import com.example.ui.components.ProductThumbnail
@@ -155,7 +155,6 @@ import com.example.util.AppSectionCopy
 import com.example.util.AppUpdateInfo
 import com.example.util.MediaHelper
 import com.example.util.PersonalizedRecommendationBundle
-import com.example.util.QrCodeGenerator
 import com.example.util.SduiActionType
 import com.example.util.SduiEngine
 import com.example.util.SduiSectionType
@@ -176,6 +175,7 @@ fun HomeScreen(
     sectionCopy: AppSectionCopy = AppSectionCopy(),
     personalizedBundle: PersonalizedRecommendationBundle? = null,
     qrLinks: List<QrLinkItem> = emptyList(),
+    latestStoreNotice: StoreNotice? = null,
     isAuthenticated: Boolean = false,
     defaultReviewerName: String = "",
     updateInfo: AppUpdateInfo? = null,
@@ -196,7 +196,6 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showAppReviewDialog by remember { mutableStateOf(false) }
-    var activeQrPreview by remember { mutableStateOf<QrLinkItem?>(null) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val cartQtyMap = remember(cartItems) {
@@ -673,6 +672,18 @@ fun HomeScreen(
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
+                                                    if (latestStoreNotice != null &&
+                                                        (latestStoreNotice.title.isNotBlank() || latestStoreNotice.message.isNotBlank())
+                                                    ) {
+                                                        Text(
+                                                            text = "• ${latestStoreNotice.title.ifBlank { "নতুন নোটিশ" }}" +
+                                                                latestStoreNotice.message.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color(0xFFF0B90B),
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
                                             Spacer(modifier = Modifier.width(8.dp))
@@ -865,7 +876,7 @@ fun HomeScreen(
                                         headline = section.headline,
                                         description = section.description.ifBlank { sectionCopy.qrSectionDesc },
                                         qrLinks = homeQrLinks,
-                                        onQrClick = { activeQrPreview = it }
+                                        onQrClick = { openExternalSocialUri(context, it.targetUrl, onShowMessage) }
                                     )
                                 }
                             }
@@ -986,6 +997,61 @@ fun HomeScreen(
                     }
                 }
 
+                if (storeSettings.showContactSection && trimmedQuery.isBlank() &&
+                    (storeSettings.contactLink.isNotBlank() || storeSettings.contactDescription.isNotBlank())
+                ) {
+                    item(key = "home_contact_section", span = { GridItemSpan(columns) }) {
+                        ContactSectionCard(
+                            storeSettings = storeSettings,
+                            onError = { onShowMessage(it) }
+                        )
+                    }
+                }
+
+                if (trimmedQuery.isBlank()) {
+                    item(key = "home_drive_download", span = { GridItemSpan(columns) }) {
+                        val driveUrl = storeSettings.appDriveDownloadUrl.ifBlank {
+                            DefaultCatalog.DEFAULT_APP_DRIVE_DOWNLOAD_URL
+                        }
+                        Surface(
+                            onClick = { openExternalSocialUri(context, driveUrl, onShowMessage) },
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_drive_download_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = storeSettings.downloadSectionTitle.ifBlank {
+                                            "অ্যাপ ডাউনলোড করুন"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Google Drive থেকে ডাউনলোড করুন",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item(span = { GridItemSpan(columns) }) {
                     Spacer(modifier = Modifier.height(16.dp))
                 }
@@ -1051,14 +1117,6 @@ fun HomeScreen(
         )
     }
 
-    val previewQr = activeQrPreview
-    if (previewQr != null) {
-        QrLinkPreviewDialog(
-            item = previewQr,
-            onDismiss = { activeQrPreview = null },
-            onShowMessage = onShowMessage
-        )
-    }
 }
 
 @Composable
@@ -2241,6 +2299,51 @@ fun SocialLinksStripCard(
 }
 
 @Composable
+fun ContactSectionCard(
+    storeSettings: StoreSettings,
+    onError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("contact_section_card")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(14.dp)
+        ) {
+            Text(
+                text = storeSettings.contactTitle.ifBlank { "আমাদের সাথে যোগাযোগ" },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (storeSettings.contactDescription.isNotBlank()) {
+                Text(
+                    text = storeSettings.contactDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (storeSettings.contactLink.isNotBlank()) {
+                Text(
+                    text = storeSettings.contactLink,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.primary,
+                        textDecoration = TextDecoration.Underline
+                    ),
+                    modifier = Modifier.clickable {
+                        openExternalSocialUri(context, storeSettings.contactLink, onError)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SocialLinkChip(
     label: String,
     icon: ImageVector,
@@ -2510,7 +2613,7 @@ private fun HomeQrLinksSection(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = title.ifBlank { "QR কোড ও দরকারি লিংক" },
+                    text = title.ifBlank { "দরকারি লিংক" },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -2538,11 +2641,6 @@ private fun HomeQrLinksSection(
                     val customBmp = remember(item.customImageBase64) {
                         MediaHelper.decodeBase64ToBitmap(item.customImageBase64)
                     }
-                    val genBmp = remember(item.targetUrl, customBmp) {
-                        if (customBmp == null && item.targetUrl.isNotBlank()) {
-                            QrCodeGenerator.generateQrBitmap(item.targetUrl, 240)
-                        } else null
-                    }
                     Surface(
                         onClick = { onQrClick(item) },
                         shape = RoundedCornerShape(16.dp),
@@ -2562,10 +2660,9 @@ private fun HomeQrLinksSection(
                                 color = Color.White,
                                 modifier = Modifier.size(96.dp)
                             ) {
-                                val bmp = customBmp ?: genBmp
-                                if (bmp != null) {
+                                if (customBmp != null) {
                                     Image(
-                                        bitmap = bmp.asImageBitmap(),
+                                        bitmap = customBmp.asImageBitmap(),
                                         contentDescription = item.title,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.fillMaxSize().padding(6.dp)
@@ -2573,7 +2670,7 @@ private fun HomeQrLinksSection(
                                 } else {
                                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                         Icon(
-                                            imageVector = Icons.Rounded.QrCode2,
+                                            imageVector = Icons.Rounded.Link,
                                             contentDescription = item.title,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(44.dp)
@@ -2582,7 +2679,7 @@ private fun HomeQrLinksSection(
                                 }
                             }
                             Text(
-                                text = item.title.ifBlank { "QR লিংক" },
+                                text = item.title.ifBlank { "দরকারি লিংক" },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -2607,106 +2704,3 @@ private fun HomeQrLinksSection(
     }
 }
 
-@Composable
-fun QrLinkPreviewDialog(
-    item: QrLinkItem,
-    onDismiss: () -> Unit,
-    onShowMessage: (String) -> Unit
-) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val customBmp = remember(item.customImageBase64) {
-        MediaHelper.decodeBase64ToBitmap(item.customImageBase64)
-    }
-    val genBmp = remember(item.targetUrl, customBmp) {
-        if (customBmp == null && item.targetUrl.isNotBlank()) {
-            QrCodeGenerator.generateQrBitmap(item.targetUrl, 520)
-        } else null
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        },
-        title = {
-            Text(item.title.ifBlank { "QR কোড ও লিংক" }, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (item.description.isNotBlank()) {
-                    Text(
-                        text = item.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center
-                    )
-                }
-                val bmp = customBmp ?: genBmp
-                if (bmp != null) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-                        modifier = Modifier.size(210.dp)
-                    ) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().padding(10.dp)
-                        )
-                    }
-                }
-                if (item.targetUrl.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = item.targetUrl,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(8.dp)
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(item.targetUrl))
-                                onShowMessage("লিংক কপি হয়েছে")
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("কপি")
-                        }
-                        Button(
-                            onClick = { openExternalSocialUri(context, item.targetUrl, onShowMessage) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("খুলুন")
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("বন্ধ করুন") }
-        }
-    )
-}

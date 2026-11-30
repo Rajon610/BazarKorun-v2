@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -39,7 +41,7 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
@@ -107,7 +109,6 @@ import com.example.util.AppSectionCopy
 import com.example.util.CapturedLocation
 import com.example.util.LocationHelper
 import com.example.util.MediaHelper
-import com.example.util.QrCodeGenerator
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -214,7 +215,6 @@ fun CartCheckoutScreen(
     var locationError by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
     var reviewTargetOrder by remember { mutableStateOf<Order?>(null) }
-    var activeQrPreview by remember { mutableStateOf<QrLinkItem?>(null) }
 
     val sendMoneyNumber = storeSettings.numberForWallet(selectedWallet)
 
@@ -1053,7 +1053,7 @@ fun CartCheckoutScreen(
                                 if (paymentQrs.isNotEmpty()) {
                                     HorizontalDivider()
                                     Text(
-                                        text = sectionCopy.qrSectionTitle.ifBlank { "পেমেন্ট QR কোড ও লিংক" },
+                                        text = sectionCopy.qrSectionTitle.ifBlank { "পেমেন্ট লিংক" },
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -1066,13 +1066,21 @@ fun CartCheckoutScreen(
                                             val cBmp = remember(qrItem.customImageBase64) {
                                                 MediaHelper.decodeBase64ToBitmap(qrItem.customImageBase64)
                                             }
-                                            val gBmp = remember(qrItem.targetUrl, cBmp) {
-                                                if (cBmp == null && qrItem.targetUrl.isNotBlank()) {
-                                                    QrCodeGenerator.generateQrBitmap(qrItem.targetUrl, 200)
-                                                } else null
-                                            }
                                             Surface(
-                                                onClick = { activeQrPreview = qrItem },
+                                                onClick = {
+                                                    if (qrItem.targetUrl.isNotBlank()) {
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                Intent(
+                                                                    Intent.ACTION_VIEW,
+                                                                    Uri.parse(qrItem.targetUrl.trim())
+                                                                )
+                                                            )
+                                                        }.onFailure {
+                                                            onShowMessage("লিংক খোলা যায়নি")
+                                                        }
+                                                    }
+                                                },
                                                 shape = RoundedCornerShape(12.dp),
                                                 color = MaterialTheme.colorScheme.surface,
                                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
@@ -1085,24 +1093,23 @@ fun CartCheckoutScreen(
                                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                                     modifier = Modifier.padding(8.dp)
                                                 ) {
-                                                    val bmp = cBmp ?: gBmp
-                                                    if (bmp != null) {
+                                                    if (cBmp != null) {
                                                         Image(
-                                                            bitmap = bmp.asImageBitmap(),
+                                                            bitmap = cBmp.asImageBitmap(),
                                                             contentDescription = qrItem.title,
                                                             contentScale = ContentScale.Fit,
                                                             modifier = Modifier.size(72.dp)
                                                         )
                                                     } else {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.QrCode2,
+                                                            imageVector = Icons.Rounded.Link,
                                                             contentDescription = qrItem.title,
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(44.dp)
                                                         )
                                                     }
                                                     Text(
-                                                        text = qrItem.title.ifBlank { "পেমেন্ট QR" },
+                                                        text = qrItem.title.ifBlank { "পেমেন্ট লিংক" },
                                                         style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.Bold,
                                                         maxLines = 1,
@@ -1406,14 +1413,6 @@ fun CartCheckoutScreen(
         )
     }
 
-    val previewQr = activeQrPreview
-    if (previewQr != null) {
-        QrLinkPreviewDialog(
-            item = previewQr,
-            onDismiss = { activeQrPreview = null },
-            onShowMessage = onShowMessage
-        )
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

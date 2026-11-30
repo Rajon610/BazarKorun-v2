@@ -561,6 +561,7 @@ private fun AuthenticatedBazarShell(
         viewModel.syncStoreConfigCache(context.applicationContext, onStoreSettingsCached)
         viewModel.observeAdminNotifications(context.applicationContext)
         viewModel.observeCustomerNotifications(context.applicationContext)
+        viewModel.observeCustomerStoreNotices(context.applicationContext)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -648,6 +649,7 @@ private fun AuthenticatedBazarShell(
     val selectedAdminThreadId by viewModel.selectedAdminThreadId.collectAsStateWithLifecycle()
     val alertBanner by viewModel.alertBanner.collectAsStateWithLifecycle()
     val customerAlertBanner by viewModel.customerAlertBanner.collectAsStateWithLifecycle()
+    val latestStoreNotice by viewModel.latestStoreNotice.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val cartItems by cartController.cartItems.collectAsStateWithLifecycle()
 
@@ -1250,6 +1252,7 @@ private fun BazarScaffoldShell(
                             sectionCopy = sectionCopy,
                             personalizedBundle = personalizedBundle,
                             qrLinks = qrLinks,
+                            latestStoreNotice = latestStoreNotice,
                             isAuthenticated = isAuthenticated,
                             defaultReviewerName = userProfile?.name?.ifBlank { defaultName } ?: savedCustomerInfo.name.ifBlank { defaultName },
                             selectedCategoryId = selectedCategoryId,
@@ -1589,6 +1592,7 @@ private fun BazarScaffoldShell(
                 products = sortedProducts,
                 selectedCategoryId = selectedCategoryId,
                 allCategoriesLabel = storeSettings.allCategoriesChipLabel.ifBlank { "সব পণ্য" },
+                brandTitle = storeSettings.brandTitle.ifBlank { "বাজার করুন" },
                 onSelectCategory = { catId ->
                     selectedCategoryId = catId
                     behaviorSnapshot = LocalCustomerBehaviorStore.recordCategoryTap(

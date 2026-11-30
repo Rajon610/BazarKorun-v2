@@ -48,7 +48,6 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -117,7 +116,6 @@ import com.example.ui.components.drawableResForKey
 import com.example.ui.theme.parseHexColorOrNull
 import com.example.util.AppSectionCopy
 import com.example.util.MediaHelper
-import com.example.util.QrCodeGenerator
 import com.example.util.SduiActionType
 import com.example.util.SduiEngine
 import com.example.util.SduiSection
@@ -182,7 +180,8 @@ fun AdminControlsTab(
                 bkashNumber = storeSettings.bkashNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
                 nagadNumber = storeSettings.nagadNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
                 rocketNumber = storeSettings.rocketNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
-                appDownloadUrl = storeSettings.appDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL }
+                appDownloadUrl = storeSettings.appDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL },
+                appDriveDownloadUrl = storeSettings.appDriveDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DRIVE_DOWNLOAD_URL }
             )
         )
     }
@@ -192,12 +191,11 @@ fun AdminControlsTab(
             bkashNumber = storeSettings.bkashNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
             nagadNumber = storeSettings.nagadNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
             rocketNumber = storeSettings.rocketNumber.ifBlank { PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER },
-            appDownloadUrl = storeSettings.appDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL }
+            appDownloadUrl = storeSettings.appDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL },
+            appDriveDownloadUrl = storeSettings.appDriveDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DRIVE_DOWNLOAD_URL }
         )
     }
 
-    var githubRepoInput by remember { mutableStateOf("") }
-    var githubApkFileInput by remember { mutableStateOf("app-debug.apk") }
     var expandPaymentSection by remember { mutableStateOf(true) }
     var expandThemeSection by remember { mutableStateOf(true) }
     var expandProfileSection by remember { mutableStateOf(false) }
@@ -243,7 +241,7 @@ fun AdminControlsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier.fillMaxSize()
     ) {
-        // 1. Live Storefront, Notice, GitHub Release QR, Payment Wallets & Dynamic Theme/UI Control
+        // 1. Live Storefront, Notice, Download Links (GitHub + Google Drive), Payment Wallets & Dynamic Theme/UI Control
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -268,7 +266,7 @@ fun AdminControlsTab(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "অ্যাপ আপডেট ছাড়াই থিম, রঙ, টেক্সট, পেমেন্ট নাম্বার ও GitHub রিলিজ QR পরিবর্তন করুন",
+                                text = "অ্যাপ আপডেট ছাড়াই থিম, রঙ, টেক্সট, পেমেন্ট নাম্বার ও ডাউনলোড লিংক পরিবর্তন করুন",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -327,7 +325,7 @@ fun AdminControlsTab(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // GitHub Release Direct Download Link & Live QR Preview
+                    // App Download Links: GitHub Release (আপডেট) + Google Drive (ডাউনলোড বাটন)
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -340,27 +338,27 @@ fun AdminControlsTab(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Rounded.QrCode2,
+                                    imageVector = Icons.Rounded.Link,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "GitHub Release ডিরেক্ট APK লিংক ও QR কোড",
+                                    text = "অ্যাপ ডাউনলোড লিংক (GitHub + Google Drive)",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             Text(
-                                text = "প্লে স্টোরে না থাকায় GitHub Release-এর ডিরেক্ট .apk লিংক দিলে স্ক্যান করেই ডাউনলোড করা যাবে।",
+                                text = "এক-ট্যাপ আপডেটের পপ-আপ GitHub Release লিংক ব্যবহার করে; প্রোফাইল/হোমের ডাউনলোড বাটন Google Drive লিংক ব্যবহার করে।",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             OutlinedTextField(
                                 value = draft.appDownloadUrl,
                                 onValueChange = { draft = draft.copy(appDownloadUrl = it) },
-                                label = { Text("GitHub Release ডিরেক্ট ডাউনলোড লিংক") },
+                                label = { Text("GitHub Release ডিরেক্ট APK লিংক (আপডেটের জন্য)") },
                                 leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
@@ -368,70 +366,34 @@ fun AdminControlsTab(
                                     .fillMaxWidth()
                                     .testTag("admin_github_release_url_input")
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                            OutlinedButton(
+                                onClick = {
+                                    draft = draft.copy(appDownloadUrl = DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL)
+                                    onShowMessage("ডিফল্ট GitHub Release লিংক বসানো হয়েছে")
+                                },
+                                shape = RoundedCornerShape(12.dp)
                             ) {
-                                OutlinedTextField(
-                                    value = githubRepoInput,
-                                    onValueChange = { githubRepoInput = it },
-                                    label = { Text("owner/repo") },
-                                    placeholder = { Text("mdrajon/bazarkorun") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1.3f)
-                                )
-                                OutlinedTextField(
-                                    value = githubApkFileInput,
-                                    onValueChange = { githubApkFileInput = it },
-                                    label = { Text("APK নাম") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Text("ডিফল্ট GitHub লিংক ব্যবহার করুন")
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                            OutlinedTextField(
+                                value = draft.appDriveDownloadUrl,
+                                onValueChange = { draft = draft.copy(appDriveDownloadUrl = it) },
+                                label = { Text("Google Drive ডাউনলোড লিংক (ডাউনলোড বাটনের জন্য)") },
+                                leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_drive_download_url_input")
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    draft = draft.copy(appDriveDownloadUrl = DefaultCatalog.DEFAULT_APP_DRIVE_DOWNLOAD_URL)
+                                    onShowMessage("ডিফল্ট Google Drive লিংক বসানো হয়েছে")
+                                },
+                                shape = RoundedCornerShape(12.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val built = DefaultCatalog.buildGitHubReleaseDirectUrl(
-                                            ownerAndRepo = githubRepoInput,
-                                            apkFileName = githubApkFileInput
-                                        )
-                                        draft = draft.copy(appDownloadUrl = built)
-                                        onShowMessage("GitHub Release লিংক তৈরি হয়েছে")
-                                    },
-                                    enabled = githubRepoInput.contains("/"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.testTag("admin_build_github_url_button")
-                                ) {
-                                    Text("ডিরেক্ট লিংক তৈরি")
-                                }
-                                val previewBitmap = remember(draft.appDownloadUrl) {
-                                    QrCodeGenerator.generateQrBitmap(
-                                        draft.appDownloadUrl.ifBlank { DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL },
-                                        240
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color.White,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
-                                    modifier = Modifier.size(64.dp)
-                                ) {
-                                    Image(
-                                        bitmap = previewBitmap.asImageBitmap(),
-                                        contentDescription = "GitHub রিলিজ QR প্রিভিউ",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(4.dp)
-                                    )
-                                }
+                                Text("ডিফল্ট Drive লিংক ব্যবহার করুন")
                             }
                         }
                     }
@@ -802,17 +764,6 @@ fun AdminControlsTab(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("'আমি'-তে ইনভাইট QR বাটন দেখান", style = MaterialTheme.typography.bodyMedium)
-                                        Switch(
-                                            checked = draft.showProfileInviteBtn,
-                                            onCheckedChange = { draft = draft.copy(showProfileInviteBtn = it) }
-                                        )
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
                                         Text("'আমি'-তে অ্যাপ আপডেট বাটন দেখান", style = MaterialTheme.typography.bodyMedium)
                                         Switch(
                                             checked = draft.showProfileUpdateBtn,
@@ -848,14 +799,6 @@ fun AdminControlsTab(
                                         value = draft.profileNoticeBtnLabel,
                                         onValueChange = { draft = draft.copy(profileNoticeBtnLabel = it) },
                                         label = { Text("নোটিশ বাটনের লেখা") },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    OutlinedTextField(
-                                        value = draft.profileInviteBtnLabel,
-                                        onValueChange = { draft = draft.copy(profileInviteBtnLabel = it) },
-                                        label = { Text("ইনভাইট বাটনের লেখা") },
                                         singleLine = true,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
@@ -1045,17 +988,10 @@ fun AdminControlsTab(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     OutlinedTextField(
-                                        value = draft.qrCustomTitle,
-                                        onValueChange = { draft = draft.copy(qrCustomTitle = it) },
-                                        label = { Text("QR ইনভাইট কার্ডের শিরোনাম") },
+                                        value = draft.downloadSectionTitle,
+                                        onValueChange = { draft = draft.copy(downloadSectionTitle = it) },
+                                        label = { Text("ডাউনলোড সেকশনের শিরোনাম") },
                                         singleLine = true,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    OutlinedTextField(
-                                        value = draft.qrCustomHint,
-                                        onValueChange = { draft = draft.copy(qrCustomHint = it) },
-                                        label = { Text("QR কোডের নিচের নির্দেশনা") },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -1362,7 +1298,7 @@ fun AdminControlsTab(
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        text = "কাস্টমারের চাহিদা সাজেশন, ক্যাটাগরি, কার্ট, চেকআউট, মেসেজ, অর্ডার, রেফারেল ও QR সেকশনের শিরোনাম, হেডলাইন ও বিবরণ:",
+                                        text = "কাস্টমারের চাহিদা সাজেশন, ক্যাটাগরি, কার্ট, চেকআউট, মেসেজ, অর্ডার, রেফারেল ও লিংক সেকশনের শিরোনাম, হেডলাইন ও বিবরণ:",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1505,7 +1441,7 @@ fun AdminControlsTab(
                                     OutlinedTextField(
                                         value = copy.qrSectionTitle,
                                         onValueChange = { commitCopy(copy.copy(qrSectionTitle = it)) },
-                                        label = { Text("QR সেকশন শিরোনাম") },
+                                        label = { Text("লিংক সেকশন শিরোনাম") },
                                         singleLine = true,
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
@@ -1513,7 +1449,7 @@ fun AdminControlsTab(
                                     OutlinedTextField(
                                         value = copy.qrSectionDesc,
                                         onValueChange = { commitCopy(copy.copy(qrSectionDesc = it)) },
-                                        label = { Text("QR সেকশন বিবরণ") },
+                                        label = { Text("লিংক সেকশন বিবরণ") },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -1709,6 +1645,38 @@ fun AdminControlsTab(
                                         onValueChange = { draft = draft.copy(socialWebsiteUrl = it) },
                                         label = { Text("ওয়েবসাইট লিংক (ঐচ্ছিক)") },
                                         singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    HorizontalDivider()
+                                    Text(
+                                        text = "যোগাযোগ সেকশন (শিরোনাম + লিংক, সোশ্যাল আইকন ছাড়া দেখাবে)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    AdminToggleRow("হোম ও প্রোফাইলে যোগাযোগ সেকশন দেখান", draft.showContactSection) {
+                                        draft = draft.copy(showContactSection = it)
+                                    }
+                                    OutlinedTextField(
+                                        value = draft.contactTitle,
+                                        onValueChange = { draft = draft.copy(contactTitle = it) },
+                                        label = { Text("যোগাযোগ সেকশনের শিরোনাম") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.contactLink,
+                                        onValueChange = { draft = draft.copy(contactLink = it) },
+                                        label = { Text("যোগাযোগ লিংক (ফোন / WhatsApp / পেজ লিংক)") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.contactDescription,
+                                        onValueChange = { draft = draft.copy(contactDescription = it) },
+                                        label = { Text("যোগাযোগ বিবরণ (ঐচ্ছিক)") },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -2154,7 +2122,7 @@ fun AdminControlsTab(
             }
         }
 
-        // 2.5 QR Code & Link Manager (Upload Custom QR / Generate URL QR)
+        // 2.5 Link Manager (QR সরানো হয়েছে — শুধু লিংক)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -2164,12 +2132,12 @@ fun AdminControlsTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "QR কোড ও লিংক ম্যানেজার (${qrLinks.size})",
+                            text = "লিংক ম্যানেজার (${qrLinks.size})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "পেমেন্ট QR, ওয়েবসাইট বা অ্যাপ ইনভাইট QR আপলোড/এডিট করুন",
+                            text = "পেমেন্ট, ওয়েবসাইট বা দরকারি লিংক আপলোড/এডিট করুন",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -2184,13 +2152,13 @@ fun AdminControlsTab(
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("QR যোগ")
+                        Text("লিংক যোগ")
                     }
                 }
                 OutlinedTextField(
                     value = qrSearchQuery,
                     onValueChange = { qrSearchQuery = it },
-                    placeholder = { Text("QR শিরোনাম বা লিংক খুঁজুন...") },
+                    placeholder = { Text("শিরোনাম বা লিংক খুঁজুন...") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (qrSearchQuery.isNotEmpty()) {
@@ -2227,7 +2195,7 @@ fun AdminControlsTab(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (qrLinks.isEmpty()) "এখনো কোনো কাস্টম QR বা লিংক যোগ করা হয়নি" else "কোনো QR খুঁজে পাওয়া যায়নি",
+                        text = if (qrLinks.isEmpty()) "এখনো কোনো লিংক যোগ করা হয়নি" else "কোনো লিংক খুঁজে পাওয়া যায়নি",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(18.dp)
@@ -2238,9 +2206,6 @@ fun AdminControlsTab(
             items(filteredQrLinks, key = { "qr_${it.id}" }) { qr ->
                 val customBmp = remember(qr.customImageBase64) {
                     MediaHelper.decodeBase64ToBitmap(qr.customImageBase64)
-                }
-                val generatedBmp = remember(qr.targetUrl) {
-                    if (qr.targetUrl.isNotBlank()) QrCodeGenerator.generateQrBitmap(qr.targetUrl, 160) else null
                 }
                 val placementLabel = when (qr.placement.lowercase()) {
                     "home" -> "হোম"
@@ -2270,14 +2235,8 @@ fun AdminControlsTab(
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize().padding(4.dp)
                                 )
-                                generatedBmp != null -> Image(
-                                    bitmap = generatedBmp.asImageBitmap(),
-                                    contentDescription = qr.title,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                                )
                                 else -> Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.QrCode2, contentDescription = qr.title, tint = Color.Black)
+                                    Icon(Icons.Rounded.Link, contentDescription = qr.title, tint = Color.Black)
                                 }
                             }
                         }
@@ -2296,7 +2255,7 @@ fun AdminControlsTab(
                             }
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = qr.title.ifBlank { "QR কোড" },
+                                text = qr.title.ifBlank { "দরকারি লিংক" },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -2339,10 +2298,10 @@ fun AdminControlsTab(
                             editingQrLink = qr
                             showQrEditor = true
                         }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "QR এডিট", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Rounded.Edit, contentDescription = "লিংক এডিট", tint = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(onClick = { qrPendingDelete = qr }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "QR ডিলিট", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Rounded.Delete, contentDescription = "লিংক ডিলিট", tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -2693,8 +2652,8 @@ fun AdminControlsTab(
     if (delQr != null) {
         AlertDialog(
             onDismissRequest = { qrPendingDelete = null },
-            title = { Text("QR কোড / লিংক ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
-            text = { Text("\"${delQr.title.ifBlank { "এই QR" }}\" স্থায়ীভাবে মুছে ফেলা হবে।") },
+            title = { Text("লিংক ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
+            text = { Text("\"${delQr.title.ifBlank { "এই লিংক" }}\" স্থায়ীভাবে মুছে ফেলা হবে।") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -2923,7 +2882,7 @@ private fun QrLinkEditorDialog(
                 val b64 = MediaHelper.compressImageToBase64(context, uri)
                 if (b64 != null) {
                     customBase64 = b64
-                    onShowMessage("QR কোডের ছবি আপলোড হয়েছে")
+                    onShowMessage("লিংকের ছবি আপলোড হয়েছে")
                 } else {
                     onShowMessage("ছবি বেশি বড়, অন্য ছবি দিন")
                 }
@@ -2935,7 +2894,7 @@ private fun QrLinkEditorDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (existingItem == null) "নতুন QR কোড ও লিংক যোগ করুন" else "QR কোড ও লিংক এডিট করুন",
+                text = if (existingItem == null) "নতুন লিংক যোগ করুন" else "লিংক এডিট করুন",
                 fontWeight = FontWeight.Bold
             )
         },
@@ -2947,7 +2906,7 @@ private fun QrLinkEditorDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("QR-এর নাম / শিরোনাম *") },
+                    label = { Text("লিংকের নাম / শিরোনাম *") },
                     placeholder = { Text("যেমন: বিকাশ মার্চেন্ট পে / ফেসবুক পেজ") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -2976,9 +2935,6 @@ private fun QrLinkEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val customBmp = remember(customBase64) { MediaHelper.decodeBase64ToBitmap(customBase64) }
-                    val generatedBmp = remember(targetUrl) {
-                        if (targetUrl.isNotBlank()) QrCodeGenerator.generateQrBitmap(targetUrl, 160) else null
-                    }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color.White,
@@ -2988,18 +2944,12 @@ private fun QrLinkEditorDialog(
                         when {
                             customBmp != null -> Image(
                                 bitmap = customBmp.asImageBitmap(),
-                                contentDescription = "QR প্রিভিউ",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize().padding(4.dp)
-                            )
-                            generatedBmp != null -> Image(
-                                bitmap = generatedBmp.asImageBitmap(),
-                                contentDescription = "QR প্রিভিউ",
+                                contentDescription = "লিংকের ছবি",
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize().padding(4.dp)
                             )
                             else -> Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = Color.Black)
+                                Icon(Icons.Rounded.Link, contentDescription = null, tint = Color.Black)
                             }
                         }
                     }
@@ -3014,11 +2964,11 @@ private fun QrLinkEditorDialog(
                         ) {
                             Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("কাস্টম QR ছবি আপলোড")
+                            Text("লিংকের ছবি আপলোড")
                         }
                         if (customBase64 != null) {
                             TextButton(onClick = { customBase64 = null }) {
-                                Text("URL থেকে অটো QR ব্যবহার করুন")
+                                Text("ছবি সরিয়ে ফেলুন")
                             }
                         }
                     }
@@ -3072,7 +3022,7 @@ private fun QrLinkEditorDialog(
             Button(
                 onClick = {
                     if (title.isBlank() && targetUrl.isBlank() && customBase64.isNullOrBlank()) {
-                        onShowMessage("শিরোনাম, লিংক অথবা QR ছবি যুক্ত করুন")
+                        onShowMessage("শিরোনাম, লিংক অথবা ছবি যুক্ত করুন")
                     } else {
                         onSave(
                             title.trim(),

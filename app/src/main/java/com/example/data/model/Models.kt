@@ -524,6 +524,17 @@ data class QrLinkItem(
     }
 }
 
+@Keep
+@IgnoreExtraProperties
+data class StoreNotice(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val message: String = "",
+    val productId: String = "",
+    val catalogScope: String = "public",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
 enum class AppThemePreset(
     val key: String,
     val labelBn: String,
@@ -633,6 +644,7 @@ data class StoreSettings(
     val enableRocket: Boolean = true,
     val rocketNumber: String = PrepaymentWallet.MERCHANT_SEND_MONEY_NUMBER,
     val appDownloadUrl: String = "",
+    val appDriveDownloadUrl: String = "",
     val themePreset: String = AppThemePreset.EMERALD.key,
     val darkThemeMode: String = "system",
     val primaryColorHex: String = AppThemePreset.EMERALD.primaryHex,
@@ -665,11 +677,11 @@ data class StoreSettings(
     val profileDefaultSubtitle: String = "বাজার করুন মেম্বার • ফ্রি হোম ডেলিভারি",
     val profileMenuTitle: String = "মেনু ও সেটিংস",
     val profileNoticeBtnLabel: String = "দোকানের ঘোষণা ও ফ্রি ডেলিভারি নোটিশ",
-    val profileInviteBtnLabel: String = "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)",
+    val profileInviteBtnLabel: String = "বন্ধুদের ইনভাইট করুন",
     val profileDeliveryCardTitle: String = "আমার ডেলিভারি তথ্য",
     val profileDeliveryCardSubtitle: String = "সাইন আপ ছাড়াই এখানে আপনার নাম, মোবাইল ও লোকেশন সংরক্ষণ করুন—অর্ডারের সময় স্বয়ংক্রিয়ভাবে পূরণ হবে।",
     val showProfileNoticeBtn: Boolean = true,
-    val showProfileInviteBtn: Boolean = true,
+    val showProfileInviteBtn: Boolean = false,
     val showProfileUpdateBtn: Boolean = true,
     val deliveryFeeBdt: Double = 0.0,
     val freeDeliveryMinOrderBdt: Double = 0.0,
@@ -694,13 +706,18 @@ data class StoreSettings(
     val showCartDeliveryRuleBanner: Boolean = true,
     val showProfileOrdersSection: Boolean = true,
     val showReferralSection: Boolean = true,
-    val qrCustomTitle: String = "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)",
-    val qrCustomHint: String = "QR কোড স্ক্যান করে সরাসরি বাজার করুন অ্যাপ ডাউনলোড করুন",
+    val qrCustomTitle: String = "বন্ধুদের ইনভাইট করুন",
+    val qrCustomHint: String = "Google Drive লিংক থেকে সরাসরি বাজার করুন অ্যাপ ডাউনলোড করুন",
     val socialFacebookUrl: String = "",
     val socialWhatsAppNumber: String = "",
     val socialYouTubeUrl: String = "",
     val socialWebsiteUrl: String = "",
     val showSocialLinks: Boolean = true,
+    val contactTitle: String = "আমাদের সাথে যোগাযোগ",
+    val contactLink: String = "",
+    val contactDescription: String = "",
+    val showContactSection: Boolean = true,
+    val downloadSectionTitle: String = "অ্যাপ ডাউনলোড করুন",
     val launchPopupEnabled: Boolean = false,
     val launchPopupTitle: String = "",
     val launchPopupMessage: String = "",

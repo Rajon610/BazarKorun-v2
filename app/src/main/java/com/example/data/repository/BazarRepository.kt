@@ -22,6 +22,7 @@ import com.example.data.model.ProductReview
 import com.example.data.model.ProductSortMode
 import com.example.data.model.QrLinkItem
 import com.example.data.model.SenderRole
+import com.example.data.model.StoreNotice
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.resolveReferralCode
@@ -150,6 +151,56 @@ class BazarRepository(
                     throw error
                 }
         )
+    }
+
+    fun observeStoreNotices(): Flow<List<StoreNotice>> = flow {
+        val path = "storeNotices"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("catalogScope", "public")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        StoreNotice::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    logStreamErrorIfAuthenticated(error, OperationType.LIST, path)
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveStoreNotice(
+        title: String,
+        message: String,
+        productId: String = ""
+    ): Result<Unit> {
+        val docPath = "storeNotices"
+        return try {
+            requireUserId()
+            val cleanTitle = title.trim().take(90)
+            val cleanMessage = message.trim().take(300)
+            require(cleanTitle.isNotEmpty() || cleanMessage.isNotEmpty()) { "নোটিশের লেখা দিন" }
+            val noticeId = newCleanId("notice")
+            val docRef = db.collection("storeNotices").document(noticeId)
+            docRef.set(
+                mapOf(
+                    "title" to cleanTitle,
+                    "message" to cleanMessage,
+                    "productId" to productId.trim().take(80),
+                    "catalogScope" to "public",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
     }
 
     fun observeStoreSettings(): Flow<StoreSettings> = flow {
@@ -624,6 +675,7 @@ class BazarRepository(
                         "enableRocket" to defaults.enableRocket,
                         "rocketNumber" to defaults.rocketNumber,
                         "appDownloadUrl" to defaults.appDownloadUrl,
+                        "appDriveDownloadUrl" to defaults.appDriveDownloadUrl,
                         "themePreset" to defaults.themePreset,
                         "darkThemeMode" to defaults.darkThemeMode,
                         "primaryColorHex" to defaults.primaryColorHex,
@@ -692,6 +744,11 @@ class BazarRepository(
                         "socialYouTubeUrl" to defaults.socialYouTubeUrl,
                         "socialWebsiteUrl" to defaults.socialWebsiteUrl,
                         "showSocialLinks" to defaults.showSocialLinks,
+                        "contactTitle" to defaults.contactTitle,
+                        "contactLink" to defaults.contactLink,
+                        "contactDescription" to defaults.contactDescription,
+                        "showContactSection" to defaults.showContactSection,
+                        "downloadSectionTitle" to defaults.downloadSectionTitle,
                         "launchPopupEnabled" to defaults.launchPopupEnabled,
                         "launchPopupTitle" to defaults.launchPopupTitle,
                         "launchPopupMessage" to defaults.launchPopupMessage,
@@ -1802,6 +1859,7 @@ class BazarRepository(
                 "enableRocket" to settings.enableRocket,
                 "rocketNumber" to settings.rocketNumber.trim().take(30).ifEmpty { fallbackNumber },
                 "appDownloadUrl" to settings.appDownloadUrl.trim().take(500),
+                "appDriveDownloadUrl" to settings.appDriveDownloadUrl.trim().take(500),
                 "themePreset" to preset.key,
                 "darkThemeMode" to darkMode,
                 "primaryColorHex" to com.example.data.model.sanitizeHexColor(settings.primaryColorHex, preset.primaryHex),
@@ -1839,7 +1897,7 @@ class BazarRepository(
                 "profileNoticeBtnLabel" to settings.profileNoticeBtnLabel.trim().take(80)
                     .ifEmpty { "দোকানের ঘোষণা ও ফ্রি ডেলিভারি নোটিশ" },
                 "profileInviteBtnLabel" to settings.profileInviteBtnLabel.trim().take(80)
-                    .ifEmpty { "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)" },
+                    .ifEmpty { "বন্ধুদের ইনভাইট করুন" },
                 "profileDeliveryCardTitle" to settings.profileDeliveryCardTitle.trim().take(80)
                     .ifEmpty { "আমার ডেলিভারি তথ্য" },
                 "profileDeliveryCardSubtitle" to settings.profileDeliveryCardSubtitle.trim().take(220)
@@ -1870,13 +1928,18 @@ class BazarRepository(
                 "showCartDeliveryRuleBanner" to settings.showCartDeliveryRuleBanner,
                 "showProfileOrdersSection" to settings.showProfileOrdersSection,
                 "showReferralSection" to settings.showReferralSection,
-                "qrCustomTitle" to settings.qrCustomTitle.trim().take(80).ifEmpty { "বন্ধুদের ইনভাইট করুন (QR ও লিঙ্ক)" },
+                "qrCustomTitle" to settings.qrCustomTitle.trim().take(80).ifEmpty { "বন্ধুদের ইনভাইট করুন" },
                 "qrCustomHint" to settings.qrCustomHint.trim().take(180),
                 "socialFacebookUrl" to settings.socialFacebookUrl.trim().take(300),
                 "socialWhatsAppNumber" to settings.socialWhatsAppNumber.trim().take(30),
                 "socialYouTubeUrl" to settings.socialYouTubeUrl.trim().take(300),
                 "socialWebsiteUrl" to settings.socialWebsiteUrl.trim().take(300),
                 "showSocialLinks" to settings.showSocialLinks,
+                "contactTitle" to settings.contactTitle.trim().take(80).ifEmpty { "আমাদের সাথে যোগাযোগ" },
+                "contactLink" to settings.contactLink.trim().take(300),
+                "contactDescription" to settings.contactDescription.trim().take(300),
+                "showContactSection" to settings.showContactSection,
+                "downloadSectionTitle" to settings.downloadSectionTitle.trim().take(80).ifEmpty { "অ্যাপ ডাউনলোড করুন" },
                 "launchPopupEnabled" to settings.launchPopupEnabled,
                 "launchPopupTitle" to settings.launchPopupTitle.trim().take(100),
                 "launchPopupMessage" to settings.launchPopupMessage.trim().take(400),

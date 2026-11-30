@@ -31,6 +31,7 @@ object LocalCustomerPrefs {
     private const val KEY_ADMIN_ALERTS_ENABLED = "admin_bg_alerts_enabled"
     private const val KEY_LAST_SEEN_ORDER_MS = "admin_last_seen_order_ms"
     private const val KEY_LAST_SEEN_THREAD_MS = "admin_last_seen_thread_ms"
+    private const val KEY_LAST_SEEN_STORE_NOTICE_ID = "last_seen_store_notice_id"
 
     fun isPendingAdminLogin(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -70,6 +71,16 @@ object LocalCustomerPrefs {
     fun setLastSeenThreadMs(context: Context, tsMs: Long) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit { putLong(KEY_LAST_SEEN_THREAD_MS, tsMs) }
+    }
+
+    fun getLastSeenStoreNoticeId(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_LAST_SEEN_STORE_NOTICE_ID, "").orEmpty()
+    }
+
+    fun setLastSeenStoreNoticeId(context: Context, noticeId: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putString(KEY_LAST_SEEN_STORE_NOTICE_ID, noticeId) }
     }
 
     fun load(context: Context): SavedCustomerInfo {

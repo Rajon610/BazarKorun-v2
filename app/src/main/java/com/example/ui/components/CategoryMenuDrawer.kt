@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,11 +25,16 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import com.example.R
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -93,12 +100,12 @@ fun CategoryMenuBarStrip(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 2.dp)
         ) {
+            // মেনু বাটন একপাশে (ডানে) — বাম দিকের শিরোনামে ট্যাপে ড্রয়ার খোলে না
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenDrawer)
                     .defaultMinSize(minHeight = 48.dp)
                     .padding(horizontal = 8.dp)
                     .testTag("menu_bar_categories_button")
@@ -191,6 +198,7 @@ fun CategoryMenuDrawerOverlay(
     products: List<Product>,
     selectedCategoryId: String?,
     allCategoriesLabel: String,
+    brandTitle: String = "বাজার করুন",
     onSelectCategory: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -222,11 +230,11 @@ fun CategoryMenuDrawerOverlay(
             visible = visible,
             enter = slideInHorizontally(
                 animationSpec = tween(260),
-                initialOffsetX = { -it }
+                initialOffsetX = { it }
             ),
             exit = slideOutHorizontally(
                 animationSpec = tween(220),
-                targetOffsetX = { -it }
+                targetOffsetX = { it }
             )
         ) {
             BoxWithConstraints(
@@ -235,7 +243,42 @@ fun CategoryMenuDrawerOverlay(
                     .testTag("category_menu_drawer")
             ) {
                 val drawerWidth = (maxWidth * 0.82f).coerceAtMost(330.dp)
+                // ড্রয়ার ডান পাশে (end): প্রথমে স্ক্রিম, তারপর ডানদিকে ড্রয়ার
                 Row(modifier = Modifier.fillMaxSize()) {
+                    // Left scrim area with prominent Close 'X' button immediately beside drawer edge
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .statusBarsPadding()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss
+                            )
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.35f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(end = 10.dp, top = 12.dp)
+                        ) {
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("category_drawer_close_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "মেনু বন্ধ করুন",
+                                    tint = PureWhite,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shadowElevation = 16.dp,
@@ -255,6 +298,47 @@ fun CategoryMenuDrawerOverlay(
                             .statusBarsPadding()
                             .navigationBarsPadding()
                     ) {
+                        // ড্রয়ার হেডার: উপরে লোগো, লোগোর নিচে ব্র্যান্ডের নাম
+                        item(key = "drawer_brand_header") {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 16.dp, bottom = 12.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.size(72.dp)
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_bazar_korun_logo),
+                                        contentDescription = "বাজার করুন লোগো",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = brandTitle.ifBlank { "বাজার করুন" },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                            )
+                        }
+
                         item(key = "drawer_all_products") {
                             val isAllSelected = selectedCategoryId == null
                             Row(
@@ -561,40 +645,6 @@ fun CategoryMenuDrawerOverlay(
                     }
                 }
 
-                // Right scrim area with prominent Close 'X' button immediately beside drawer edge
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .statusBarsPadding()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onDismiss
-                        )
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.35f),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = 10.dp, top = 12.dp)
-                    ) {
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("category_drawer_close_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "মেনু বন্ধ করুন",
-                                tint = PureWhite,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
                 }
             }
         }

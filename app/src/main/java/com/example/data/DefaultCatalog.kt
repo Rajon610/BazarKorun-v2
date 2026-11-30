@@ -7,7 +7,10 @@ import com.example.data.model.StoreSettings
 
 object DefaultCatalog {
     const val DEFAULT_APP_DOWNLOAD_URL =
-        "https://github.com/bazar-korun/app/releases/latest/download/app-debug.apk"
+        "https://github.com/Rajon610/BazarKorun-v2/releases/latest/download/app-debug.apk"
+
+    const val DEFAULT_APP_DRIVE_DOWNLOAD_URL =
+        "https://drive.google.com/drive/folders/1G25pS7E9bjoI2q0xyZaLbjbC8SBhsFJp?usp=sharing"
 
     fun buildGitHubReleaseDirectUrl(ownerAndRepo: String, apkFileName: String = "app-debug.apk"): String {
         val cleanedRepo = ownerAndRepo
@@ -31,7 +34,8 @@ object DefaultCatalog {
         bkashNumber = "01784636496",
         nagadNumber = "01784636496",
         rocketNumber = "01784636496",
-        appDownloadUrl = DEFAULT_APP_DOWNLOAD_URL
+        appDownloadUrl = DEFAULT_APP_DOWNLOAD_URL,
+        appDriveDownloadUrl = DEFAULT_APP_DRIVE_DOWNLOAD_URL
     )
 
     val offerBanners = listOf(

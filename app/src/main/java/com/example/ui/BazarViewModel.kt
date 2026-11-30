@@ -20,6 +20,7 @@ import com.example.data.model.Product
 import com.example.data.model.ProductReview
 import com.example.data.model.QrLinkItem
 import com.example.data.model.SenderRole
+import com.example.data.model.StoreNotice
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.resolveReferralCode
@@ -210,6 +211,14 @@ class BazarViewModel(
     val qrLinksState: StateFlow<UiState<List<QrLinkItem>>> = repository.observeQrLinks()
         .toUiState { it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val storeNoticesState: StateFlow<UiState<List<StoreNotice>>> = repository.observeStoreNotices()
+        .toUiState { it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val latestStoreNotice: StateFlow<StoreNotice?> = storeNoticesState
+        .map { state -> (state as? UiState.Success)?.data?.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
     val storeSettingsState: StateFlow<UiState<StoreSettings>> = repository.observeStoreSettings()
         .onEach { latestStoreSettings = it }
@@ -470,6 +479,40 @@ class BazarViewModel(
                         }
                         lastCustomerReplyTs = ts
                     }
+                }
+            }
+        }
+    }
+
+    fun observeCustomerStoreNotices(appContext: Context) {
+        viewModelScope.launch {
+            var firstLoad = true
+            storeNoticesState.collect { state ->
+                if (_isAdminMode.value) return@collect
+                if (state !is UiState.Success) return@collect
+                val latest = state.data.firstOrNull() ?: return@collect
+                val lastSeenId = LocalCustomerPrefs.getLastSeenStoreNoticeId(appContext)
+                if (firstLoad) {
+                    firstLoad = false
+                    LocalCustomerPrefs.setLastSeenStoreNoticeId(appContext, latest.id)
+                    return@collect
+                }
+                if (latest.id.isNotBlank() && latest.id != lastSeenId) {
+                    LocalCustomerPrefs.setLastSeenStoreNoticeId(appContext, latest.id)
+                    val body = latest.message.ifBlank { latest.title }
+                    _customerAlertBanner.value = InAppAlertBanner(
+                        id = "notice_${latest.id}",
+                        title = latest.title.ifBlank { "দোকানের নতুন নোটিশ" },
+                        body = body,
+                        threadId = null
+                    )
+                    NotificationHelper.showNotification(
+                        context = appContext,
+                        title = latest.title.ifBlank { "বাজার করুন নোটিশ" },
+                        body = body,
+                        notificationId = ("notice_" + latest.id).hashCode(),
+                        playImmediateSound = true
+                    )
                 }
             }
         }
@@ -853,6 +896,8 @@ class BazarViewModel(
     ) {
         viewModelScope.launch {
             _isBusy.value = true
+            val oldPrice = (productsState.value as? UiState.Success)?.data
+                ?.firstOrNull { it.id == existingProductId }?.pricePerBaseUnit
             val res = repository.saveProduct(
                 existingProductId = existingProductId,
                 name = name,
@@ -885,6 +930,23 @@ class BazarViewModel(
             )
             _isBusy.value = false
             res.onSuccess {
+                val notice = if (existingProductId.isNullOrBlank()) {
+                    "নতুন পণ্য এসেছে" to "$name এখন বাজার করুনে পাওয়া যাচ্ছে"
+                } else if (oldPrice != null && oldPrice != pricePerBaseUnit) {
+                    "দাম পরিবর্তন: $name" to
+                        "এখন দাম ৳${pricePerBaseUnit.toInt()} (আগে ৳${oldPrice.toInt()})"
+                } else {
+                    null
+                }
+                if (notice != null) {
+                    runCatching {
+                        repository.saveStoreNotice(
+                            title = notice.first,
+                            message = notice.second,
+                            productId = existingProductId.orEmpty()
+                        )
+                    }
+                }
                 emitSnackbar(if (existingProductId == null) "নতুন সবজি যোগ হয়েছে" else "সবজির তথ্য আপডেট হয়েছে")
                 onDone()
             }.onFailure {
