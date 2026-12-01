@@ -304,6 +304,7 @@ fun BazarAppRoot(auth: FirebaseAuth? = null) {
                 key(user.uid) {
                     AuthenticatedBazarShell(
                         user = user,
+                        credentialManager = credentialManager,
                         cartController = cartController,
                         initialStoreSettings = cachedStoreSettings,
                         onStoreSettingsCached = { cachedStoreSettings = it },
@@ -518,6 +519,7 @@ private fun GuestBazarShell(
 @Composable
 private fun AuthenticatedBazarShell(
     user: FirebaseUser,
+    credentialManager: CredentialManager,
     cartController: CartController,
     initialStoreSettings: StoreSettings,
     onStoreSettingsCached: (StoreSettings) -> Unit,
