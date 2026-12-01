@@ -459,6 +459,8 @@ private fun GuestBazarShell(
         onPlaceOrder = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
         onCancelOrder = {},
         onSaveProfile = { _, _, _, _ -> },
+        onSavePersonalInfo = { _, _, _, _, _ -> },
+        onDeleteAccount = {},
         onToggleAdminMode = {},
         onSelectAdminSubTab = {},
         onSeedDefaultCatalog = {},
@@ -743,6 +745,23 @@ private fun AuthenticatedBazarShell(
         },
         onCancelOrder = { orderId -> viewModel.updateOrderStatus(orderId, OrderStatus.CANCELLED) },
         onSaveProfile = { name, phone, area, addr -> viewModel.saveProfile(name, phone, area, addr) },
+        onSavePersonalInfo = { name, phone, gender, dateOfBirth, photoBase64 ->
+            viewModel.saveProfile(
+                name, phone,
+                area = savedCustomerInfo.deliveryArea,
+                addressNote = savedCustomerInfo.addressNote,
+                gender = gender,
+                dateOfBirth = dateOfBirth,
+                photoBase64 = photoBase64
+            )
+        },
+        onDeleteAccount = {
+            viewModel.deleteCustomerAccount { ok, _ ->
+                if (ok) {
+                    signOutUser(credentialManager, scope)
+                }
+            }
+        },
         onToggleAdminMode = { viewModel.setAdminMode(it) },
         onSelectAdminSubTab = { adminSubTab = it },
         onSeedDefaultCatalog = { viewModel.seedDefaultCatalog() },
@@ -954,6 +973,8 @@ private fun BazarScaffoldShell(
     onPlaceOrder: (String, String, com.example.data.model.DeliveryArea?, String, Double?, Double?, String, String, String, String, String, String) -> Unit,
     onCancelOrder: (String) -> Unit,
     onSaveProfile: (String, String, com.example.data.model.DeliveryArea?, String) -> Unit,
+    onSavePersonalInfo: (String, String, String, String, String?) -> Unit,
+    onDeleteAccount: () -> Unit,
     onToggleAdminMode: (Boolean) -> Unit,
     onSelectAdminSubTab: (AdminSubTab) -> Unit,
     onSeedDefaultCatalog: () -> Unit,
@@ -1494,28 +1515,13 @@ private fun BazarScaffoldShell(
                             // Personal Info page (items 2–3): save name/phone/
                             // gender/DOB/photo; keep the saved delivery area
                             // and address (edited separately in Address Book).
-                            onSavePersonalInfo = { name, phone, gender, dateOfBirth, photoBase64 ->
-                                viewModel.saveProfile(
-                                    name, phone,
-                                    area = savedCustomerInfo.deliveryArea,
-                                    addressNote = savedCustomerInfo.addressNote,
-                                    gender = gender,
-                                    dateOfBirth = dateOfBirth,
-                                    photoBase64 = photoBase64
-                                )
-                            },
+                            onSavePersonalInfo = onSavePersonalInfo,
                             // Delete Account (item 2): remove the Firestore
                             // customer doc + Firebase user, then sign out
                             // locally so the guest screen shows. If the
                             // delete needs a recent login, the ViewModel
                             // shows the error and nothing is signed out.
-                            onDeleteAccount = {
-                                viewModel.deleteCustomerAccount { ok, _ ->
-                                    if (ok) {
-                                        signOutUser(credentialManager, scope)
-                                    }
-                                }
-                            },
+                            onDeleteAccount = onDeleteAccount,
                             onOpenMessages = { currentTab = AppTab.MESSAGES },
                             onOpenCartOrders = { currentTab = AppTab.CART },
                             onRedeemReferralCode = onRedeemReferralCode,

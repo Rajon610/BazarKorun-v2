@@ -171,7 +171,7 @@ object EnglishNameGenerator {
         'ত' to "t", 'থ' to "th", 'দ' to "d", 'ধ' to "dh", 'ন' to "n",
         'প' to "p", 'ফ' to "ph", 'ব' to "b", 'ভ' to "bh", 'ম' to "m",
         'য' to "y", 'র' to "r", 'ল' to "l", 'শ' to "sh", 'ষ' to "sh",
-        'স' to "s", 'হ' to "h", 'ড়' to "r", 'ঢ়' to "rh", 'য়' to "y",
+        'স' to "s", 'হ' to "h",
         'ৎ' to "t"
     )
 
@@ -198,7 +198,7 @@ object EnglishNameGenerator {
             when {
                 vowels.containsKey(ch) -> out.append(vowels[ch])
                 consonants.containsKey(ch) -> {
-                    val base = consonants[ch]!!
+                    var base = consonants[ch]!!
                     // Look ahead: vowel sign, ya-phala, ra-phala, hasant, anusvara...
                     var j = i + 1
                     var suffix = ""
@@ -206,6 +206,16 @@ object EnglishNameGenerator {
                     while (j < word.length) {
                         val next = word[j]
                         when {
+                            next == '়' -> {
+                                // Nukta: ড় -> r, ঢ় -> rh, য় -> y
+                                // (base consonant + nukta is one sound).
+                                when (ch) {
+                                    'ড' -> base = "r"
+                                    'ঢ' -> base = "rh"
+                                    'য' -> base = "y"
+                                }
+                                dropInherentA = true; j++
+                            }
                             next == '্' -> { dropInherentA = true; j++ }
                             vowelSigns.containsKey(next) -> { suffix += vowelSigns[next]!!; dropInherentA = true; j++ }
                             next == 'য' && j > 0 && word[j - 1] == '্' -> { suffix += "y"; j++ }

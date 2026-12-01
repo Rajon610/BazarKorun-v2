@@ -210,11 +210,11 @@ class BazarViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val qrLinksState: StateFlow<UiState<List<QrLinkItem>>> = repository.observeQrLinks()
-        .toUiState { it }
+        .toUiState(transform = { it })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     val storeNoticesState: StateFlow<UiState<List<StoreNotice>>> = repository.observeStoreNotices()
-        .toUiState { it }
+        .toUiState(transform = { it })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     val latestStoreNotice: StateFlow<StoreNotice?> = storeNoticesState
@@ -248,15 +248,15 @@ class BazarViewModel(
     }
 
     val userProfileState: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
-        .toUiState { it }
+        .toUiState(transform = { it })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val productReviewsState: StateFlow<UiState<List<ProductReview>>> = repository.observeProductReviews()
-        .toUiState { it }
+        .toUiState(transform = { it })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     val appReviewsState: StateFlow<UiState<List<AppReview>>> = repository.observeAppReviews()
-        .toUiState { it }
+        .toUiState(transform = { it })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     val myReferralCountState: StateFlow<Int> = userProfileState
@@ -268,38 +268,38 @@ class BazarViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), 0)
 
     val myOrdersState: StateFlow<UiState<List<Order>>> = repository.observeMyOrders(currentUserId)
-        .toUiState { it }
+        .toUiState(transform = { it })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val myThreadState: StateFlow<UiState<ChatThread?>> = repository.observeMyThread(currentUserId)
-        .toUiState { it }
+        .toUiState(transform = { it })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val adminOrdersState: StateFlow<UiState<List<Order>>> = _isAdmin
         .flatMapLatest { admin ->
             if (!admin) flowOf(UiState.Success(emptyList()))
-            else repository.observeAllOrders().toUiState { it }
+            else repository.observeAllOrders().toUiState(transform = { it })
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val adminThreadsState: StateFlow<UiState<List<ChatThread>>> = _isAdmin
         .flatMapLatest { admin ->
             if (!admin) flowOf(UiState.Success(emptyList()))
-            else repository.observeAllThreads().toUiState { it }
+            else repository.observeAllThreads().toUiState(transform = { it })
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val adminUsersState: StateFlow<UiState<List<UserProfile>>> = _isAdmin
         .flatMapLatest { admin ->
             if (!admin) flowOf(UiState.Success(emptyList()))
-            else repository.observeAllUsers().toUiState { it }
+            else repository.observeAllUsers().toUiState(transform = { it })
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val adminRecordsState: StateFlow<UiState<List<AdminRecord>>> = _isAdmin
         .flatMapLatest { admin ->
             if (!admin) flowOf(UiState.Success(emptyList()))
-            else repository.observeAdmins().toUiState { it }
+            else repository.observeAdmins().toUiState(transform = { it })
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
@@ -308,10 +308,10 @@ class BazarViewModel(
             if (adminMode) {
                 _selectedAdminThreadId.flatMapLatest { threadId ->
                     if (threadId.isNullOrBlank()) flowOf(UiState.Success(emptyList()))
-                    else repository.observeMessages(threadId).toUiState { it }
+                    else repository.observeMessages(threadId).toUiState(transform = { it })
                 }
             } else {
-                repository.observeMessages(currentUserId).toUiState { it }
+                repository.observeMessages(currentUserId).toUiState(transform = { it })
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)

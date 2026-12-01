@@ -829,7 +829,6 @@ private fun RecentDailySalesChartCard(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DashboardOrderDetailDialog(
     order: Order,
