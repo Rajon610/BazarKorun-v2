@@ -95,29 +95,61 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val googleIdOption = GetGoogleIdOption.Builder()
+    // Silent session restore: first try only accounts already authorized
+    // for this app, then (when the device has no authorized account, e.g.
+    // the user signed in through the browser OAuth flow) any Google
+    // account on the device. A failure here never signs anyone out — the
+    // user simply stays on the guest screen until they sign in again.
+    scope.launch {
+        val token = tryRestoreGoogleIdToken(context, credentialManager, clientId)
+        if (token == null) {
+            onUnauthenticated()
+            return@launch
+        }
+        runCatching {
+            Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+        }.onSuccess { onAuthSuccess() }.onFailure { onUnauthenticated() }
+    }
+}
+
+/**
+ * Returns a Google ID token that can restore the Firebase session, or
+ * null when no usable credential exists. Never throws for credential
+ * problems: a missing credential is not an error, just "not signed in".
+ */
+private suspend fun tryRestoreGoogleIdToken(
+    context: Context,
+    credentialManager: CredentialManager,
+    clientId: String
+): String? {
+    val filtered = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
         .setAutoSelectEnabled(true)
         .build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
+    val unfiltered = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(clientId)
+        .setAutoSelectEnabled(true)
         .build()
-
-    scope.launch {
+    for (option in listOf(filtered, unfiltered)) {
         try {
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(option)
+                .build()
             val cred = credentialManager.getCredential(context, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
-            } else {
-                onUnauthenticated()
+                return GoogleIdTokenCredential.createFrom(cred.data).idToken
             }
+            return null
+        } catch (_: NoCredentialException) {
+            // No credential for this filter — try the next one.
+            continue
         } catch (_: Exception) {
-            onUnauthenticated()
+            return null
         }
     }
+    return null
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -334,6 +366,14 @@ fun normalizeBdPhoneNumber(raw: String): String {
     }
 }
 
+/**
+ * Signs the user out. Call ONLY from an explicit user action: the profile
+ * "Sign Out" button (after confirmation) or switching to a different
+ * account. NEVER call this from an error handler — a Firestore permission
+ * error, a failed snapshot listener or a failed sign-in attempt must never
+ * log the user out. Firebase Auth persistence keeps the session across
+ * restarts; only the user's own sign-out ends it.
+ */
 fun signOutUser(
     credentialManager: CredentialManager,
     scope: CoroutineScope,

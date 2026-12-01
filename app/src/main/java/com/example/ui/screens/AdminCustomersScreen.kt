@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.Order
 import com.example.data.model.UserProfile
 import com.example.data.model.resolveReferralCode
+import com.example.ui.components.FullScreenEditPage
 import com.example.ui.components.PremiumCategoryChip
 import com.example.ui.components.PremiumEmptyState
 import com.example.ui.components.PremiumSearchField
@@ -87,6 +90,7 @@ fun AdminCustomersTab(
     var query by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("all") }
     var showAddCustomerDialog by remember { mutableStateOf(false) }
+    var selectedCustomerDetail by remember { mutableStateOf<UserProfile?>(null) }
     var editingCustomer by remember { mutableStateOf<UserProfile?>(null) }
     var deletingCustomer by remember { mutableStateOf<UserProfile?>(null) }
 
@@ -220,193 +224,92 @@ fun AdminCustomersTab(
         } else {
             items(filteredUsers, key = { it.userId.ifBlank { it.id } }) { user ->
                 val uid = user.userId.ifBlank { user.id }
-                val totalOrders = orderCountByUser[uid] ?: 0
-                val signedUpDate = remember(user.createdAt) {
-                    user.createdAt?.toDate()?.let { date ->
-                        SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(date)
-                    } ?: "সদ্য যুক্ত"
-                }
-
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clickable { selectedCustomerDetail = user }
                         .testTag("admin_customer_card_$uid")
                 ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(14.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer)
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                            ) {
-                                Text(
-                                    text = user.name.take(1).ifBlank { "গ" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = user.name.ifBlank { "নামহীন গ্রাহক" },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "যুক্ত: $signedUpDate",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.secondaryContainer
-                                ) {
-                                    Text(
-                                        text = "$totalOrders অর্ডার",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = if (user.seenByAdmin) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.tertiaryContainer
-                                    }
-                                ) {
-                                    Text(
-                                        text = if (user.seenByAdmin) "Seen" else "নতুন",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (user.seenByAdmin) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onTertiaryContainer
-                                        },
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        if (user.email.isNotBlank()) {
-                            CustomerInfoLine(
-                                icon = Icons.Rounded.Email,
-                                text = user.email
+                            Text(
+                                text = user.name.take(1).ifBlank { "গ" },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-
-                        CustomerInfoLine(
-                            icon = Icons.Rounded.Phone,
-                            text = user.phone.ifBlank { "মোবাইল নাম্বার যুক্ত করা হয়নি" },
-                            muted = user.phone.isBlank()
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = user.name.ifBlank { "নামহীন গ্রাহক" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
-
-                        val fullAddress = listOf(user.addressNote, user.deliveryArea)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" • ")
-                        CustomerInfoLine(
-                            icon = Icons.Rounded.LocationOn,
-                            text = fullAddress.ifBlank { "ঠিকানা যুক্ত করা হয়নি" },
-                            muted = fullAddress.isBlank()
+                        Text(
+                            text = user.phone.ifBlank { "—" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-
-                        val myCode = resolveReferralCode(uid, user.referralCode)
-                        val refCount = maxOf(user.referralCount.toInt(), referralCountByCode[myCode] ?: 0)
-                        val refSummary = buildString {
-                            append("রেফার কোড: $myCode")
-                            if (refCount > 0) append(" • $refCount জন জয়েন করেছে")
-                            if (user.referredByCode.isNotBlank()) append(" • রেফার্ড: ${user.referredByCode}")
-                        }
-                        CustomerInfoLine(
-                            icon = Icons.Rounded.CardGiftcard,
-                            text = refSummary,
-                            muted = refCount == 0 && user.referredByCode.isBlank()
-                        )
-
-                        if (uid.isNotBlank()) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                        if (!user.seenByAdmin) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.tertiaryContainer
                             ) {
-                                OutlinedButton(
-                                    onClick = { onOpenCustomerThread(uid) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("admin_message_customer_$uid")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Chat,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("মেসেজ", maxLines = 1)
-                                }
-
-                                IconButton(
-                                    onClick = { onMarkCustomerSeen(uid, !user.seenByAdmin) },
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .testTag("admin_seen_customer_$uid")
-                                ) {
-                                    Icon(
-                                        imageVector = if (user.seenByAdmin) Icons.Rounded.DoneAll else Icons.Rounded.MarkEmailUnread,
-                                        contentDescription = if (user.seenByAdmin) "Unseen করুন" else "Seen মার্ক করুন",
-                                        tint = if (user.seenByAdmin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = { editingCustomer = user },
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .testTag("admin_edit_customer_$uid")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = "গ্রাহকের তথ্য এডিট",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = { deletingCustomer = user },
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .testTag("admin_delete_customer_$uid")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Delete,
-                                        contentDescription = "গ্রাহক ডিলিট",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
+                                Text(
+                                    text = "নতুন",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
                             }
                         }
+                        // সারিতেই চোখে পড়ে এমন এডিট + ডিলিট (#৩৭)।
+                        IconButton(
+                            onClick = { editingCustomer = user },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "এডিট",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { deletingCustomer = user },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "ডিলিট",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "বিস্তারিত দেখুন",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -420,11 +323,25 @@ fun AdminCustomersTab(
         var newArea by remember { mutableStateOf("") }
         var newAddress by remember { mutableStateOf("") }
 
-        AlertDialog(
-            onDismissRequest = { showAddCustomerDialog = false },
-            title = { Text("নতুন গ্রাহক যোগ করুন", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+        FullScreenEditPage(
+            title = "নতুন গ্রাহক যোগ করুন",
+            onBack = { showAddCustomerDialog = false },
+            saveLabel = "যোগ করুন",
+            saveEnabled = !isBusy && newName.trim().isNotEmpty() && newPhone.trim().isNotEmpty(),
+            isBusy = isBusy,
+            onSave = {
+                onCreateCustomer(
+                    newName.trim(),
+                    newPhone.trim(),
+                    newEmail.trim(),
+                    newArea.trim(),
+                    newAddress.trim()
+                ) {
+                    showAddCustomerDialog = false
+                }
+            }
+        ) {
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
@@ -466,30 +383,7 @@ fun AdminCustomersTab(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onCreateCustomer(
-                            newName.trim(),
-                            newPhone.trim(),
-                            newEmail.trim(),
-                            newArea.trim(),
-                            newAddress.trim()
-                        ) {
-                            showAddCustomerDialog = false
-                        }
-                    },
-                    enabled = !isBusy && newName.trim().isNotEmpty() && newPhone.trim().isNotEmpty()
-                ) {
-                    Text("যোগ করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddCustomerDialog = false }) { Text("বাতিল") }
-            }
-        )
+        }
     }
 
     val customerToEdit = editingCustomer
@@ -501,11 +395,18 @@ fun AdminCustomersTab(
         var editArea by remember(uid) { mutableStateOf(customerToEdit.deliveryArea) }
         var editAddress by remember(uid) { mutableStateOf(customerToEdit.addressNote) }
 
-        AlertDialog(
-            onDismissRequest = { editingCustomer = null },
-            title = { Text("গ্রাহকের তথ্য এডিট করুন", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+        FullScreenEditPage(
+            title = "গ্রাহকের তথ্য এডিট করুন",
+            onBack = { editingCustomer = null },
+            saveLabel = "আপডেট করুন",
+            saveEnabled = !isBusy,
+            isBusy = isBusy,
+            onSave = {
+                onUpdateCustomer(uid, editName.trim(), editPhone.trim(), editEmail.trim(), editAddress.trim(), editArea.trim())
+                editingCustomer = null
+            }
+        ) {
                     OutlinedTextField(
                         value = editName,
                         onValueChange = { editName = it },
@@ -547,23 +448,7 @@ fun AdminCustomersTab(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onUpdateCustomer(uid, editName.trim(), editPhone.trim(), editEmail.trim(), editAddress.trim(), editArea.trim())
-                        editingCustomer = null
-                    },
-                    enabled = !isBusy
-                ) {
-                    Text("আপডেট করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingCustomer = null }) { Text("বাতিল") }
-            }
-        )
+        }
     }
 
     val customerToDelete = deletingCustomer
@@ -593,6 +478,108 @@ fun AdminCustomersTab(
                 TextButton(onClick = { deletingCustomer = null }) { Text("বাতিল") }
             }
         )
+    }
+
+    val detailUser = selectedCustomerDetail
+    if (detailUser != null) {
+        val uid = detailUser.userId.ifBlank { detailUser.id }
+        val totalOrders = orderCountByUser[uid] ?: 0
+        val signedUpDate = detailUser.createdAt?.toDate()?.let { date ->
+            SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(date)
+        } ?: "সদ্য যুক্ত"
+        val fullAddress = listOf(detailUser.addressNote, detailUser.deliveryArea)
+            .filter { it.isNotBlank() }
+            .joinToString(" • ")
+        val myCode = resolveReferralCode(uid, detailUser.referralCode)
+        val refCount = maxOf(detailUser.referralCount.toInt(), referralCountByCode[myCode] ?: 0)
+        val refSummary = buildString {
+            append("রেফার কোড: $myCode")
+            if (refCount > 0) append(" • $refCount জন জয়েন করেছে")
+            if (detailUser.referredByCode.isNotBlank()) append(" • রেফার্ড: ${detailUser.referredByCode}")
+        }
+        // বিস্তারিত পেজ (#৩১) — পপ-আপ নয়, আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+        FullScreenEditPage(
+            title = detailUser.name.ifBlank { "নামহীন গ্রাহক" },
+            onBack = { selectedCustomerDetail = null },
+            saveLabel = "এডিট করুন",
+            cancelLabel = "বন্ধ করুন",
+            saveEnabled = !isBusy,
+            onSave = {
+                selectedCustomerDetail = null
+                editingCustomer = detailUser
+            }
+        ) {
+                    Text(
+                        text = "যুক্ত: $signedUpDate • $totalOrders অর্ডার • ${if (detailUser.seenByAdmin) "Seen" else "নতুন"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (detailUser.email.isNotBlank()) {
+                        CustomerInfoLine(icon = Icons.Rounded.Email, text = detailUser.email)
+                    }
+                    CustomerInfoLine(
+                        icon = Icons.Rounded.Phone,
+                        text = detailUser.phone.ifBlank { "মোবাইল নাম্বার যুক্ত করা হয়নি" },
+                        muted = detailUser.phone.isBlank()
+                    )
+                    CustomerInfoLine(
+                        icon = Icons.Rounded.LocationOn,
+                        text = fullAddress.ifBlank { "ঠিকানা যুক্ত করা হয়নি" },
+                        muted = fullAddress.isBlank()
+                    )
+                    CustomerInfoLine(
+                        icon = Icons.Rounded.CardGiftcard,
+                        text = refSummary,
+                        muted = refCount == 0 && detailUser.referredByCode.isBlank()
+                    )
+                    if (uid.isNotBlank()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    selectedCustomerDetail = null
+                                    onOpenCustomerThread(uid)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Chat,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("মেসেজ", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onMarkCustomerSeen(uid, !detailUser.seenByAdmin) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (detailUser.seenByAdmin) Icons.Rounded.DoneAll else Icons.Rounded.MarkEmailUnread,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (detailUser.seenByAdmin) "Unseen" else "Seen", maxLines = 1)
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                selectedCustomerDetail = null
+                                deletingCustomer = detailUser
+                            }
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("গ্রাহক ডিলিট করুন", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+        }
     }
 }
 

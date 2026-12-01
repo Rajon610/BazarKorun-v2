@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,14 +68,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,10 +106,12 @@ import com.example.data.model.Product
 import com.example.data.model.ProductReview
 import com.example.data.model.ProductSortMode
 import com.example.data.model.QrLinkItem
+import com.example.data.model.StoreNotice
 import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.repository.BazarRepository
 import com.example.ui.components.ApkShaFingerprintCard
+import com.example.ui.components.FullScreenEditPage
 import com.example.ui.components.drawableResForKey
 import com.example.ui.theme.parseHexColorOrNull
 import com.example.util.AppSectionCopy
@@ -122,6 +122,8 @@ import com.example.util.SduiSection
 import com.example.util.SduiSectionType
 import com.example.util.SectionCopyCodec
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -135,6 +137,7 @@ fun AdminControlsTab(
     adminRecords: List<AdminRecord>,
     productReviews: List<ProductReview> = emptyList(),
     appReviews: List<AppReview> = emptyList(),
+    storeNotices: List<StoreNotice> = emptyList(),
     isBusy: Boolean,
     onSaveStoreSettings: (StoreSettings) -> Unit,
     onSaveBanner: (
@@ -151,6 +154,9 @@ fun AdminControlsTab(
         onDone: () -> Unit
     ) -> Unit,
     onDeleteBanner: (String) -> Unit,
+    onSaveStoreNotice: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
+    onUpdateStoreNotice: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onDeleteStoreNotice: (String) -> Unit = {},
     onSaveQrLink: (
         existingQrId: String?,
         title: String,
@@ -196,8 +202,12 @@ fun AdminControlsTab(
         )
     }
 
-    var expandPaymentSection by remember { mutableStateOf(true) }
-    var expandThemeSection by remember { mutableStateOf(true) }
+    // কন্ট্রোল প্যানেল সিঙ্গেল লাইনে (#১৭) — সব গ্রুপ শুরুতে ভাঁজ করা থাকবে;
+    // সারিতে ট্যাপ করলে ভিতরের এডিটর খুলবে। কোনো কন্ট্রোল বাদ দেওয়া হয়নি।
+    var expandStoreInfoSection by remember { mutableStateOf(false) }
+    var expandPaymentSection by remember { mutableStateOf(false) }
+    var expandDiscountSection by remember { mutableStateOf(false) }
+    var expandThemeSection by remember { mutableStateOf(false) }
     var expandProfileSection by remember { mutableStateOf(false) }
     var expandUiTextSection by remember { mutableStateOf(false) }
     var expandSduiSection by remember { mutableStateOf(false) }
@@ -214,6 +224,13 @@ fun AdminControlsTab(
     var editingQrLink by remember { mutableStateOf<QrLinkItem?>(null) }
     var showQrEditor by remember { mutableStateOf(false) }
     var qrPendingDelete by remember { mutableStateOf<QrLinkItem?>(null) }
+    // ব্যানার / নোটিশ / রিভিউ ডিলিটে কনফার্মেশন (#৩৭)।
+    var bannerPendingDelete by remember { mutableStateOf<OfferBanner?>(null) }
+    var noticeSearchQuery by remember { mutableStateOf("") }
+    var editingNotice by remember { mutableStateOf<StoreNotice?>(null) }
+    var showNoticeEditor by remember { mutableStateOf(false) }
+    var noticePendingDelete by remember { mutableStateOf<StoreNotice?>(null) }
+    var reviewPendingDelete by remember { mutableStateOf<Pair<String, String>?>(null) }
     var reviewSearchQuery by remember { mutableStateOf("") }
     var reviewTypeFilter by remember { mutableStateOf("all") }
 
@@ -306,94 +323,140 @@ fun AdminControlsTab(
                         )
                     }
 
-                    OutlinedTextField(
-                        value = draft.shopOpenLabel,
-                        onValueChange = { draft = draft.copy(shopOpenLabel = it) },
-                        label = { Text("সার্ভিস চালু থাকার লেখা (স্ট্যাটাস)") },
-                        placeholder = { Text("ডেলিভারি সার্ভিস চালু আছে") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = draft.announcementText,
-                        onValueChange = { draft = draft.copy(announcementText = it) },
-                        label = { Text("গ্রাহক নোটিশ বার্তা") },
-                        leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // App Download Links: GitHub Release (আপডেট) + Google Drive (ডাউনলোড বাটন)
+                    // স্ট্যাটাসের লেখা, নোটিশ ও ডাউনলোড লিংক (#১৭) — এক লাইনের
+                    // সারি; ট্যাপ করলে ভিতরের এডিটর খুলবে।
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(12.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandStoreInfoSection = !expandStoreInfoSection }
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Campaign,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "স্ট্যাটাসের লেখা, নোটিশ ও ডাউনলোড লিংক",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Icon(
-                                    imageVector = Icons.Rounded.Link,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "অ্যাপ ডাউনলোড লিংক (GitHub + Google Drive)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
+                                    imageVector = if (expandStoreInfoSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = "স্ট্যাটাস ও লিংক",
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
-                            Text(
-                                text = "এক-ট্যাপ আপডেটের পপ-আপ GitHub Release লিংক ব্যবহার করে; প্রোফাইল/হোমের ডাউনলোড বাটন Google Drive লিংক ব্যবহার করে।",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            OutlinedTextField(
-                                value = draft.appDownloadUrl,
-                                onValueChange = { draft = draft.copy(appDownloadUrl = it) },
-                                label = { Text("GitHub Release ডিরেক্ট APK লিংক (আপডেটের জন্য)") },
-                                leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("admin_github_release_url_input")
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    draft = draft.copy(appDownloadUrl = DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL)
-                                    onShowMessage("ডিফল্ট GitHub Release লিংক বসানো হয়েছে")
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("ডিফল্ট GitHub লিংক ব্যবহার করুন")
-                            }
-                            OutlinedTextField(
-                                value = draft.appDriveDownloadUrl,
-                                onValueChange = { draft = draft.copy(appDriveDownloadUrl = it) },
-                                label = { Text("Google Drive ডাউনলোড লিংক (ডাউনলোড বাটনের জন্য)") },
-                                leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("admin_drive_download_url_input")
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    draft = draft.copy(appDriveDownloadUrl = DefaultCatalog.DEFAULT_APP_DRIVE_DOWNLOAD_URL)
-                                    onShowMessage("ডিফল্ট Google Drive লিংক বসানো হয়েছে")
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("ডিফল্ট Drive লিংক ব্যবহার করুন")
+                            AnimatedVisibility(visible = expandStoreInfoSection) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(top = 8.dp)
+                                ) {
+                                OutlinedTextField(
+                                    value = draft.shopOpenLabel,
+                                    onValueChange = { draft = draft.copy(shopOpenLabel = it) },
+                                    label = { Text("সার্ভিস চালু থাকার লেখা (স্ট্যাটাস)") },
+                                    placeholder = { Text("ডেলিভারি সার্ভিস চালু আছে") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                OutlinedTextField(
+                                    value = draft.announcementText,
+                                    onValueChange = { draft = draft.copy(announcementText = it) },
+                                    label = { Text("গ্রাহক নোটিশ বার্তা") },
+                                    leadingIcon = { Icon(Icons.Rounded.Campaign, contentDescription = null) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                // App Download Links: GitHub Release (আপডেট) + Google Drive (ডাউনলোড বাটন)
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(12.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Link,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "অ্যাপ ডাউনলোড লিংক (GitHub + Google Drive)",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Text(
+                                            text = "এক-ট্যাপ আপডেটের পপ-আপ GitHub Release লিংক ব্যবহার করে; প্রোফাইল/হোমের ডাউনলোড বাটন Google Drive লিংক ব্যবহার করে।",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.appDownloadUrl,
+                                            onValueChange = { draft = draft.copy(appDownloadUrl = it) },
+                                            label = { Text("GitHub Release ডিরেক্ট APK লিংক (আপডেটের জন্য)") },
+                                            leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("admin_github_release_url_input")
+                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                draft = draft.copy(appDownloadUrl = DefaultCatalog.DEFAULT_APP_DOWNLOAD_URL)
+                                                onShowMessage("ডিফল্ট GitHub Release লিংক বসানো হয়েছে")
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text("ডিফল্ট GitHub লিংক ব্যবহার করুন")
+                                        }
+                                        OutlinedTextField(
+                                            value = draft.appDriveDownloadUrl,
+                                            onValueChange = { draft = draft.copy(appDriveDownloadUrl = it) },
+                                            label = { Text("Google Drive ডাউনলোড লিংক (ডাউনলোড বাটনের জন্য)") },
+                                            leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("admin_drive_download_url_input")
+                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                draft = draft.copy(appDriveDownloadUrl = DefaultCatalog.DEFAULT_APP_DRIVE_DOWNLOAD_URL)
+                                                onShowMessage("ডিফল্ট Google Drive লিংক বসানো হয়েছে")
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text("ডিফল্ট Drive লিংক ব্যবহার করুন")
+                                        }
+                                    }
+                                }
+                                }
                             }
                         }
                     }
@@ -409,7 +472,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandPaymentSection = !expandPaymentSection }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
@@ -507,6 +573,127 @@ fun AdminControlsTab(
                         }
                     }
 
+                    // ছাড় নিয়ন্ত্রণ (#২১-ঘ) — অ্যাডমিন চালু/বন্ধ ও টাকার অঙ্ক বদলাতে পারবেন।
+                    // প্রতি ৳৫০০-এর একক অর্ডারে ৳১০ ছাড় (একক অর্ডারের নিয়ম, #২১-গ)।
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandDiscountSection = !expandDiscountSection }
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalOffer,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "ছাড় নিয়ন্ত্রণ",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(onClick = { expandDiscountSection = !expandDiscountSection }) {
+                                    Icon(
+                                        imageVector = if (expandDiscountSection) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = "ছাড় অপশন"
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(visible = expandDiscountSection) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("ছাড় চালু আছে", style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                text = "প্রতি ${draft.discountBlockBdt} টাকার একক অর্ডারে ${draft.discountAmountBdt} টাকা ছাড়",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = draft.discountEnabled,
+                                            onCheckedChange = { next ->
+                                                val updated = draft.copy(discountEnabled = next)
+                                                draft = updated
+                                                onSaveStoreSettings(updated)
+                                            },
+                                            modifier = Modifier.testTag("admin_discount_enabled_switch")
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = draft.discountBlockBdt.toString(),
+                                            onValueChange = { text ->
+                                                text.toLongOrNull()?.let { v ->
+                                                    draft = draft.copy(discountBlockBdt = v)
+                                                }
+                                            },
+                                            label = { Text("ছাড়ের ধাপ (টাকা)") },
+                                            placeholder = { Text("৫০০") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.discountAmountBdt.toString(),
+                                            onValueChange = { text ->
+                                                text.toLongOrNull()?.let { v ->
+                                                    draft = draft.copy(discountAmountBdt = v)
+                                                }
+                                            },
+                                            label = { Text("ছাড়ের পরিমাণ (টাকা)") },
+                                            placeholder = { Text("১০") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Text(
+                                        text = "উদাহরণ: ধাপ ৫০০ ও পরিমাণ ১০ হলে ৫০০ টাকার অর্ডারে ১০ টাকা, ১০০০ টাকায় ২০ টাকা ছাড়।",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Button(
+                                        onClick = {
+                                            val clamped = draft.copy(
+                                                discountBlockBdt = draft.discountBlockBdt.coerceIn(100L, 100000L),
+                                                discountAmountBdt = draft.discountAmountBdt.coerceIn(0L, 100000L)
+                                            )
+                                            draft = clamped
+                                            onSaveStoreSettings(clamped)
+                                            onShowMessage("ছাড়ের নিয়ম সেভ হয়েছে")
+                                        },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("ছাড়ের নিয়ম সেভ করুন")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Dynamic Theme & Colors Control Section
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -518,7 +705,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandThemeSection = !expandThemeSection }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
@@ -669,7 +859,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandProfileSection = !expandProfileSection }
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -834,7 +1027,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandUiTextSection = !expandUiTextSection }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
@@ -1086,7 +1282,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandSduiSection = !expandSduiSection }
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1263,7 +1462,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandSectionCopyEditor = !expandSectionCopyEditor }
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1480,7 +1682,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandDeliverySection = !expandDeliverySection }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
@@ -1587,7 +1792,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandSocialSection = !expandSocialSection }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
@@ -1696,7 +1904,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandPopupSection = !expandPopupSection }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
@@ -1803,7 +2014,10 @@ fun AdminControlsTab(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandUpdateSection = !expandUpdateSection }
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
@@ -1891,7 +2105,17 @@ fun AdminControlsTab(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("বাধ্যতামূলক আপডেট (Force Update)", style = MaterialTheme.typography.bodyMedium)
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("আপডেট নোটিশ দেখান", style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                "গ্রাহক চাইলে ক্রস (×) চেপে পরে আপডেট করতে পারবে — আপডেট কখনো বাধ্যতামূলক নয়, অ্যাপ ব্যবহার বন্ধ হবে না।",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                         Switch(
                                             checked = draft.forceUpdate,
                                             onCheckedChange = { draft = draft.copy(forceUpdate = it) }
@@ -2115,8 +2339,147 @@ fun AdminControlsTab(
                     }) {
                         Icon(Icons.Rounded.Edit, contentDescription = "এডিট", tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = { onDeleteBanner(banner.id) }) {
+                    IconButton(onClick = { bannerPendingDelete = banner }) {
                         Icon(Icons.Rounded.Delete, contentDescription = "ডিলিট", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
+        // 2.4 স্টোর নোটিশ ম্যানেজার (#৩৭) — গ্রাহকের হোমে দেখানো নোটিশ
+        // যোগ / এডিট / ডিলিট। রুলসে নোটিশের update নিষিদ্ধ, তাই এডিট =
+        // নতুন নোটিশ বানিয়ে পুরনোটা ডিলিট (ViewModel-এ)।
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "স্টোর নোটিশ (${storeNotices.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "গ্রাহকের হোম স্ক্রিনে দেখানো নোটিশ যোগ, এডিট ও ডিলিট করুন",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            editingNotice = null
+                            showNoticeEditor = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("admin_add_notice_button")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("নোটিশ যোগ")
+                    }
+                }
+                OutlinedTextField(
+                    value = noticeSearchQuery,
+                    onValueChange = { noticeSearchQuery = it },
+                    placeholder = { Text("নোটিশ খুঁজুন...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (noticeSearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { noticeSearchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "মুছুন")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_notices_search")
+                )
+            }
+        }
+
+        val filteredNotices = storeNotices.filter {
+            val clean = noticeSearchQuery.trim().lowercase()
+            clean.isEmpty() ||
+                it.title.lowercase().contains(clean) ||
+                it.message.lowercase().contains(clean)
+        }
+        if (filteredNotices.isEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (storeNotices.isEmpty()) "এখনো কোনো নোটিশ যোগ করা হয়নি" else "কোনো নোটিশ খুঁজে পাওয়া যায়নি",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+        } else {
+            items(filteredNotices, key = { it.id }) { notice ->
+                val noticeDate = remember(notice.createdAt) {
+                    notice.createdAt?.toDate()?.let { date ->
+                        SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(date)
+                    } ?: ""
+                }
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Campaign,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = notice.title.ifBlank { "নোটিশ" },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (notice.message.isNotBlank()) {
+                                Text(
+                                    text = notice.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (noticeDate.isNotBlank()) {
+                                Text(
+                                    text = noticeDate,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        IconButton(onClick = {
+                            editingNotice = notice
+                            showNoticeEditor = true
+                        }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "এডিট", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = { noticePendingDelete = notice }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "ডিলিট", tint = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -2521,7 +2884,7 @@ fun AdminControlsTab(
                                             )
                                         }
                                     }
-                                    IconButton(onClick = { onDeleteAppReview(rev.id) }) {
+                                    IconButton(onClick = { reviewPendingDelete = "app" to rev.id }) {
                                         Icon(Icons.Rounded.Delete, contentDescription = "অ্যাপ রিভিউ ডিলিট", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
@@ -2572,7 +2935,7 @@ fun AdminControlsTab(
                                             )
                                         }
                                     }
-                                    IconButton(onClick = { onDeleteProductReview(rev.id) }) {
+                                    IconButton(onClick = { reviewPendingDelete = "product" to rev.id }) {
                                         Icon(Icons.Rounded.Delete, contentDescription = "পণ্য রিভিউ ডিলিট", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
@@ -2671,6 +3034,130 @@ fun AdminControlsTab(
         )
     }
 
+    // ব্যানার ডিলিটে সবসময় কনফার্মেশন (#৩৭)।
+    val bannerToDelete = bannerPendingDelete
+    if (bannerToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { bannerPendingDelete = null },
+            title = { Text("ব্যানার ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
+            text = { Text("\"${bannerToDelete.title.ifBlank { "এই ব্যানার" }}\" স্থায়ীভাবে মুছে ফেলা হবে।") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteBanner(bannerToDelete.id)
+                        bannerPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("ডিলিট")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bannerPendingDelete = null }) { Text("বাতিল") }
+            }
+        )
+    }
+
+    // নোটিশ ডিলিটে সবসময় কনফার্মেশন (#৩৭)।
+    val noticeToDelete = noticePendingDelete
+    if (noticeToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { noticePendingDelete = null },
+            title = { Text("নোটিশ ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
+            text = { Text("\"${noticeToDelete.title.ifBlank { "এই নোটিশ" }}\" স্থায়ীভাবে মুছে ফেলা হবে।") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteStoreNotice(noticeToDelete.id)
+                        noticePendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("ডিলিট")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { noticePendingDelete = null }) { Text("বাতিল") }
+            }
+        )
+    }
+
+    // রিভিউ ডিলিটে সবসময় কনফার্মেশন (#৩৭)।
+    val revPendingDel = reviewPendingDelete
+    if (revPendingDel != null) {
+        AlertDialog(
+            onDismissRequest = { reviewPendingDelete = null },
+            title = { Text("রিভিউ ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
+            text = { Text("এই রিভিউটি স্থায়ীভাবে মুছে ফেলা হবে।") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (revPendingDel.first == "app") onDeleteAppReview(revPendingDel.second)
+                        else onDeleteProductReview(revPendingDel.second)
+                        reviewPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("ডিলিট")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { reviewPendingDelete = null }) { Text("বাতিল") }
+            }
+        )
+    }
+
+    // নোটিশ অ্যাড / এডিট (#৩৭) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ (#৩১)।
+    if (showNoticeEditor) {
+        val targetNotice = editingNotice
+        var noticeTitle by remember(targetNotice?.id) { mutableStateOf(targetNotice?.title ?: "") }
+        var noticeMessage by remember(targetNotice?.id) { mutableStateOf(targetNotice?.message ?: "") }
+
+        FullScreenEditPage(
+            title = if (targetNotice == null) "নতুন নোটিশ যোগ করুন" else "নোটিশ এডিট করুন",
+            onBack = {
+                showNoticeEditor = false
+                editingNotice = null
+            },
+            saveLabel = if (targetNotice == null) "যোগ করুন" else "আপডেট করুন",
+            saveEnabled = !isBusy && (noticeTitle.trim().isNotEmpty() || noticeMessage.trim().isNotEmpty()),
+            isBusy = isBusy,
+            onSave = {
+                if (targetNotice == null) {
+                    onSaveStoreNotice(noticeTitle.trim(), noticeMessage.trim()) {
+                        showNoticeEditor = false
+                    }
+                } else {
+                    onUpdateStoreNotice(targetNotice.id, noticeTitle.trim(), noticeMessage.trim()) {
+                        showNoticeEditor = false
+                        editingNotice = null
+                    }
+                }
+            }
+        ) {
+            OutlinedTextField(
+                value = noticeTitle,
+                onValueChange = { noticeTitle = it },
+                label = { Text("নোটিশের শিরোনাম") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = noticeMessage,
+                onValueChange = { noticeMessage = it },
+                label = { Text("নোটিশের বার্তা") },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "এই নোটিশ গ্রাহকের হোম স্ক্রিনে দেখাবে।",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
     if (showBannerEditor) {
         BannerEditorSheet(
             existingBanner = editingBanner,
@@ -2718,14 +3205,27 @@ private fun SduiSectionEditorDialog(
     var actionType by remember(section.id) { mutableStateOf(section.actionType) }
     var actionTarget by remember(section.id) { mutableStateOf(section.actionTarget) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("সেকশনের লেখা এডিট (${section.type.labelBn})", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
+    // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = "সেকশনের লেখা এডিট (${section.type.labelBn})",
+        onBack = onDismiss,
+        saveLabel = "সেভ",
+        onSave = {
+            onSave(
+                section.copy(
+                    title = title.trim(),
+                    headline = headline.trim(),
+                    subtitle = subtitle.trim(),
+                    description = description.trim(),
+                    badgeText = badgeText.trim(),
+                    ctaText = ctaText.trim(),
+                    accentHex = accentHex.trim(),
+                    actionType = actionType,
+                    actionTarget = actionTarget.trim()
+                )
+            )
+        }
+    ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -2816,33 +3316,7 @@ private fun SduiSectionEditorDialog(
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSave(
-                        section.copy(
-                            title = title.trim(),
-                            headline = headline.trim(),
-                            subtitle = subtitle.trim(),
-                            description = description.trim(),
-                            badgeText = badgeText.trim(),
-                            ctaText = ctaText.trim(),
-                            accentHex = accentHex.trim(),
-                            actionType = actionType,
-                            actionTarget = actionTarget.trim()
-                        )
-                    )
-                }
-            ) {
-                Text("সেভ")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
-        }
-    )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2890,19 +3364,29 @@ private fun QrLinkEditorDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = if (existingItem == null) "নতুন লিংক যোগ করুন" else "লিংক এডিট করুন",
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
+    // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = if (existingItem == null) "নতুন লিংক যোগ করুন" else "লিংক এডিট করুন",
+        onBack = onDismiss,
+        saveLabel = "সংরক্ষণ করুন",
+        saveEnabled = !isBusy,
+        isBusy = isBusy,
+        onSave = {
+            if (title.isBlank() && targetUrl.isBlank() && customBase64.isNullOrBlank()) {
+                onShowMessage("শিরোনাম, লিংক অথবা ছবি যুক্ত করুন")
+            } else {
+                onSave(
+                    title.trim(),
+                    description.trim(),
+                    targetUrl.trim(),
+                    customBase64,
+                    placement,
+                    active,
+                    orderText.toLongOrNull() ?: defaultOrder
+                )
+            }
+        }
+    ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -3016,34 +3500,7 @@ private fun QrLinkEditorDialog(
                         Switch(checked = active, onCheckedChange = { active = it })
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (title.isBlank() && targetUrl.isBlank() && customBase64.isNullOrBlank()) {
-                        onShowMessage("শিরোনাম, লিংক অথবা ছবি যুক্ত করুন")
-                    } else {
-                        onSave(
-                            title.trim(),
-                            description.trim(),
-                            targetUrl.trim(),
-                            customBase64,
-                            placement,
-                            active,
-                            orderText.toLongOrNull() ?: defaultOrder
-                        )
-                    }
-                },
-                enabled = !isBusy
-            ) {
-                Text("সংরক্ষণ করুন")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
-        }
-    )
+    }
 }
 
 @Composable
@@ -3094,10 +3551,8 @@ private fun BannerEditorSheet(
     ) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var title by remember { mutableStateOf(existingBanner?.title ?: "") }
     var subtitle by remember { mutableStateOf(existingBanner?.subtitle ?: "") }
@@ -3125,20 +3580,78 @@ private fun BannerEditorSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp)
-        ) {
+    // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = if (existingBanner == null) "নতুন অফার স্লাইড যোগ করুন" else "অফার স্লাইড এডিট করুন",
+        onBack = onDismiss,
+        saveLabel = "ব্যানার সংরক্ষণ করুন",
+        saveEnabled = !isBusy,
+        isBusy = isBusy,
+        onSave = {
+            if (title.isBlank() || subtitle.isBlank()) {
+                onShowMessage("অফারের শিরোনাম ও বিবরণ লিখুন")
+            } else {
+                onSave(
+                    title,
+                    subtitle,
+                    badgeText,
+                    imageKey,
+                    customBase64,
+                    linkedProductId,
+                    accentKey,
+                    active,
+                    orderText.toLongOrNull() ?: defaultOrder
+                )
+            }
+        }
+    ) {
+            // পণ্য থেকে ব্যানার বানান (#৩৫) — আপলোড করা পণ্য বেছে নিলে তার
+            // নাম ও ছবি ব্যানারে বসে যাবে; অথবা নিচে নতুন করে বানান।
+            var productSearch by remember { mutableStateOf("") }
+            Text("আপলোড করা পণ্য থেকে বেছে নিন", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                text = if (existingBanner == null) "নতুন অফার স্লাইড যোগ করুন" else "অফার স্লাইড এডিট করুন",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                text = "পণ্য বেছে নিলে তার নাম ও ছবি ব্যানারে বসে যাবে — অথবা নিচের ঘরগুলো নিজে পূরণ করে নতুন ব্যানার বানান।",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            OutlinedTextField(
+                value = productSearch,
+                onValueChange = { productSearch = it },
+                label = { Text("পণ্যের নাম লিখে খুঁজুন") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            val bannerProductMatches = remember(productSearch, products) {
+                val q = productSearch.trim().lowercase()
+                if (q.isBlank()) products.take(8) else products.filter {
+                    it.name.lowercase().contains(q) || it.nameEn.lowercase().contains(q)
+                }.take(10)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                bannerProductMatches.forEach { prod ->
+                    FilterChip(
+                        selected = linkedProductId == prod.id,
+                        onClick = {
+                            linkedProductId = prod.id
+                            title = prod.name
+                            if (prod.headline.isNotBlank()) subtitle = prod.headline
+                            imageKey = prod.imageKey
+                            customBase64 = prod.customImageBase64
+                            onShowMessage("“${prod.name}” থেকে ব্যানার বানানো হচ্ছে")
+                        },
+                        label = { Text(prod.name) }
+                    )
+                }
+            }
+            if (bannerProductMatches.isEmpty()) {
+                Text(
+                    text = "কোনো পণ্য মিলল না — নিচে নতুন করে বানান।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
@@ -3225,33 +3738,6 @@ private fun BannerEditorSheet(
                 Text("হোম পেজে প্রদর্শন করুন", style = MaterialTheme.typography.titleMedium)
                 Switch(checked = active, onCheckedChange = { active = it })
             }
-
-            Button(
-                onClick = {
-                    if (title.isBlank() || subtitle.isBlank()) {
-                        onShowMessage("অফারের শিরোনাম ও বিবরণ লিখুন")
-                    } else {
-                        onSave(
-                            title,
-                            subtitle,
-                            badgeText,
-                            imageKey,
-                            customBase64,
-                            linkedProductId,
-                            accentKey,
-                            active,
-                            orderText.toLongOrNull() ?: defaultOrder
-                        )
-                    }
-                },
-                enabled = !isBusy,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) {
-                Text("ব্যানার সংরক্ষণ করুন", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -3316,14 +3802,31 @@ private fun SduiPromoCardDialog(
     var actionType by remember { mutableStateOf(SduiActionType.NONE) }
     var actionTarget by remember { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("নতুন SDUI প্রোমো কার্ড", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
+    // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = "নতুন SDUI প্রোমো কার্ড",
+        onBack = onDismiss,
+        saveLabel = "যোগ করুন",
+        saveEnabled = title.isNotBlank() || subtitle.isNotBlank(),
+        onSave = {
+            if (title.isNotBlank() || subtitle.isNotBlank()) {
+                onAdd(
+                    SduiSection(
+                        id = "promo_${System.currentTimeMillis()}",
+                        type = SduiSectionType.PROMO_CARD,
+                        visible = true,
+                        title = title.trim(),
+                        subtitle = subtitle.trim(),
+                        badgeText = badgeText.trim(),
+                        ctaText = ctaText.trim(),
+                        accentHex = accentHex.trim(),
+                        actionType = actionType,
+                        actionTarget = actionTarget.trim()
+                    )
+                )
+            }
+        }
+    ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -3401,36 +3904,6 @@ private fun SduiPromoCardDialog(
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (title.isNotBlank() || subtitle.isNotBlank()) {
-                        onAdd(
-                            SduiSection(
-                                id = "promo_${System.currentTimeMillis()}",
-                                type = SduiSectionType.PROMO_CARD,
-                                visible = true,
-                                title = title.trim(),
-                                subtitle = subtitle.trim(),
-                                badgeText = badgeText.trim(),
-                                ctaText = ctaText.trim(),
-                                accentHex = accentHex.trim(),
-                                actionType = actionType,
-                                actionTarget = actionTarget.trim()
-                            )
-                        )
-                    }
-                },
-                enabled = title.isNotBlank() || subtitle.isNotBlank()
-            ) {
-                Text("যোগ করুন")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
-        }
-    )
+    }
 }
 

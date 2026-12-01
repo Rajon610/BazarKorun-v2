@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -27,16 +28,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
@@ -44,11 +47,9 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -104,10 +105,13 @@ import com.example.data.model.StoreSettings
 import com.example.data.model.UserProfile
 import com.example.data.model.formatTaka
 import com.example.data.model.normalizeCustomerPhoneDigits
+import com.example.ui.components.FullScreenEditPage
+import com.example.ui.components.PremiumQuantityStepper
 import com.example.ui.components.ProductThumbnail
 import com.example.util.AppSectionCopy
 import com.example.util.CapturedLocation
 import com.example.util.LocationHelper
+import com.example.util.LoyaltyDiscount
 import com.example.util.MediaHelper
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -193,6 +197,13 @@ fun CartCheckoutScreen(
         PrepaymentWallet.entries.filter { storeSettings.isWalletEnabled(it) }
     }
     var isPrepayment by remember { mutableStateOf(!storeSettings.enableCod && enabledWallets.isNotEmpty()) }
+    // সেন্ড মানি মাধ্যমগুলো এক বাটনের ভিতরে (#২৮) — ট্যাপ করলে খুলবে।
+    var sendMoneyExpanded by remember {
+        mutableStateOf(!storeSettings.enableCod && enabledWallets.isNotEmpty())
+    }
+    LaunchedEffect(isPrepayment) {
+        if (isPrepayment) sendMoneyExpanded = true
+    }
     var selectedWallet by remember {
         mutableStateOf(enabledWallets.firstOrNull() ?: PrepaymentWallet.BKASH)
     }
@@ -321,6 +332,34 @@ fun CartCheckoutScreen(
         storeSettings.calculateDeliveryFee(totalAmount.toDouble()).roundToInt()
     }
     val grandTotal = totalAmount + deliveryFee
+
+    // ছাড় (#২১-গ — চূড়ান্ত নিয়ম): শুধু এই একক অর্ডারের মোটের উপর —
+    // প্রতি discountBlockBdt টাকায় discountAmountBdt টাকা ছাড়।
+    // আগের অর্ডারের মোট আর গোনা হয় না, তাই myOrders লোডের উপর নির্ভর নেই।
+    // এই ছাড়ের কথা কার্ট/চেকআউট ছাড়া আর কোথাও দেখানো হয় না।
+    val loyaltyDiscount = remember(grandTotal, storeSettings) {
+        if (cartItems.isNotEmpty()) {
+            LoyaltyDiscount.discountForOrder(
+                grandTotal.toDouble(),
+                enabled = storeSettings.discountEnabled,
+                blockBdt = storeSettings.discountBlockBdt,
+                amountBdt = storeSettings.discountAmountBdt
+            )
+        } else 0
+    }
+    // পরের মাইলফলক পর্যন্ত বাকি টাকা ও তখনকার ছাড় — শুধু এই অর্ডারের হিসাবে।
+    val loyaltyNudge = remember(grandTotal, storeSettings) {
+        if (cartItems.isNotEmpty()) {
+            LoyaltyDiscount.nextMilestone(
+                grandTotal.toDouble(),
+                enabled = storeSettings.discountEnabled,
+                blockBdt = storeSettings.discountBlockBdt,
+                amountBdt = storeSettings.discountAmountBdt
+            )
+        } else null
+    }
+    // ছাড়ের পর আসল পরিশোধযোগ্য মোট।
+    val payableTotal = (grandTotal - loyaltyDiscount).coerceAtLeast(0)
     val deliveryChargeLabel = remember(totalAmount, storeSettings) {
         storeSettings.resolveDeliveryChargeText(totalAmount.toDouble())
     }
@@ -331,8 +370,8 @@ fun CartCheckoutScreen(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier.fillMaxSize()
     ) {
         item {
@@ -372,7 +411,7 @@ fun CartCheckoutScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(28.dp)
+                            .padding(20.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ShoppingCart,
@@ -394,6 +433,14 @@ fun CartCheckoutScreen(
                 }
             }
         } else {
+            // ধাপ ১ — আপনার পণ্য (#২৪): নম্বরযুক্ত শিরোনামে গোছানো।
+            item {
+                CartStepHeader(
+                    step = "১",
+                    title = "আপনার পণ্য",
+                    subtitle = "${cartItems.size} টি পণ্য • পরিমাণ বদলাতে স্টেপার ব্যবহার করুন"
+                )
+            }
             items(cartItems, key = { it.product.id }) { item ->
                 Card(
                     shape = RoundedCornerShape(18.dp),
@@ -402,25 +449,27 @@ fun CartCheckoutScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.padding(10.dp)
                     ) {
                         ProductThumbnail(
                             imageKey = item.product.imageKey,
                             customImageBase64 = item.product.customImageBase64,
                             contentDescription = item.product.name,
                             modifier = Modifier
-                                .size(68.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(56.dp)
+                                .clip(RoundedCornerShape(12.dp))
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = item.product.name,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${item.formattedQuantity} • ${item.product.minQuantityBadge()}",
+                                text = item.product.minQuantityBadge(),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -450,32 +499,43 @@ fun CartCheckoutScreen(
                                 }
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { onDecrement(item.product.id) },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Rounded.Remove, contentDescription = "কমান")
-                            }
-                            IconButton(
-                                onClick = { onIncrement(item.product.id) },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = "বাড়ান")
-                            }
+                        // কমপ্যাক্ট পরিমাণ স্টেপার (− পরিমাণ +) ও বাদ দেওয়ার বোতাম —
+                        // তিনটি আলাদা বোতাম ছড়ানো নয়, এক জায়গায় গোছানো (#২৪)।
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             IconButton(
                                 onClick = { onRemove(item.product.id) },
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("cart_remove_${item.product.id}")
                             ) {
                                 Icon(
                                     Icons.Rounded.DeleteOutline,
                                     contentDescription = "বাদ দিন",
-                                    tint = MaterialTheme.colorScheme.error
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
+                            PremiumQuantityStepper(
+                                quantityText = item.formattedQuantity,
+                                onIncrement = { onIncrement(item.product.id) },
+                                onDecrement = { onDecrement(item.product.id) },
+                                modifier = Modifier.width(120.dp)
+                            )
                         }
                     }
                 }
+            }
+
+            // ধাপ ২ — বিলের হিসাব (#২৪)।
+            item {
+                CartStepHeader(
+                    step = "২",
+                    title = "বিলের হিসাব",
+                    subtitle = "পণ্যের মূল্য, ডেলিভারি চার্জ ও ছাড়"
+                )
             }
 
             // Bill Summary
@@ -486,8 +546,8 @@ fun CartCheckoutScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(12.dp)
                     ) {
                         if (deliveryRuleBanner != null) {
                             Surface(
@@ -582,6 +642,45 @@ fun CartCheckoutScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                        // ছাড় (#২১-গ) — শুধু এই রানিং অর্ডারেই দেখাবে।
+                        if (loyaltyDiscount > 0) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = LoyaltyDiscount.discountLabel(
+                                        storeSettings.discountBlockBdt,
+                                        storeSettings.discountAmountBdt
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "−${formatTaka(loyaltyDiscount)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        if (loyaltyNudge != null) {
+                            val (remainingAmount, nextDiscount) = loyaltyNudge
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "আর মাত্র ${formatTaka(remainingAmount)} টাকার প্রোডাক্ট অর্ডার করলেই আপনি ৳$nextDiscount ছাড় পাবেন",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
                         HorizontalDivider()
                         Row(
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -593,7 +692,7 @@ fun CartCheckoutScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                formatTaka(grandTotal),
+                                formatTaka(payableTotal),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
@@ -601,6 +700,15 @@ fun CartCheckoutScreen(
                         }
                     }
                 }
+            }
+
+            // ধাপ ৩ — ডেলিভারি তথ্য (#২৪): শিরোনাম কার্ডের বাইরে, ধাপের আকারে।
+            item {
+                CartStepHeader(
+                    step = "৩",
+                    title = "ডেলিভারি তথ্য",
+                    subtitle = "নাম, মোবাইল, ঠিকানা ও লোকেশন"
+                )
             }
 
             // Direct Checkout Form
@@ -611,14 +719,9 @@ fun CartCheckoutScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(12.dp)
                     ) {
-                        Text(
-                            text = "ডেলিভারি তথ্য",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
                         OutlinedTextField(
                             value = name,
                             onValueChange = { name = it; formError = null },
@@ -716,7 +819,7 @@ fun CartCheckoutScreen(
                                                     fontWeight = FontWeight.SemiBold
                                                 )
                                                 Text(
-                                                    text = "সহজে ডেলিভারি পেতে লোকেশন দিন",
+                                                    text = "লোকেশন দিলে ডেলিভারি কর্মী আপনার ঠিকানা সহজে খুঁজে পাবে",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -817,6 +920,9 @@ fun CartCheckoutScreen(
                             }
                         }
 
+                        // ডেলিভারি তথ্য ও পেমেন্ট — দুটো আলাদা অংশ বোঝাতে বিভাজক (#২৪)।
+                        HorizontalDivider()
+
                         // Payment Method Selection: COD (Default) + bKash / Nagad / Rocket Prepayment with dedicated numbers
                         Surface(
                             shape = RoundedCornerShape(18.dp),
@@ -908,13 +1014,79 @@ fun CartCheckoutScreen(
                                         }
                                     }
 
+                                    // সেন্ড মানি মাধ্যমগুলো এক বাটনের ভিতরে (#২৮) —
+                                    // ট্যাপ করলে ভিতরে বিকাশ / নগদ / রকেট দেখাবে।
                                     if (enabledWallets.isNotEmpty()) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                        val sendMoneySelected = isPrepayment
+                                        Surface(
+                                            onClick = {
+                                                sendMoneyExpanded = !sendMoneyExpanded
+                                                formError = null
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (sendMoneySelected) {
+                                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surface
+                                            },
+                                            border = BorderStroke(
+                                                if (sendMoneySelected) 1.5.dp else 1.dp,
+                                                if (sendMoneySelected) MaterialTheme.colorScheme.secondary
+                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("payment_send_money_button")
                                         ) {
-                                            enabledWallets.forEach { wallet ->
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "সেন্ড মানি (বিকাশ / নগদ / রকেট)",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (sendMoneySelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    Text(
+                                                        text = if (sendMoneySelected) {
+                                                            "${selectedWallet.labelBn} বেছে নেওয়া হয়েছে — ${storeSettings.numberForWallet(selectedWallet)}"
+                                                        } else {
+                                                            "ট্যাপ করে পেমেন্ট মাধ্যম বেছে নিন"
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                if (sendMoneySelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.secondary
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                }
+                                                Icon(
+                                                    imageVector = if (sendMoneyExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                    contentDescription = if (sendMoneyExpanded) "বন্ধ করুন" else "খুলুন",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        AnimatedVisibility(visible = sendMoneyExpanded) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    enabledWallets.forEach { wallet ->
                                                 val walletSelected = isPrepayment && selectedWallet == wallet
                                                 val walletNumber = storeSettings.numberForWallet(wallet)
                                                 Surface(
@@ -955,6 +1127,8 @@ fun CartCheckoutScreen(
                                                         )
                                                     }
                                                 }
+                                            }
+                                        }
                                             }
                                         }
                                     }
@@ -1014,7 +1188,7 @@ fun CartCheckoutScreen(
                                                 }
                                                 HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
                                 Text(
-                                    text = "আপনার ${selectedWallet.labelBn} অ্যাপ থেকে $sendMoneyNumber নাম্বারে মোট ${formatTaka(grandTotal)} সেন্ড মানি (Send Money) করে নিচে প্রেরক নাম্বার ও TrxID দিন।",
+                                    text = "আপনার ${selectedWallet.labelBn} অ্যাপ থেকে $sendMoneyNumber নাম্বারে মোট ${formatTaka(payableTotal)} সেন্ড মানি (Send Money) করে নিচে প্রেরক নাম্বার ও TrxID দিন।",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -1242,9 +1416,9 @@ fun CartCheckoutScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = if (isPrepayment) {
-                                        "প্রিপেমেন্ট অর্ডার কনফার্ম (${formatTaka(grandTotal)})"
+                                        "প্রিপেমেন্ট অর্ডার কনফার্ম (${formatTaka(payableTotal)})"
                                     } else {
-                                        "অর্ডার কনফার্ম করুন (${formatTaka(grandTotal)})"
+                                        "অর্ডার কনফার্ম করুন (${formatTaka(payableTotal)})"
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
@@ -1438,12 +1612,28 @@ private fun DeliveredOrderReviewDialog(
     var comment by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.RateReview, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-        title = { Text("ডেলিভারি হওয়া পণ্যের রিভিউ", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // রিভিউ প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = "ডেলিভারি হওয়া পণ্যের রিভিউ",
+        onBack = onDismiss,
+        saveLabel = "রিভিউ জমা দিন",
+        cancelLabel = "বন্ধ করুন",
+        saveEnabled = lineItems.isNotEmpty() && !isSubmitting,
+        isBusy = isSubmitting,
+        onSave = {
+            val target = selectedItem
+            val cleanName = reviewerName.trim()
+            if (target == null || cleanName.isEmpty()) {
+                onShowMessage("পণ্য ও আপনার নাম দিন")
+            } else {
+                isSubmitting = true
+                onSubmit(target.first, target.second, cleanName, rating, comment.trim()) {
+                    isSubmitting = false
+                    onDismiss()
+                }
+            }
+        }
+    ) {
                 if (lineItems.isEmpty()) {
                     Text("এই অর্ডারে রিভিউ দেওয়ার মতো পণ্য পাওয়া যায়নি।")
                 } else {
@@ -1498,36 +1688,52 @@ private fun DeliveredOrderReviewDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
-        },
-        confirmButton = {
-            if (lineItems.isNotEmpty()) {
-                Button(
-                    onClick = {
-                        val target = selectedItem
-                        val cleanName = reviewerName.trim()
-                        if (target == null || cleanName.isEmpty()) {
-                            onShowMessage("পণ্য ও আপনার নাম দিন")
-                        } else {
-                            isSubmitting = true
-                            onSubmit(target.first, target.second, cleanName, rating, comment.trim()) {
-                                isSubmitting = false
-                                onDismiss()
-                            }
-                        }
-                    },
-                    enabled = !isSubmitting
-                ) {
-                    if (isSubmitting) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                    } else {
-                        Text("রিভিউ জমা দিন")
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বন্ধ করুন") }
+    }
+}
+
+/**
+ * কার্ট/চেকআউটের ধাপের শিরোনাম (#২৪) — নম্বরযুক্ত বৃত্ত + শিরোনাম,
+ * যাতে কার্টের অংশগুলো (পণ্য → বিল → ডেলিভারি → পেমেন্ট) গোছানো লাগে।
+ */
+@Composable
+private fun CartStepHeader(
+    step: String,
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+        ) {
+            Text(
+                text = step,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.Bold
+            )
         }
-    )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }

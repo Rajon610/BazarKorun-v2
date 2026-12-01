@@ -58,6 +58,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -449,7 +450,7 @@ private fun GuestBazarShell(
         onRemoveCart = { cartController.remove(it) },
         onAddCartProduct = {
             cartController.addProduct(it)
-            scope.launch { snackbarHostState.showSnackbar("${it.name} কার্টে যোগ হয়েছে") }
+            scope.launch { snackbarHostState.showSnackbar("${it.name} কার্টে যোগ করা হয়েছে") }
         },
         onSetCartQuantity = { prod, qty ->
             cartController.setProductQuantity(prod, qty)
@@ -461,11 +462,11 @@ private fun GuestBazarShell(
         onToggleAdminMode = {},
         onSelectAdminSubTab = {},
         onSeedDefaultCatalog = {},
-        onAddCategory = { _, _, _, _, _ -> },
-        onUpdateCategory = { _, _, _, _, _ -> },
+        onAddCategory = { _, _, _, _, _, _ -> },
+        onUpdateCategory = { _, _, _, _, _, _ -> },
         onReorderCategory = { _, _ -> },
         onDeleteCategory = {},
-        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        onSaveProduct = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
         onReorderProduct = { _, _ -> },
         onDeleteProduct = {},
         onUpdateOrderStatus = { _, _ -> },
@@ -653,6 +654,7 @@ private fun AuthenticatedBazarShell(
     val alertBanner by viewModel.alertBanner.collectAsStateWithLifecycle()
     val customerAlertBanner by viewModel.customerAlertBanner.collectAsStateWithLifecycle()
     val latestStoreNotice by viewModel.latestStoreNotice.collectAsStateWithLifecycle()
+    val storeNoticesState by viewModel.storeNoticesState.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val cartItems by cartController.cartItems.collectAsStateWithLifecycle()
 
@@ -671,6 +673,7 @@ private fun AuthenticatedBazarShell(
     val adminRecords = (adminRecordsState as? UiState.Success)?.data ?: emptyList()
     val adminThreads = (adminThreadsState as? UiState.Success)?.data ?: emptyList()
     val activeMessages = (activeMessagesState as? UiState.Success)?.data ?: emptyList()
+    val storeNotices = (storeNoticesState as? UiState.Success)?.data ?: emptyList()
 
     var adminSubTab by remember { mutableStateOf(AdminSubTab.DASHBOARD) }
     val scope = rememberCoroutineScope()
@@ -706,6 +709,7 @@ private fun AuthenticatedBazarShell(
         alertBanner = alertBanner,
         customerAlertBanner = customerAlertBanner,
         latestStoreNotice = latestStoreNotice,
+        storeNotices = storeNotices,
         isBusy = isBusy,
         snackbarHostState = snackbarHostState,
         onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
@@ -714,7 +718,7 @@ private fun AuthenticatedBazarShell(
         onRemoveCart = { cartController.remove(it) },
         onAddCartProduct = {
             cartController.addProduct(it)
-            scope.launch { snackbarHostState.showSnackbar("${it.name} কার্টে যোগ হয়েছে") }
+            scope.launch { snackbarHostState.showSnackbar("${it.name} কার্টে যোগ করা হয়েছে") }
         },
         onSetCartQuantity = { prod, qty ->
             cartController.setProductQuantity(prod, qty)
@@ -742,14 +746,15 @@ private fun AuthenticatedBazarShell(
         onToggleAdminMode = { viewModel.setAdminMode(it) },
         onSelectAdminSubTab = { adminSubTab = it },
         onSeedDefaultCatalog = { viewModel.seedDefaultCatalog() },
-        onAddCategory = { n, i, s, pId, lvl -> viewModel.addCategory(n, i, s, pId, lvl) },
-        onUpdateCategory = { id, n, i, pId, lvl -> viewModel.updateCategory(id, n, i, pId, lvl) },
+        onAddCategory = { n, i, s, pId, lvl, ic -> viewModel.addCategory(n, i, s, pId, lvl, iconImageBase64 = ic) },
+        onUpdateCategory = { id, n, i, pId, lvl, ic -> viewModel.updateCategory(id, n, i, pId, lvl, iconImageBase64 = ic) },
         onReorderCategory = { id, s -> viewModel.reorderCategory(id, s) },
         onDeleteCategory = { viewModel.deleteCategory(it) },
-        onSaveProduct = { id, n, cId, cName, subCatId, subCat, subSubCatId, subSubCat, sortOrd, price, uType, uLabel, dispQty, dispUnit, dispLabel, minQ, stepQ, minUnit, imgK, b64, gallery, desc, descEn, head, headEn, showHome, stock, offerMinQ, offerDisc, offerLbl, onDone ->
+        onSaveProduct = { id, n, nEn, cId, cName, subCatId, subCat, subSubCatId, subSubCat, sortOrd, price, uType, uLabel, dispQty, dispUnit, dispLabel, minQ, stepQ, minUnit, imgK, b64, gallery, desc, descEn, head, headEn, showHome, stock, offerMinQ, offerDisc, offerLbl, onDone ->
             viewModel.saveProduct(
                 existingProductId = id,
                 name = n,
+                nameEn = nEn,
                 categoryId = cId,
                 categoryName = cName,
                 subCategoryId = subCatId,
@@ -868,6 +873,9 @@ private fun AuthenticatedBazarShell(
             viewModel.saveBanner(id, t, s, b, img, b64, pId, acc, act, ord, done)
         },
         onDeleteBanner = { viewModel.deleteBanner(it) },
+        onSaveStoreNotice = { title, message, done -> viewModel.saveStoreNoticeByAdmin(title, message, done) },
+        onUpdateStoreNotice = { id, title, message, done -> viewModel.updateStoreNoticeByAdmin(id, title, message, done) },
+        onDeleteStoreNotice = { viewModel.deleteStoreNoticeByAdmin(it) },
         onSaveQrLink = { existingId, title, desc, url, b64, placement, active, sortOrd, done ->
             viewModel.saveQrLink(existingId, title, desc, url, b64, placement, active, sortOrd, done)
         },
@@ -934,6 +942,7 @@ private fun BazarScaffoldShell(
     alertBanner: InAppAlertBanner?,
     customerAlertBanner: InAppAlertBanner?,
     latestStoreNotice: StoreNotice?,
+    storeNotices: List<StoreNotice> = emptyList(),
     isBusy: Boolean,
     snackbarHostState: SnackbarHostState,
     onShowMessage: (String) -> Unit,
@@ -948,12 +957,12 @@ private fun BazarScaffoldShell(
     onToggleAdminMode: (Boolean) -> Unit,
     onSelectAdminSubTab: (AdminSubTab) -> Unit,
     onSeedDefaultCatalog: () -> Unit,
-    onAddCategory: (String, String, Long, String, Long) -> Unit,
-    onUpdateCategory: (String, String, String, String?, Long?) -> Unit,
+    onAddCategory: (String, String, Long, String, Long, String) -> Unit,
+    onUpdateCategory: (String, String, String, String?, Long?, String?) -> Unit,
     onReorderCategory: (String, Long) -> Unit,
     onDeleteCategory: (String) -> Unit,
     onSaveProduct: (
-        String?, String, String, String, String, String, String, String, Long,
+        String?, String, String, String, String, String, String, String, String, Long,
         Double, String, String, Long, String, String, Long, Long, String,
         String, String?, List<String>, String, String, String, String, Boolean, Boolean, Long, Double, String, () -> Unit
     ) -> Unit,
@@ -980,6 +989,9 @@ private fun BazarScaffoldShell(
         String?, String, String, String, String, String?, String?, String, Boolean, Long, () -> Unit
     ) -> Unit,
     onDeleteBanner: (String) -> Unit,
+    onSaveStoreNotice: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
+    onUpdateStoreNotice: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onDeleteStoreNotice: (String) -> Unit = {},
     onSaveQrLink: (String?, String, String, String, String?, String, Boolean, Long, () -> Unit) -> Unit,
     onDeleteQrLink: (String) -> Unit,
     onGrantAdminAccess: (String, String) -> Unit,
@@ -1013,6 +1025,22 @@ private fun BazarScaffoldShell(
     var githubUpdateInfo by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updatePromptDismissed by remember { mutableStateOf(false) }
     var forceShowUpdateDialog by remember { mutableStateOf(false) }
+    // Version code the customer dismissed with the cross button (persisted
+    // in prefs so the same version is not prompted again, even after the
+    // app restarts). A newer version still prompts normally.
+    var dismissedUpdateVersionCode by remember(context) {
+        mutableStateOf(LocalCustomerPrefs.getDismissedUpdateVersionCode(context))
+    }
+    // Dismisses the update prompt for the current version: hides it for the
+    // rest of this session AND remembers the version, so the customer can
+    // keep using the app and update later. Updates are never forced — the
+    // Firestore forceUpdate flag no longer blocks app use.
+    val dismissUpdatePrompt: (AppUpdateInfo) -> Unit = { info ->
+        updatePromptDismissed = true
+        forceShowUpdateDialog = false
+        dismissedUpdateVersionCode = info.latestVersionCode
+        LocalCustomerPrefs.setDismissedUpdateVersionCode(context, info.latestVersionCode)
+    }
 
     var behaviorSnapshot by remember(behaviorUserKey) {
         mutableStateOf(LocalCustomerBehaviorStore.loadSnapshot(context, behaviorUserKey))
@@ -1115,6 +1143,26 @@ private fun BazarScaffoldShell(
             Scaffold(
                 contentWindowInsets = WindowInsets.navigationBars,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
+                floatingActionButton = {
+                    // Floating SMS/message button (bottom-right): opens the
+                    // Messages tab so the customer can message the shop.
+                    // Our own theme/icon — not the reference app's mascot.
+                    if (!isAdminMode && AppTab.MESSAGES in visibleTabs) {
+                        ExtendedFloatingActionButton(
+                            onClick = { currentTab = AppTab.MESSAGES },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.testTag("floating_message_button"),
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChatBubble,
+                                    contentDescription = null
+                                )
+                            },
+                            text = { Text("মেসেজ", fontWeight = FontWeight.Bold) }
+                        )
+                    }
+                },
                 topBar = {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FullWidthBrandHeader(
@@ -1228,6 +1276,7 @@ private fun BazarScaffoldShell(
                         messages = activeMessages,
                         productReviews = productReviews,
                         appReviews = appReviews,
+                        storeNotices = storeNotices,
                         isBusy = isBusy,
                         onSeedDefaultCatalog = onSeedDefaultCatalog,
                         onAddCategory = onAddCategory,
@@ -1255,6 +1304,9 @@ private fun BazarScaffoldShell(
                         onSaveStoreSettings = onSaveStoreSettings,
                         onSaveBanner = onSaveBanner,
                         onDeleteBanner = onDeleteBanner,
+                        onSaveStoreNotice = onSaveStoreNotice,
+                        onUpdateStoreNotice = onUpdateStoreNotice,
+                        onDeleteStoreNotice = onDeleteStoreNotice,
                         onSaveQrLink = onSaveQrLink,
                         onDeleteQrLink = onDeleteQrLink,
                         onGrantAdminAccess = onGrantAdminAccess,
@@ -1352,6 +1404,16 @@ private fun BazarScaffoldShell(
                                     catId
                                 )
                                 currentTab = AppTab.HOME
+                            },
+                            // "সব পণ্য" টাইল (#১৮) — সব ফিল্টার তুলে হোমে সব পণ্য দেখাবে।
+                            onSelectAllProducts = {
+                                selectedCategoryId = null
+                                behaviorSnapshot = LocalCustomerBehaviorStore.recordCategoryTap(
+                                    context,
+                                    behaviorUserKey,
+                                    null
+                                )
+                                currentTab = AppTab.HOME
                             }
                         )
 
@@ -1429,6 +1491,31 @@ private fun BazarScaffoldShell(
                             onSaveLocalCustomerInfo = onSaveLocalCustomerInfo,
                             onClearLocalCustomerInfo = onClearLocalCustomerInfo,
                             onSaveProfile = onSaveProfile,
+                            // Personal Info page (items 2–3): save name/phone/
+                            // gender/DOB/photo; keep the saved delivery area
+                            // and address (edited separately in Address Book).
+                            onSavePersonalInfo = { name, phone, gender, dateOfBirth, photoBase64 ->
+                                viewModel.saveProfile(
+                                    name, phone,
+                                    area = savedCustomerInfo.deliveryArea,
+                                    addressNote = savedCustomerInfo.addressNote,
+                                    gender = gender,
+                                    dateOfBirth = dateOfBirth,
+                                    photoBase64 = photoBase64
+                                )
+                            },
+                            // Delete Account (item 2): remove the Firestore
+                            // customer doc + Firebase user, then sign out
+                            // locally so the guest screen shows. If the
+                            // delete needs a recent login, the ViewModel
+                            // shows the error and nothing is signed out.
+                            onDeleteAccount = {
+                                viewModel.deleteCustomerAccount { ok, _ ->
+                                    if (ok) {
+                                        signOutUser(credentialManager, scope)
+                                    }
+                                }
+                            },
                             onOpenMessages = { currentTab = AppTab.MESSAGES },
                             onOpenCartOrders = { currentTab = AppTab.CART },
                             onRedeemReferralCode = onRedeemReferralCode,
@@ -1502,17 +1589,18 @@ private fun BazarScaffoldShell(
             )
         }
 
+        // Updates are always optional now: the customer can tap the cross
+        // button or "পরে করব" to skip and keep using the app, updating
+        // later. The Firestore forceUpdate flag no longer blocks use.
+        // A version dismissed once is not prompted again (session + prefs);
+        // an explicit "check for update" tap still shows the dialog.
         val shouldShowUpdateDialog = !isAdminMode && activeUpdateInfo.isUpdateAvailable &&
-            (forceShowUpdateDialog || activeUpdateInfo.isForceUpdate || !updatePromptDismissed)
+            (forceShowUpdateDialog ||
+                (!updatePromptDismissed && activeUpdateInfo.latestVersionCode != dismissedUpdateVersionCode))
 
         if (shouldShowUpdateDialog) {
             AlertDialog(
-                onDismissRequest = {
-                    if (!activeUpdateInfo.isForceUpdate) {
-                        updatePromptDismissed = true
-                        forceShowUpdateDialog = false
-                    }
-                },
+                onDismissRequest = { dismissUpdatePrompt(activeUpdateInfo) },
                 icon = {
                     Icon(
                         imageVector = Icons.Rounded.SystemUpdate,
@@ -1521,10 +1609,26 @@ private fun BazarScaffoldShell(
                     )
                 },
                 title = {
-                    Text(
-                        text = "নতুন অ্যাপ আপডেট পাওয়া গেছে!",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "নতুন অ্যাপ আপডেট পাওয়া গেছে!",
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { dismissUpdatePrompt(activeUpdateInfo) },
+                            modifier = Modifier.testTag("in_app_update_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "পরে আপডেট করব",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1572,10 +1676,7 @@ private fun BazarScaffoldShell(
                             if (!opened) {
                                 onShowMessage("আপডেট লিঙ্ক খোলা যায়নি")
                             }
-                            if (!activeUpdateInfo.isForceUpdate) {
-                                updatePromptDismissed = true
-                                forceShowUpdateDialog = false
-                            }
+                            dismissUpdatePrompt(activeUpdateInfo)
                         },
                         modifier = Modifier.testTag("in_app_update_confirm_button")
                     ) {
@@ -1583,16 +1684,11 @@ private fun BazarScaffoldShell(
                     }
                 },
                 dismissButton = {
-                    if (!activeUpdateInfo.isForceUpdate) {
-                        TextButton(
-                            onClick = {
-                                updatePromptDismissed = true
-                                forceShowUpdateDialog = false
-                            },
-                            modifier = Modifier.testTag("in_app_update_later_button")
-                        ) {
-                            Text("পরে করব")
-                        }
+                    TextButton(
+                        onClick = { dismissUpdatePrompt(activeUpdateInfo) },
+                        modifier = Modifier.testTag("in_app_update_later_button")
+                    ) {
+                        Text("পরে করব")
                     }
                 }
             )

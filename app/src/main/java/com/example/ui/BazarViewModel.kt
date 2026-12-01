@@ -28,6 +28,7 @@ import com.example.data.local.LocalCustomerPrefs
 import com.example.data.local.LocalStoreConfigCache
 import com.example.data.repository.BazarRepository
 import com.example.util.AdminAlertJobService
+import com.example.util.LoyaltyDiscount
 import com.example.util.NotificationHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -197,15 +198,15 @@ class BazarViewModel(
     private var latestStoreSettings: StoreSettings = initialStoreSettings
 
     val categoriesState: StateFlow<UiState<List<Category>>> = repository.observeCategories()
-        .toUiState { it.ifEmpty { DefaultCatalog.categories } }
+        .toUiState({ it.ifEmpty { DefaultCatalog.categories } }, { DefaultCatalog.categories })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val productsState: StateFlow<UiState<List<Product>>> = repository.observeProducts()
-        .toUiState { it.ifEmpty { DefaultCatalog.products } }
+        .toUiState({ it.ifEmpty { DefaultCatalog.products } }, { DefaultCatalog.products })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val bannersState: StateFlow<UiState<List<OfferBanner>>> = repository.observeBanners()
-        .toUiState { it.ifEmpty { DefaultCatalog.offerBanners } }
+        .toUiState({ it.ifEmpty { DefaultCatalog.offerBanners } }, { DefaultCatalog.offerBanners })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     val qrLinksState: StateFlow<UiState<List<QrLinkItem>>> = repository.observeQrLinks()
@@ -561,13 +562,45 @@ class BazarViewModel(
         }
     }
 
-    fun saveProfile(name: String, phone: String, area: DeliveryArea?, addressNote: String) {
+    fun saveProfile(
+        name: String,
+        phone: String,
+        area: DeliveryArea?,
+        addressNote: String,
+        gender: String = "",
+        dateOfBirth: String = "",
+        photoBase64: String? = null
+    ) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = repository.saveUserProfile(name, phone, area?.title.orEmpty(), addressNote)
+            val res = repository.saveUserProfile(
+                name, phone, area?.title.orEmpty(), addressNote,
+                gender = gender, dateOfBirth = dateOfBirth, photoBase64 = photoBase64
+            )
             _isBusy.value = false
             res.onSuccess { emitSnackbar("প্রোফাইল সফলভাবে সংরক্ষণ হয়েছে") }
                 .onFailure { emitSnackbar(it.localizedMessage ?: "প্রোফাইল সংরক্ষণ ব্যর্থ হয়েছে") }
+        }
+    }
+
+    /**
+     * Deletes the signed-in customer's account (Firestore customer doc +
+     * Firebase Auth user). The UI must sign out locally and show the guest
+     * screen after a successful delete.
+     */
+    fun deleteCustomerAccount(onDone: (Boolean, String?) -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.deleteCustomerAccount()
+            _isBusy.value = false
+            res.onSuccess {
+                emitSnackbar("আপনার অ্যাকাউন্ট মুছে ফেলা হয়েছে")
+                onDone(true, null)
+            }.onFailure {
+                val msg = it.localizedMessage ?: "অ্যাকাউন্ট মুছে ফেলা যায়নি"
+                emitSnackbar(msg)
+                onDone(false, msg)
+            }
         }
     }
 
@@ -599,6 +632,15 @@ class BazarViewModel(
         }
         val deliveryFee = activeSettings.calculateDeliveryFee(itemsSubtotal)
         val deliveryChargeText = activeSettings.resolveDeliveryChargeText(itemsSubtotal)
+        // ছাড় (#২১-গ) — শুধু এই একক অর্ডারের মোটের উপর: প্রতি
+        // discountBlockBdt টাকায় discountAmountBdt টাকা ছাড়।
+        // আগের অর্ডারের মোট আর গোনা হয় না।
+        val loyaltyDiscount = LoyaltyDiscount.discountForOrder(
+            itemsSubtotal + deliveryFee,
+            enabled = activeSettings.discountEnabled,
+            blockBdt = activeSettings.discountBlockBdt,
+            amountBdt = activeSettings.discountAmountBdt
+        ).toDouble()
         viewModelScope.launch {
             _isBusy.value = true
             repository.saveUserProfile(customerName, customerPhone, deliveryArea?.title.orEmpty(), addressNote)
@@ -617,7 +659,8 @@ class BazarViewModel(
                 paymentSenderPhone = paymentSenderPhone,
                 paymentTransactionId = paymentTransactionId,
                 deliveryFee = deliveryFee,
-                deliveryChargeText = deliveryChargeText
+                deliveryChargeText = deliveryChargeText,
+                loyaltyDiscount = loyaltyDiscount
             )
             _isBusy.value = false
             res.onSuccess {
@@ -809,7 +852,8 @@ class BazarViewModel(
         iconKey: String,
         sortOrder: Long,
         parentId: String = "",
-        level: Long = 0L
+        level: Long = 0L,
+        iconImageBase64: String = ""
     ) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -818,7 +862,8 @@ class BazarViewModel(
                 iconKey = iconKey,
                 sortOrder = sortOrder,
                 parentId = parentId,
-                level = level
+                level = level,
+                iconImageBase64 = iconImageBase64
             )
             _isBusy.value = false
             res.onSuccess { emitSnackbar("নতুন ক্যাটাগরি যোগ হয়েছে") }
@@ -831,7 +876,8 @@ class BazarViewModel(
         name: String,
         iconKey: String,
         parentId: String? = null,
-        level: Long? = null
+        level: Long? = null,
+        iconImageBase64: String? = null
     ) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -840,7 +886,8 @@ class BazarViewModel(
                 name = name,
                 iconKey = iconKey,
                 parentId = parentId,
-                level = level
+                level = level,
+                iconImageBase64 = iconImageBase64
             )
             _isBusy.value = false
             res.onSuccess { emitSnackbar("ক্যাটাগরি আপডেট হয়েছে") }
@@ -866,6 +913,7 @@ class BazarViewModel(
     fun saveProduct(
         existingProductId: String?,
         name: String,
+        nameEn: String = "",
         categoryId: String,
         categoryName: String,
         subCategoryId: String = "",
@@ -903,6 +951,7 @@ class BazarViewModel(
             val res = repository.saveProduct(
                 existingProductId = existingProductId,
                 name = name,
+                nameEn = nameEn,
                 categoryId = categoryId,
                 categoryName = categoryName,
                 subCategoryId = subCategoryId,
@@ -1107,6 +1156,48 @@ class BazarViewModel(
         }
     }
 
+    // স্টোর নোটিশ (#৩৭) — এডমিনের অ্যাড/এডিট/ডিলিট। রুলসে storeNotices-এর
+    // update নিষিদ্ধ (allow update: if false), তাই এডিট = নতুন নোটিশ
+    // বানিয়ে তারপর পুরনোটা ডিলিট (আগে বানানো হয়, যাতে ব্যর্থ হলে
+    // পুরনো নোটিশ হারিয়ে না যায়)।
+    fun saveStoreNoticeByAdmin(title: String, message: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.saveStoreNotice(title = title, message = message)
+            _isBusy.value = false
+            res.onSuccess {
+                emitSnackbar("নতুন নোটিশ যোগ হয়েছে")
+                onDone()
+            }.onFailure {
+                emitSnackbar(it.localizedMessage ?: "নোটিশ সংরক্ষণ করা যায়নি")
+            }
+        }
+    }
+
+    fun updateStoreNoticeByAdmin(noticeId: String, title: String, message: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val created = repository.saveStoreNotice(title = title, message = message)
+            if (created.isSuccess) {
+                repository.deleteStoreNotice(noticeId)
+                _isBusy.value = false
+                emitSnackbar("নোটিশ আপডেট হয়েছে")
+                onDone()
+            } else {
+                _isBusy.value = false
+                emitSnackbar(created.exceptionOrNull()?.localizedMessage ?: "নোটিশ আপডেট করা যায়নি")
+            }
+        }
+    }
+
+    fun deleteStoreNoticeByAdmin(noticeId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteStoreNotice(noticeId)
+            res.onSuccess { emitSnackbar("নোটিশ মুছে ফেলা হয়েছে") }
+                .onFailure { emitSnackbar(it.localizedMessage ?: "নোটিশ মুছা যায়নি") }
+        }
+    }
+
     fun saveQrLink(
         existingQrId: String?,
         title: String,
@@ -1273,7 +1364,15 @@ class BazarViewModel(
         _snackbarMessages.tryEmit(msg)
     }
 
-    private fun <T, R> Flow<T>.toUiState(transform: (T) -> R): Flow<UiState<R>> =
+    // v1.4: when a live stream fails (e.g. Firestore free daily quota exhausted
+    // -> HTTP 429), show the built-in DefaultCatalog snapshot instead of an
+    // error screen, so the product list keeps working. Live data still wins
+    // whenever it loads; the fallback only covers the error path (the empty
+    // success path already fell back via `transform`).
+    private fun <T, R> Flow<T>.toUiState(
+        transform: (T) -> R,
+        onErrorFallback: (() -> R)? = null
+    ): Flow<UiState<R>> =
         this.map<T, UiState<R>> { UiState.Success(transform(it)) }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
@@ -1282,7 +1381,11 @@ class BazarViewModel(
                 if (firestoreError == null && error is CancellationException) throw error
                 val rootError = firestoreError ?: error
                 Log.w(TAG, "Stream error", rootError)
-                emit(UiState.Error(rootError.localizedMessage ?: "ডেটা লোড করতে সমস্যা হয়েছে"))
+                if (onErrorFallback != null) {
+                    emit(UiState.Success(onErrorFallback()))
+                } else {
+                    emit(UiState.Error(rootError.localizedMessage ?: "ডেটা লোড করতে সমস্যা হয়েছে"))
+                }
             }
 
     private companion object {

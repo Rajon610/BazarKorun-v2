@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,13 +23,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Inventory2
@@ -36,6 +42,7 @@ import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,6 +54,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -77,6 +85,7 @@ import com.example.data.model.OrderStatus
 import com.example.data.model.computeDailySalesSummary
 import com.example.data.model.formatTaka
 import com.example.ui.components.PremiumCategoryChip
+import com.example.ui.components.SmartBackHeader
 import com.example.ui.components.PremiumEmptyState
 import com.example.ui.components.PremiumSectionHeader
 import com.example.ui.components.PremiumStatCard
@@ -113,6 +122,9 @@ fun AdminDashboardScreen(
     onOpenCustomers: () -> Unit,
     onOpenAllOrders: () -> Unit,
     onOpenInbox: () -> Unit,
+    onAddOrder: () -> Unit = {},
+    onEditOrder: (Order) -> Unit = {},
+    onDeleteOrder: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedRangePreset by remember { mutableStateOf(DashboardRangePreset.DAYS_7) }
@@ -139,6 +151,8 @@ fun AdminDashboardScreen(
     val activeOrders = remember(orders) {
         orders.filter { OrderStatus.fromRaw(it.status).isActiveOrder() }
     }
+    var selectedDashboardOrder by remember { mutableStateOf<Order?>(null) }
+    var dashboardOrderPendingDelete by remember { mutableStateOf<Order?>(null) }
     var selectedFilter by remember { mutableStateOf(ActiveOrderFilter.ALL) }
 
     val filteredOrders = remember(activeOrders, selectedFilter) {
@@ -306,12 +320,27 @@ fun AdminDashboardScreen(
         }
 
         item {
-            PremiumSectionHeader(
-                title = "সক্রিয় কাস্টমার অর্ডার (${activeOrders.size})",
-                subtitle = "অর্ডার স্ট্যাটাস দ্রুত আপডেট করুন",
-                actionText = "সব অর্ডার (${orders.size})",
-                onActionClick = onOpenAllOrders
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PremiumSectionHeader(
+                    title = "সক্রিয় কাস্টমার অর্ডার (${activeOrders.size})",
+                    subtitle = "অর্ডার স্ট্যাটাস দ্রুত আপডেট করুন",
+                    actionText = "সব অর্ডার (${orders.size})",
+                    onActionClick = onOpenAllOrders
+                )
+                // উপরে স্পষ্ট অ্যাড বাটন (#৩৭) — নতুন অর্ডার যোগ করুন।
+                Button(
+                    onClick = onAddOrder,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("admin_dashboard_add_order_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("নতুন অর্ডার")
+                }
+            }
         }
 
         item {
@@ -348,14 +377,129 @@ fun AdminDashboardScreen(
             }
         } else {
             items(filteredOrders, key = { it.id }) { order ->
-                ActiveDashboardOrderCard(
-                    order = order,
-                    isBusy = isBusy,
-                    onUpdateOrderStatus = onUpdateOrderStatus,
-                    onOpenCustomerThread = onOpenCustomerThread
-                )
+                val currentStatus = OrderStatus.fromRaw(order.status)
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedDashboardOrder = order }
+                        .testTag("dashboard_order_card_${order.id}")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = order.customerName.ifBlank { "কাস্টমার" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = formatTaka(order.totalAmount),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = currentStatus.labelBn,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        // সারিতেই চোখে পড়ে এমন এডিট + ডিলিট (#৩৭)।
+                        IconButton(
+                            onClick = { onEditOrder(order) },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "এডিট",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { dashboardOrderPendingDelete = order },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "ডিলিট",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "বিস্তারিত দেখুন",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
+    }
+
+    val dashboardDetailOrder = selectedDashboardOrder
+    if (dashboardDetailOrder != null) {
+        DashboardOrderDetailDialog(
+            order = dashboardDetailOrder,
+            isBusy = isBusy,
+            onUpdateOrderStatus = onUpdateOrderStatus,
+            onOpenCustomerThread = onOpenCustomerThread,
+            onEdit = {
+                selectedDashboardOrder = null
+                onEditOrder(dashboardDetailOrder)
+            },
+            onDelete = {
+                selectedDashboardOrder = null
+                dashboardOrderPendingDelete = dashboardDetailOrder
+            },
+            onDismiss = { selectedDashboardOrder = null }
+        )
+    }
+
+    // ড্যাশবোর্ড থেকে অর্ডার ডিলিটে সবসময় কনফার্মেশন (#৩৭)।
+    val dashDelOrder = dashboardOrderPendingDelete
+    if (dashDelOrder != null) {
+        AlertDialog(
+            onDismissRequest = { dashboardOrderPendingDelete = null },
+            title = { Text("অর্ডার ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "${dashDelOrder.customerName}-এর ${formatTaka(dashDelOrder.totalAmount)} মূল্যের অর্ডারটি স্থায়ীভাবে মুছে ফেলা হবে।",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteOrder(dashDelOrder.id)
+                        dashboardOrderPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("ডিলিট করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { dashboardOrderPendingDelete = null }) { Text("বাতিল") }
+            }
+        )
     }
 
     if (showDateRangePicker) {
@@ -685,12 +829,16 @@ private fun RecentDailySalesChartCard(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActiveDashboardOrderCard(
+private fun DashboardOrderDetailDialog(
     order: Order,
     isBusy: Boolean,
     onUpdateOrderStatus: (String, OrderStatus) -> Unit,
-    onOpenCustomerThread: (String) -> Unit
+    onOpenCustomerThread: (String) -> Unit,
+    onEdit: () -> Unit = {},
+    onDelete: () -> Unit = {},
+    onDismiss: () -> Unit
 ) {
     val currentStatus = OrderStatus.fromRaw(order.status)
     val nextStep = currentStatus.nextAction()
@@ -699,153 +847,81 @@ private fun ActiveDashboardOrderCard(
             SimpleDateFormat("dd MMM, hh:mm a", Locale.ENGLISH).format(date)
         } ?: "এইমাত্র"
     }
-
-    val (badgeBg, badgeFg, statusIcon) = when (currentStatus) {
-        OrderStatus.PENDING -> Triple(
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
-            Icons.Rounded.Schedule
-        )
-        OrderStatus.CONFIRMED -> Triple(
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-            Icons.Rounded.ReceiptLong
-        )
-        OrderStatus.DELIVERING -> Triple(
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
-            Icons.Rounded.LocalShipping
-        )
-        else -> Triple(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            Icons.Rounded.CheckCircle
-        )
-    }
-
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("dashboard_order_card_${order.id}")
+    // বিস্তারিত পেজ (#৩১) — পপ-আপ নয়, আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = order.customerName.ifBlank { "কাস্টমার" },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "📞 ${order.customerPhone} • 📍 ${order.deliveryArea.ifBlank { "হোম ডেলিভারি" }}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "সময়: $timeText • ${order.paymentMethod}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = formatTaka(order.totalAmount),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = badgeBg
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = statusIcon,
-                                contentDescription = null,
-                                tint = badgeFg,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = currentStatus.labelBn,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = badgeFg,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (order.addressNote.isNotBlank()) {
-                Text(
-                    text = "ঠিকানা: ${order.addressNote}",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.fillMaxWidth()
+        Column(modifier = Modifier.fillMaxSize()) {
+            SmartBackHeader(title = order.customerName.ifBlank { "কাস্টমার" }, onBack = onDismiss)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = order.itemsSummary,
+                    text = "📞 ${order.customerPhone} • 📍 ${order.deliveryArea.ifBlank { "হোম ডেলিভারি" }}",
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(10.dp)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                Text(
+                    text = "সময়: $timeText • ${order.paymentMethod}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (order.addressNote.isNotBlank()) {
+                    Text(
+                        text = "ঠিকানা: ${order.addressNote}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = order.itemsSummary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+                Text(
+                    text = "মোট: ${formatTaka(order.totalAmount)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
                 if (nextStep != null) {
                     val (targetStatus, actionText) = nextStep
                     Button(
-                        onClick = { onUpdateOrderStatus(order.id, targetStatus) },
+                        onClick = {
+                            onUpdateOrderStatus(order.id, targetStatus)
+                            onDismiss()
+                        },
                         enabled = !isBusy,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("dashboard_advance_order_${order.id}")
                     ) {
                         Text(actionText, fontWeight = FontWeight.Bold)
                     }
                 }
-
                 OutlinedButton(
-                    onClick = { onUpdateOrderStatus(order.id, OrderStatus.CANCELLED) },
+                    onClick = {
+                        onUpdateOrderStatus(order.id, OrderStatus.CANCELLED)
+                        onDismiss()
+                    },
                     enabled = !isBusy,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
+                        .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("dashboard_cancel_order_${order.id}")
                 ) {
@@ -858,47 +934,81 @@ private fun ActiveDashboardOrderCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("বাতিল", color = MaterialTheme.colorScheme.error)
                 }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                listOf(
-                    OrderStatus.PENDING,
-                    OrderStatus.CONFIRMED,
-                    OrderStatus.DELIVERING,
-                    OrderStatus.DELIVERED
-                ).forEach { st ->
-                    FilterChip(
-                        selected = currentStatus == st,
-                        onClick = {
-                            if (!isBusy && currentStatus != st) {
-                                onUpdateOrderStatus(order.id, st)
-                            }
-                        },
-                        label = { Text(st.labelBn) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                // এডিট + ডিলিট (#৩৭) — ডিলিটে কনফার্মেশন চাওয়া হয়।
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
-                    )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("এডিট", maxLines = 1)
+                    }
+                    Button(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ডিলিট", maxLines = 1)
+                    }
                 }
-
-                if (order.userId.isNotBlank()) {
-                    FilterChip(
-                        selected = false,
-                        onClick = { onOpenCustomerThread(order.userId) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Chat,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        OrderStatus.PENDING,
+                        OrderStatus.CONFIRMED,
+                        OrderStatus.DELIVERING,
+                        OrderStatus.DELIVERED
+                    ).forEach { st ->
+                        FilterChip(
+                            selected = currentStatus == st,
+                            onClick = {
+                                if (!isBusy && currentStatus != st) {
+                                    onUpdateOrderStatus(order.id, st)
+                                }
+                            },
+                            label = { Text(st.labelBn) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                             )
-                        },
-                        label = { Text("মেসেজ") },
-                        modifier = Modifier.testTag("dashboard_message_customer_${order.userId}")
-                    )
+                        )
+                    }
+                    if (order.userId.isNotBlank()) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { onOpenCustomerThread(order.userId) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Chat,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text("মেসেজ") },
+                            modifier = Modifier.testTag("dashboard_message_customer_${order.userId}")
+                        )
+                    }
                 }
             }
         }

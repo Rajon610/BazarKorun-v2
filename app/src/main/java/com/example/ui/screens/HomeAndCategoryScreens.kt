@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +35,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalOffer
@@ -143,6 +144,8 @@ import com.example.data.model.RatingSummary
 import com.example.data.model.StoreNotice
 import com.example.data.model.StoreSettings
 import com.example.data.model.formatTaka
+import com.example.ui.components.FullScreenEditPage
+import com.example.ui.components.ProductGalleryDialog
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.VegetableProductCard
 import com.example.ui.components.categoryIconFor
@@ -199,6 +202,7 @@ fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showAppReviewDialog by remember { mutableStateOf(false) }
+    var galleryProduct by remember { mutableStateOf<Product?>(null) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val cartQtyMap = remember(cartItems) {
@@ -230,6 +234,7 @@ fun HomeScreen(
             val matchesCat = CategoryTreeHelper.productMatchesCategory(prod, selectedCategoryId, categories)
             val matchesQuery = trimmedQuery.isBlank() ||
                 prod.name.contains(trimmedQuery, ignoreCase = true) ||
+                prod.nameEn.contains(trimmedQuery, ignoreCase = true) ||
                 prod.categoryName.contains(trimmedQuery, ignoreCase = true) ||
                 prod.subCategory.contains(trimmedQuery, ignoreCase = true) ||
                 prod.subSubCategory.contains(trimmedQuery, ignoreCase = true) ||
@@ -437,7 +442,6 @@ fun HomeScreen(
 
                         SduiSectionType.CATEGORIES -> {
                             item(key = "sdui_${section.id}", span = { GridItemSpan(columns) }) {
-                                val rootCategories = remember(categories) { CategoryTreeHelper.roots(categories) }
                                 val selectedNode = remember(categories, selectedCategoryId) {
                                     categories.firstOrNull { it.id == selectedCategoryId }
                                 }
@@ -469,83 +473,82 @@ fun HomeScreen(
                                     else emptyList()
                                 }
 
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (section.headline.isNotBlank() || section.description.isNotBlank()) {
-                                        PremiumSectionHeader(
-                                            title = section.headline,
-                                            subtitle = section.description,
-                                            modifier = Modifier.padding(horizontal = 2.dp)
-                                        )
-                                    }
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        item {
-                                            PremiumCategoryChip(
-                                                selected = selectedCategoryId == null,
-                                                label = storeSettings.allCategoriesChipLabel.ifBlank { "সব পণ্য" },
-                                                onClick = {
-                                                    onTrackCategory(null)
-                                                    onSelectCategory(null)
-                                                },
-                                                testTagValue = "filter_all_categories"
+                                // উপরের ক্যাটাগরি পিল সারি বাদ (#১৮) — ক্যাটাগরি বাছাই
+                                // ক্যাটাগরি ট্যাব/ড্রয়ার থেকে হয়। এখানে শুধু নির্বাচিত
+                                // ক্যাটাগরির সাব-ক্যাটাগরি সাজেশন (#২০) দেখাবে।
+                                if (level1Children.isNotEmpty() || level2Children.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (section.headline.isNotBlank() || section.description.isNotBlank()) {
+                                            PremiumSectionHeader(
+                                                title = section.headline,
+                                                subtitle = section.description,
+                                                modifier = Modifier.padding(horizontal = 2.dp)
                                             )
                                         }
-                                        items(rootCategories, key = { it.id }) { cat ->
-                                            val isSelected = selectedCategoryId == cat.id || activeRootId == cat.id
-                                            PremiumCategoryChip(
-                                                selected = isSelected,
-                                                label = cat.name,
-                                                icon = categoryIconFor(cat.iconKey),
-                                                onClick = {
-                                                    val next = if (selectedCategoryId == cat.id) null else cat.id
-                                                    onTrackCategory(next)
-                                                    onSelectCategory(next)
-                                                },
-                                                testTagValue = "filter_cat_${cat.id}"
-                                            )
-                                        }
-                                    }
 
-                                    if (level1Children.isNotEmpty()) {
-                                        LazyRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            items(level1Children, key = { it.id }) { subCat ->
-                                                val subSel = selectedCategoryId == subCat.id || activeLevel1Id == subCat.id
-                                                PremiumCategoryChip(
-                                                    selected = subSel,
-                                                    label = subCat.name,
-                                                    onClick = {
-                                                        val next = if (selectedCategoryId == subCat.id) activeRootId else subCat.id
-                                                        onTrackCategory(next)
-                                                        onSelectCategory(next)
-                                                    },
-                                                    testTagValue = "filter_subcat_${subCat.id}"
-                                                )
+                                        if (level1Children.isNotEmpty()) {
+                                            LazyRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                // এই ক্যাটাগরির সব পণ্য — সাব-ক্যাটাগরি না বেছে
+                                                // পুরো ক্যাটাগরিটাই দেখার অপশন।
+                                                item {
+                                                    PremiumCategoryChip(
+                                                        selected = selectedCategoryId == activeRootId,
+                                                        label = storeSettings.allCategoriesChipLabel.ifBlank { "সব পণ্য" },
+                                                        onClick = {
+                                                            onTrackCategory(activeRootId)
+                                                            onSelectCategory(activeRootId)
+                                                        },
+                                                        testTagValue = "filter_subcat_all"
+                                                    )
+                                                }
+                                                items(level1Children, key = { it.id }) { subCat ->
+                                                    val subSel = selectedCategoryId == subCat.id || activeLevel1Id == subCat.id
+                                                    PremiumCategoryChip(
+                                                        selected = subSel,
+                                                        label = subCat.name,
+                                                        onClick = {
+                                                            val next = if (selectedCategoryId == subCat.id) activeRootId else subCat.id
+                                                            onTrackCategory(next)
+                                                            onSelectCategory(next)
+                                                        },
+                                                        testTagValue = "filter_subcat_${subCat.id}"
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
 
-                                    if (level2Children.isNotEmpty()) {
-                                        LazyRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            items(level2Children, key = { it.id }) { subSubCat ->
-                                                val subSubSel = selectedCategoryId == subSubCat.id
-                                                PremiumCategoryChip(
-                                                    selected = subSubSel,
-                                                    label = "↳ ${subSubCat.name}",
-                                                    onClick = {
-                                                        val next = if (subSubSel) activeLevel1Id else subSubCat.id
-                                                        onTrackCategory(next)
-                                                        onSelectCategory(next)
-                                                    },
-                                                    testTagValue = "filter_subsubcat_${subSubCat.id}"
-                                                )
+                                        if (level2Children.isNotEmpty()) {
+                                            LazyRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                item {
+                                                    PremiumCategoryChip(
+                                                        selected = selectedCategoryId == activeLevel1Id,
+                                                        label = storeSettings.allCategoriesChipLabel.ifBlank { "সব পণ্য" },
+                                                        onClick = {
+                                                            onTrackCategory(activeLevel1Id)
+                                                            onSelectCategory(activeLevel1Id)
+                                                        },
+                                                        testTagValue = "filter_subsubcat_all"
+                                                    )
+                                                }
+                                                items(level2Children, key = { it.id }) { subSubCat ->
+                                                    val subSubSel = selectedCategoryId == subSubCat.id
+                                                    PremiumCategoryChip(
+                                                        selected = subSubSel,
+                                                        label = "↳ ${subSubCat.name}",
+                                                        onClick = {
+                                                            val next = if (subSubSel) activeLevel1Id else subSubCat.id
+                                                            onTrackCategory(next)
+                                                            onSelectCategory(next)
+                                                        },
+                                                        testTagValue = "filter_subsubcat_${subSubCat.id}"
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -728,6 +731,10 @@ fun HomeScreen(
                                         onCardClick = {
                                             onTrackProductView(product)
                                             onProductClick(product)
+                                        },
+                                        onPhotoClick = {
+                                            onTrackProductView(product)
+                                            galleryProduct = product
                                         },
                                         onAddClick = {
                                             onTrackProductView(product)
@@ -1008,6 +1015,14 @@ fun HomeScreen(
         )
     }
 
+    // গ্রিডে পণ্যের ছবিতে ট্যাপ করলে সরাসরি ফুল-স্ক্রিন ফটো গ্যালারি (৬খ)।
+    galleryProduct?.let { galleryItem ->
+        ProductGalleryDialog(
+            product = galleryItem,
+            onDismiss = { galleryProduct = null }
+        )
+    }
+
 }
 
 @Composable
@@ -1242,17 +1257,31 @@ fun CategoriesScreen(
     products: List<Product>,
     sectionCopy: AppSectionCopy = AppSectionCopy(),
     onCategorySelected: (String) -> Unit,
+    // "সব পণ্য" টাইলে ট্যাপ করলে সব পণ্য দেখাবে (#১৮)।
+    onSelectAllProducts: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val rootCategories = remember(categories) { CategoryTreeHelper.roots(categories) }
-    var collapsedRootIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // ক্যাটাগরিতে ট্যাপ করলে প্রথমে তার সাব-ক্যাটাগরি সাজেশন দেখাবে (#২০) —
+    // তাই শুরুতে সাব-ক্যাটাগরি আছে এমন সব রুট ক্যাটাগরি ভাঁজ (collapsed) করা।
+    var collapsedRootIds by remember(categories) {
+        mutableStateOf(
+            rootCategories
+                .filter { CategoryTreeHelper.childrenOf(categories, it.id).isNotEmpty() }
+                .map { it.id }
+                .toSet()
+        )
+    }
 
-    LazyColumn(
+    // ২-কলাম গ্রিডে গোলাকার ক্যাটাগরি টাইল: বামে ছোট ছবি, ডানে ক্যাটাগরির নাম।
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
         contentPadding = PaddingValues(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier.fillMaxSize()
     ) {
-        item {
+        item(span = { GridItemSpan(2) }) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = sectionCopy.categoriesScreenTitle.ifBlank { "পণ্যের ক্যাটাগরি" },
@@ -1277,164 +1306,135 @@ fun CategoriesScreen(
             }
         }
 
-        items(rootCategories, key = { it.id }) { category ->
-            val count = products.count { CategoryTreeHelper.productMatchesCategory(it, category.id, categories) }
-            val subCategories = remember(categories, category.id) {
-                CategoryTreeHelper.childrenOf(categories, category.id)
-            }
-            val repProduct = remember(products, categories, category.id) {
-                products.firstOrNull { CategoryTreeHelper.productMatchesCategory(it, category.id, categories) }
-            }
+        // "সব পণ্য" টাইল (#১৮) — অন্য ক্যাটাগরি টাইলগুলোর সাথে গ্রিডের প্রথমে।
+        item(key = "category_tile_all") {
+            AllProductsTile(
+                productCount = products.size,
+                onClick = { onSelectAllProducts?.invoke() }
+            )
+        }
+
+        rootCategories.forEach { category ->
+            val subCategories = CategoryTreeHelper.childrenOf(categories, category.id)
             val isExpanded = category.id !in collapsedRootIds && subCategories.isNotEmpty()
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("category_row_${category.id}")
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { onCategorySelected(category.id) }
-                            .padding(16.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                        ) {
-                            if (repProduct != null) {
-                                ProductThumbnail(
-                                    imageKey = repProduct.imageKey,
-                                    customImageBase64 = repProduct.customImageBase64,
-                                    contentDescription = category.name,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(14.dp))
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = categoryIconFor(category.iconKey),
-                                    contentDescription = category.name,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = category.name,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = buildString {
-                                    append("$count টি টাটকা পণ্য")
-                                    if (subCategories.isNotEmpty()) {
-                                        append(" • ${subCategories.size} টি সাব-ক্যাটাগরি")
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = "$count",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
+            val count = products.count {
+                CategoryTreeHelper.productMatchesCategory(it, category.id, categories)
+            }
+            item(key = "category_tile_${category.id}") {
+                CategoryTile(
+                    category = category,
+                    productCount = count,
+                    hasSubCategories = subCategories.isNotEmpty(),
+                    isExpanded = isExpanded,
+                    onTileClick = {
                         if (subCategories.isNotEmpty()) {
-                            IconButton(
-                                onClick = {
-                                    collapsedRootIds = if (category.id in collapsedRootIds) {
-                                        collapsedRootIds - category.id
-                                    } else {
-                                        collapsedRootIds + category.id
-                                    }
-                                },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(
-                                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = "সাব-ক্যাটাগরি দেখুন"
-                                )
+                            if (isExpanded) {
+                                // খোলা অবস্থায় ট্যাপ করলে পুরো ক্যাটাগরির পণ্য দেখাবে।
+                                onCategorySelected(category.id)
+                            } else {
+                                // বন্ধ অবস্থায় ট্যাপ করলে সাব-ক্যাটাগরি সাজেশন খুলবে (#২০)।
+                                collapsedRootIds = collapsedRootIds - category.id
                             }
+                        } else {
+                            onCategorySelected(category.id)
+                        }
+                    },
+                    onToggleExpand = {
+                        collapsedRootIds = if (category.id in collapsedRootIds) {
+                            collapsedRootIds - category.id
+                        } else {
+                            collapsedRootIds + category.id
                         }
                     }
-
-                    AnimatedVisibility(visible = isExpanded && subCategories.isNotEmpty()) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                )
+            }
+            if (isExpanded) {
+                item(key = "category_subs_${category.id}", span = { GridItemSpan(2) }) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        // এই ক্যাটাগরির সব পণ্য (#২০) — সাব-ক্যাটাগরি না বেছে
+                        // পুরো ক্যাটাগরিটাই দেখার অপশন।
+                        Surface(
+                            onClick = { onCategorySelected(category.id) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("subcategory_all_${category.id}")
                         ) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            subCategories.forEach { subCat ->
-                                val subCount = products.count {
-                                    CategoryTreeHelper.productMatchesCategory(it, subCat.id, categories)
-                                }
-                                val subSubCats = CategoryTreeHelper.childrenOf(categories, subCat.id)
-                                Surface(
-                                    onClick = { onCategorySelected(subCat.id) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("subcategory_row_${subCat.id}")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = "সব পণ্য",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "$count টি",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        subCategories.forEach { subCat ->
+                            val subCount = products.count {
+                                CategoryTreeHelper.productMatchesCategory(it, subCat.id, categories)
+                            }
+                            val subSubCats = CategoryTreeHelper.childrenOf(categories, subCat.id)
+                            Surface(
+                                onClick = { onCategorySelected(subCat.id) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("subcategory_row_${subCat.id}")
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(12.dp)
                                 ) {
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier.padding(12.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier.fillMaxWidth()
+                                        Text(
+                                            text = "↳ ${subCat.name}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "$subCount টি",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (subSubCats.isNotEmpty()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Text(
-                                                text = "↳ ${subCat.name}",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = "$subCount টি",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        if (subSubCats.isNotEmpty()) {
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                subSubCats.forEach { subSub ->
-                                                    val sCount = products.count {
-                                                        CategoryTreeHelper.productMatchesCategory(it, subSub.id, categories)
-                                                    }
-                                                    FilterChip(
-                                                        selected = false,
-                                                        onClick = { onCategorySelected(subSub.id) },
-                                                        label = { Text("${subSub.name} ($sCount)") },
-                                                        modifier = Modifier.testTag("subsubcategory_chip_${subSub.id}")
-                                                    )
+                                            subSubCats.forEach { subSub ->
+                                                val sCount = products.count {
+                                                    CategoryTreeHelper.productMatchesCategory(it, subSub.id, categories)
                                                 }
+                                                FilterChip(
+                                                    selected = false,
+                                                    onClick = { onCategorySelected(subSub.id) },
+                                                    label = { Text("${subSub.name} ($sCount)") },
+                                                    modifier = Modifier.testTag("subsubcategory_chip_${subSub.id}")
+                                                )
                                             }
                                         }
                                     }
@@ -1442,6 +1442,154 @@ fun CategoriesScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AllProductsTile(
+    productCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // "সব পণ্য" টাইল (#১৮) — ক্যাটাগরি টাইলগুলোর মতোই দেখতে।
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("category_tile_all")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick)
+                .padding(12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = "সব পণ্য",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "সব পণ্য",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$productCount টি পণ্য",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryTile(
+    category: Category,
+    productCount: Int,
+    hasSubCategories: Boolean,
+    isExpanded: Boolean,
+    // টাইলে ট্যাপ: সাব-ক্যাটাগরি থাকলে প্রথমে সাজেশন খুলবে (#২০),
+    // না থাকলে সরাসরি সেই ক্যাটাগরির পণ্য দেখাবে।
+    onTileClick: () -> Unit,
+    onToggleExpand: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // আপলোড করা আইকন ছবি থাকলে সেটা দেখাবে, না থাকলে রঙিন বৃত্তে আইকন দেখাবে।
+    val iconBitmap = remember(category.iconImageBase64) {
+        if (category.iconImageBase64.isNotBlank()) {
+            MediaHelper.decodeBase64ToBitmap(category.iconImageBase64)
+        } else {
+            null
+        }
+    }
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("category_tile_${category.id}")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { onTileClick() }
+                .padding(12.dp)
+        ) {
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap.asImageBitmap(),
+                    contentDescription = category.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                )
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = categoryIconFor(category.iconKey),
+                        contentDescription = category.name,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = category.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "$productCount টি পণ্য",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (hasSubCategories) {
+                IconButton(
+                    onClick = onToggleExpand,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = "সাব-ক্যাটাগরি দেখুন",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -1471,6 +1619,7 @@ fun ProductDetailSheet(
         product.allImagesBase64()
     }
     val pagerState = rememberPagerState(pageCount = { galleryImages.size.coerceAtLeast(1) })
+    var showGallery by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1485,11 +1634,26 @@ fun ProductDetailSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // মূল ছবি: সব পণ্যে একই 4:3 ফ্রেম; ট্যাপ করলে ফুল-স্ক্রিন গ্যালারি খুলবে।
+            // ছবির উপরে কিছুই লেখা/বসানো যাবে না (৬ক) — ব্রেডক্রাম্ব, কাউন্টার
+            // ও ডটগুলো ছবির নিচে দেখানো হয়।
+            val breadcrumbs = remember(categories, product) {
+                CategoryTreeHelper.breadcrumbNames(
+                    categories = categories,
+                    categoryId = product.categoryId,
+                    subCategoryId = product.subCategoryId,
+                    subSubCategoryId = product.subSubCategoryId,
+                    fallbackCategoryName = product.categoryName,
+                    fallbackSubCategory = product.subCategory,
+                    fallbackSubSubCategory = product.subSubCategory
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .aspectRatio(4f / 3f)
                     .clip(RoundedCornerShape(20.dp))
+                    .clickable { showGallery = true }
             ) {
                 if (galleryImages.isEmpty()) {
                     ProductThumbnail(
@@ -1511,24 +1675,13 @@ fun ProductDetailSheet(
                         )
                     }
                 }
+            }
 
-                val breadcrumbs = remember(categories, product) {
-                    CategoryTreeHelper.breadcrumbNames(
-                        categories = categories,
-                        categoryId = product.categoryId,
-                        subCategoryId = product.subCategoryId,
-                        subSubCategoryId = product.subSubCategoryId,
-                        fallbackCategoryName = product.categoryName,
-                        fallbackSubCategory = product.subCategory,
-                        fallbackSubSubCategory = product.subSubCategory
-                    )
-                }
+            if (breadcrumbs.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     breadcrumbs.forEachIndexed { idx, label ->
                         Surface(
@@ -1548,29 +1701,15 @@ fun ProductDetailSheet(
                         }
                     }
                 }
+            }
 
-                if (galleryImages.size > 1) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xB3000000),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(12.dp)
-                    ) {
-                        Text(
-                            text = "${pagerState.currentPage + 1}/${galleryImages.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 10.dp)
-                    ) {
+            if (galleryImages.size > 1) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         repeat(galleryImages.size) { index ->
                             val selected = pagerState.currentPage == index
                             Box(
@@ -1579,12 +1718,27 @@ fun ProductDetailSheet(
                                     .width(if (selected) 18.dp else 6.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (selected) Color.White else Color.White.copy(alpha = 0.45f)
+                                        if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
                                     )
                             )
                         }
                     }
+                    Text(
+                        text = "${pagerState.currentPage + 1}/${galleryImages.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
+            }
+
+            if (showGallery) {
+                ProductGalleryDialog(
+                    product = product,
+                    initialPage = pagerState.currentPage,
+                    onDismiss = { showGallery = false }
+                )
             }
 
             Row(
@@ -1988,16 +2142,52 @@ fun AppReviewComposerDialog(
     var comment by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(Icons.Rounded.RateReview, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        },
-        title = {
-            Text("বাজার করুন অ্যাপ রিভিউ", fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // রিভিউ লেখার প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = "বাজার করুন অ্যাপ রিভিউ",
+        onBack = onDismiss,
+        saveLabel = "জমা দিন",
+        saveEnabled = !isSubmitting,
+        isBusy = isSubmitting,
+        saveTestTag = "app_review_submit_button",
+        onSave = {
+            val cleanName = reviewerName.trim()
+            if (cleanName.isEmpty()) {
+                onShowMessage("আপনার নাম টাইপ করুন")
+            } else if (isAuthenticated) {
+                isSubmitting = true
+                onSubmitAuthenticated(cleanName, rating, comment.trim()) {
+                    isSubmitting = false
+                }
+            } else {
+                isSubmitting = true
+                onPendingGuestDraft(
+                    PendingAppReviewDraft(
+                        reviewerName = cleanName,
+                        rating = rating,
+                        comment = comment.trim()
+                    )
+                )
+                onGoogleSignInClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {
+                        isSubmitting = false
+                        onDismiss()
+                    },
+                    onAuthError = { err ->
+                        isSubmitting = false
+                        onShowMessage(err)
+                    },
+                    scope = scope,
+                    onAuthCancelled = {
+                        isSubmitting = false
+                        onShowMessage("রিভিউ জমা দিতে Google যাচাই সম্পন্ন হয়নি")
+                    }
+                )
+            }
+        }
+    ) {
                 OutlinedTextField(
                     value = reviewerName,
                     onValueChange = { reviewerName = it },
@@ -2038,61 +2228,7 @@ fun AppReviewComposerDialog(
                         .fillMaxWidth()
                         .testTag("app_review_comment_input")
                 )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val cleanName = reviewerName.trim()
-                    if (cleanName.isEmpty()) {
-                        onShowMessage("আপনার নাম টাইপ করুন")
-                    } else if (isAuthenticated) {
-                        isSubmitting = true
-                        onSubmitAuthenticated(cleanName, rating, comment.trim()) {
-                            isSubmitting = false
-                        }
-                    } else {
-                        isSubmitting = true
-                        onPendingGuestDraft(
-                            PendingAppReviewDraft(
-                                reviewerName = cleanName,
-                                rating = rating,
-                                comment = comment.trim()
-                            )
-                        )
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isSubmitting = false
-                                onDismiss()
-                            },
-                            onAuthError = { err ->
-                                isSubmitting = false
-                                onShowMessage(err)
-                            },
-                            scope = scope,
-                            onAuthCancelled = {
-                                isSubmitting = false
-                                onShowMessage("রিভিউ জমা দিতে Google যাচাই সম্পন্ন হয়নি")
-                            }
-                        )
-                    }
-                },
-                enabled = !isSubmitting,
-                modifier = Modifier.testTag("app_review_submit_button")
-            ) {
-                if (isSubmitting) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                } else {
-                    Text("জমা দিন")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
-        }
-    )
+    }
 }
 
 fun StoreSettings.hasAnySocialLink(): Boolean =
@@ -2405,7 +2541,7 @@ private fun HomePersonalizedSection(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(86.dp)
+                                    .aspectRatio(4f / 3f)
                                     .clip(RoundedCornerShape(12.dp))
                             ) {
                                 ProductThumbnail(
@@ -2414,12 +2550,11 @@ private fun HomePersonalizedSection(
                                     contentDescription = prod.name,
                                     modifier = Modifier.fillMaxSize()
                                 )
+                            }
+                            if (item.reasonTag.isNotBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.92f),
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .padding(6.dp)
+                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.92f)
                                 ) {
                                     Text(
                                         text = item.reasonTag,

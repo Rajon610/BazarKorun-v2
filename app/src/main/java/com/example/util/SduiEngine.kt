@@ -60,7 +60,7 @@ data class AppSectionCopy(
     val cartDescription: String = "পরিমাণ মিলিয়ে ক্যাশ অন ডেলিভারি বা বিকাশ/নগদ/রকেটে অর্ডার কনফার্ম করুন",
     val checkoutTitle: String = "অর্ডার কনফার্মেশন",
     val checkoutDescription: String = "ডেলিভারির ঠিকানা ও পেমেন্ট মাধ্যম যাচাই করে অর্ডার সম্পন্ন করুন",
-    val messagesTitle: String = "দোকানদারের সাথে সরাসরি মেসেজ",
+    val messagesTitle: String = "কাস্টমার সাপোর্টের সাথে সরাসরি মেসেজ",
     val messagesSubtitle: String = "যেকোনো পণ্য, দাম বা ডেলিভারি সম্পর্কে সরাসরি কথা বলুন",
     val ordersSectionTitle: String = "আমার অর্ডার তালিকা",
     val ordersSectionDesc: String = "চলমান ও সম্পন্ন হওয়া সকল অর্ডারের অবস্থা দেখুন এবং রিভিউ দিন",

@@ -203,6 +203,23 @@ class BazarRepository(
         }
     }
 
+    // স্টোর নোটিশ ডিলিট (#৩৭) — এডমিনের জন্য। রুলসে update: false, তাই
+    // নোটিশ এডিট = নতুন নোটিশ বানিয়ে পুরনোটা ডিলিট (ViewModel-এ)।
+    suspend fun deleteStoreNotice(noticeId: String): Result<Unit> {
+        val docPath = "storeNotices/$noticeId"
+        return try {
+            requireUserId()
+            require(noticeId.isNotBlank()) { "Invalid noticeId" }
+            db.collection("storeNotices").document(noticeId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     fun observeStoreSettings(): Flow<StoreSettings> = flow {
         val path = "appSettings/store"
         emitAll(
@@ -462,7 +479,10 @@ class BazarRepository(
         name: String,
         phone: String,
         deliveryArea: String,
-        addressNote: String
+        addressNote: String,
+        gender: String = "",
+        dateOfBirth: String = "",
+        photoBase64: String? = null
     ): Result<Unit> {
         var docPath = "users/unauthenticated"
         return try {
@@ -474,44 +494,80 @@ class BazarRepository(
             val cleanPhone = phone.trim().ifBlank { authPhone }.take(20)
             val cleanArea = if (deliveryArea in DeliveryArea.entries.map { it.title }) deliveryArea else ""
             val cleanAddress = addressNote.trim().take(200)
+            val cleanGender = gender.trim().take(20)
+            val cleanDob = dateOfBirth.trim().take(20)
+            val cleanPhoto = photoBase64?.trim()?.takeIf { it.isNotEmpty() && it.length <= 200000 }
 
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
             val existing = docRef.get().await()
             val myCode = resolveReferralCode(uid, existing.getString("referralCode").orEmpty())
             if (existing.exists()) {
-                docRef.update(
-                    mapOf(
-                        "name" to cleanName,
-                        "phone" to cleanPhone,
-                        "deliveryArea" to cleanArea,
-                        "addressNote" to cleanAddress,
-                        "referralCode" to myCode,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val updatePayload = mutableMapOf<String, Any>(
+                    "name" to cleanName,
+                    "phone" to cleanPhone,
+                    "deliveryArea" to cleanArea,
+                    "addressNote" to cleanAddress,
+                    "gender" to cleanGender,
+                    "dateOfBirth" to cleanDob,
+                    "referralCode" to myCode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanPhoto != null) {
+                    updatePayload["photoBase64"] = cleanPhoto
+                } else if (photoBase64 != null) {
+                    updatePayload["photoBase64"] = FieldValue.delete()
+                }
+                docRef.update(updatePayload).await()
             } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "name" to cleanName,
-                        "phone" to cleanPhone,
-                        "email" to email.take(100),
-                        "deliveryArea" to cleanArea,
-                        "addressNote" to cleanAddress,
-                        "referralCode" to myCode,
-                        "referredByCode" to "",
-                        "referralCount" to 0L,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val setPayload = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "name" to cleanName,
+                    "phone" to cleanPhone,
+                    "email" to email.take(100),
+                    "deliveryArea" to cleanArea,
+                    "addressNote" to cleanAddress,
+                    "gender" to cleanGender,
+                    "dateOfBirth" to cleanDob,
+                    "referralCode" to myCode,
+                    "referredByCode" to "",
+                    "referralCount" to 0L,
+                    "rewardPoints" to 0L,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanPhoto != null) setPayload["photoBase64"] = cleanPhoto
+                docRef.set(setPayload).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Deletes the customer's account: their Firestore customer document and
+     * their Firebase Auth user. Firebase requires a recent sign-in for this;
+     * when the session is too old the call fails and the UI asks the user to
+     * sign in again first. Callers must sign the user out locally afterwards.
+     */
+    suspend fun deleteCustomerAccount(): Result<Unit> {
+        var docPath = "users/unauthenticated"
+        return try {
+            val uid = requireUserId()
+            val user = auth.currentUser
+                ?: return Result.failure(IllegalStateException("লগইন করা নেই"))
+            docPath = "users/$uid"
+            runCatching { db.collection("users").document(uid).delete().await() }
+            user.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -552,6 +608,13 @@ class BazarRepository(
                 ).await()
             } else {
                 val patch = mutableMapOf<String, Any>()
+                // সাইন আপের নাম অটো আসবে (#৩৪) — প্রোফাইলে নাম খালি থাকলে
+                // Google অ্যাকাউন্টের নাম বসিয়ে দেওয়া হবে, যাতে চেকআউটে
+                // নাম-ঠিকানা অটো পূরণ হয়।
+                val cleanName = displayName.trim().take(60)
+                if (cleanName.isNotBlank() && existing.getString("name").isNullOrBlank()) {
+                    patch["name"] = cleanName
+                }
                 if (cleanPhone.isNotBlank() && existing.getString("phone").isNullOrBlank()) {
                     patch["phone"] = cleanPhone
                 }
@@ -619,9 +682,17 @@ class BazarRepository(
                             "name" to prod.name,
                             "categoryId" to prod.categoryId,
                             "categoryName" to prod.categoryName,
+                            "subCategoryId" to prod.subCategoryId,
+                            "subCategory" to prod.subCategory,
+                            "subSubCategoryId" to prod.subSubCategoryId,
+                            "subSubCategory" to prod.subSubCategory,
+                            "sortOrder" to prod.sortOrder,
                             "pricePerBaseUnit" to prod.pricePerBaseUnit,
                             "unitType" to prod.unitType,
                             "unitLabel" to prod.unitLabel,
+                            "displayPriceQuantity" to prod.displayPriceQuantity,
+                            "displayPriceUnit" to prod.displayPriceUnit,
+                            "displayPriceLabel" to prod.displayPriceLabel,
                             "minQuantity" to prod.minQuantity,
                             "stepQuantity" to prod.stepQuantity,
                             "minQuantityUnit" to prod.minQuantityUnit,
@@ -632,6 +703,9 @@ class BazarRepository(
                             "headlineEn" to prod.headlineEn,
                             "showOnHome" to prod.showOnHome,
                             "inStock" to prod.inStock,
+                            "offerMinQuantity" to prod.offerMinQuantity,
+                            "offerDiscountAmount" to prod.offerDiscountAmount,
+                            "offerLabel" to prod.offerLabel,
                             "catalogScope" to "public",
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
@@ -774,7 +848,8 @@ class BazarRepository(
         iconKey: String,
         sortOrder: Long,
         parentId: String = "",
-        level: Long = 0L
+        level: Long = 0L,
+        iconImageBase64: String = ""
     ): Result<String> {
         var docPath = "categories"
         return try {
@@ -790,6 +865,7 @@ class BazarRepository(
                 mapOf(
                     "name" to cleanName,
                     "iconKey" to iconKey.trim().ifEmpty { "eco" }.take(30),
+                    "iconImageBase64" to iconImageBase64.trim().take(200000),
                     "parentId" to cleanParent,
                     "level" to resolvedLevel,
                     "catalogScope" to "public",
@@ -812,7 +888,8 @@ class BazarRepository(
         name: String,
         iconKey: String,
         parentId: String? = null,
-        level: Long? = null
+        level: Long? = null,
+        iconImageBase64: String? = null
     ): Result<Unit> {
         val docPath = "categories/$categoryId"
         return try {
@@ -825,6 +902,15 @@ class BazarRepository(
                 "iconKey" to iconKey.trim().ifEmpty { "eco" }.take(30),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (iconImageBase64 != null) {
+                // null = leave unchanged; blank = remove icon; otherwise set it.
+                val cleanIcon = iconImageBase64.trim()
+                if (cleanIcon.isNotEmpty() && cleanIcon.length <= 200000) {
+                    payload["iconImageBase64"] = cleanIcon
+                } else {
+                    payload["iconImageBase64"] = FieldValue.delete()
+                }
+            }
             if (parentId != null) {
                 val cleanParent = parentId.trim().take(128).takeIf { it != categoryId }.orEmpty()
                 payload["parentId"] = cleanParent
@@ -878,6 +964,7 @@ class BazarRepository(
     suspend fun saveProduct(
         existingProductId: String?,
         name: String,
+        nameEn: String = "",
         categoryId: String,
         categoryName: String,
         subCategoryId: String = "",
@@ -935,6 +1022,7 @@ class BazarRepository(
 
             val payload = mutableMapOf<String, Any?>(
                 "name" to cleanName,
+                "nameEn" to nameEn.trim().take(80),
                 "categoryId" to categoryId,
                 "categoryName" to categoryName.trim().take(40).ifEmpty { "সবজি" },
                 "subCategoryId" to subCategoryId.trim().take(128),
@@ -1050,7 +1138,9 @@ class BazarRepository(
         paymentSenderPhone: String = "",
         paymentTransactionId: String = "",
         deliveryFee: Double = 0.0,
-        deliveryChargeText: String = "ফ্রি ডেলিভারি"
+        deliveryChargeText: String = "ফ্রি ডেলিভারি",
+        // ছাড় (#২১-গ) — সিঙ্গেল অর্ডারে প্রতি ৫০০ টাকায় ১০ টাকা।
+        loyaltyDiscount: Double = 0.0
     ): Result<Unit> {
         var docPath = "orders"
         return try {
@@ -1079,7 +1169,10 @@ class BazarRepository(
                 if (cleanDeliveryFee <= 0.0) "ফ্রি ডেলিভারি" else "৳${cleanDeliveryFee.toInt()} ডেলিভারি চার্জ"
             }
             val itemsTotal = cartItems.sumOf { it.subtotal }.toDouble()
-            val total = (itemsTotal + cleanDeliveryFee).coerceAtMost(500000.0)
+            val cleanDiscount = loyaltyDiscount.takeIf { !it.isNaN() }
+                ?.coerceIn(0.0, itemsTotal) ?: 0.0
+            val total = (itemsTotal + cleanDeliveryFee - cleanDiscount)
+                .coerceAtMost(500000.0).coerceAtLeast(0.0)
             val summary = cartItems.joinToString(", ") {
                 "${it.product.name} (${it.formattedQuantity}) - ৳${it.subtotal}"
             }.take(1500)
@@ -1117,6 +1210,7 @@ class BazarRepository(
                 "deliveryChargeText" to cleanDeliveryText,
                 "deliveryFeeAmount" to cleanDeliveryFee,
                 "totalAmount" to total,
+                "loyaltyDiscount" to cleanDiscount,
                 "itemsSummary" to summary,
                 "items" to lineMaps,
                 "status" to OrderStatus.PENDING.name,
@@ -1914,6 +2008,9 @@ class BazarRepository(
                 "deliveryFeeBdt" to (settings.deliveryFeeBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 50000.0) ?: 0.0),
                 "freeDeliveryMinOrderBdt" to (settings.freeDeliveryMinOrderBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 500000.0) ?: 0.0),
                 "minOrderAmountBdt" to (settings.minOrderAmountBdt.takeIf { !it.isNaN() }?.coerceIn(0.0, 500000.0) ?: 0.0),
+                "discountEnabled" to settings.discountEnabled,
+                "discountBlockBdt" to settings.discountBlockBdt.coerceIn(100L, 100000L),
+                "discountAmountBdt" to settings.discountAmountBdt.coerceIn(0L, 100000L),
                 "sduiLayoutJson" to settings.sduiLayoutJson.trim().take(16000),
                 "sectionCopyJson" to settings.sectionCopyJson.trim().take(8000),
                 "shopOpenLabel" to settings.shopOpenLabel.trim().take(80).ifEmpty { "ডেলিভারি সার্ভিস চালু আছে" },

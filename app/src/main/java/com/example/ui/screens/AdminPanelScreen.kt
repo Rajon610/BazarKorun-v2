@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChatBubble
@@ -125,8 +127,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.data.model.AdminRecord
 import com.example.data.model.AppReview
@@ -146,11 +146,13 @@ import com.example.data.model.QUANTITY_UNIT_OPTIONS
 import com.example.data.model.QrLinkItem
 import com.example.data.model.SELLING_UNIT_OPTIONS
 import com.example.data.model.StoreSettings
+import com.example.data.model.StoreNotice
 import com.example.data.model.UserProfile
 import com.example.data.model.computePackPriceFromUnitRate
 import com.example.data.model.computeUnitRateFromPack
 import com.example.data.model.formatTaka
 import com.example.ui.AdminSubTab
+import com.example.ui.components.FullScreenEditPage
 import com.example.ui.components.PremiumCategoryChip
 import com.example.ui.components.PremiumEmptyState
 import com.example.ui.components.PremiumFormSection
@@ -158,8 +160,10 @@ import com.example.ui.components.PremiumSearchField
 import com.example.ui.components.PremiumSectionHeader
 import com.example.ui.components.ProductThumbnail
 import com.example.ui.components.categoryIconFor
+import com.example.util.EnglishNameGenerator
 import com.example.util.MediaHelper
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -180,15 +184,17 @@ fun AdminPanelScreen(
     messages: List<ChatMessage>,
     productReviews: List<ProductReview> = emptyList(),
     appReviews: List<AppReview> = emptyList(),
+    storeNotices: List<StoreNotice> = emptyList(),
     isBusy: Boolean,
     onSeedDefaultCatalog: () -> Unit,
-    onAddCategory: (name: String, iconKey: String, sortOrder: Long, parentId: String, level: Long) -> Unit,
-    onUpdateCategory: (categoryId: String, name: String, iconKey: String, parentId: String?, level: Long?) -> Unit,
+    onAddCategory: (name: String, iconKey: String, sortOrder: Long, parentId: String, level: Long, iconImageBase64: String) -> Unit,
+    onUpdateCategory: (categoryId: String, name: String, iconKey: String, parentId: String?, level: Long?, iconImageBase64: String?) -> Unit,
     onReorderCategory: (categoryId: String, sortOrder: Long) -> Unit = { _, _ -> },
     onDeleteCategory: (String) -> Unit,
     onSaveProduct: (
         existingId: String?,
         name: String,
+        nameEn: String,
         catId: String,
         catName: String,
         subCatId: String,
@@ -266,6 +272,9 @@ fun AdminPanelScreen(
         String?, String, String, String, String, String?, String?, String, Boolean, Long, () -> Unit
     ) -> Unit,
     onDeleteBanner: (String) -> Unit,
+    onSaveStoreNotice: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
+    onUpdateStoreNotice: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onDeleteStoreNotice: (String) -> Unit = {},
     onSaveQrLink: (
         existingQrId: String?,
         title: String,
@@ -287,6 +296,10 @@ fun AdminPanelScreen(
 ) {
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var showProductForm by remember { mutableStateOf(false) }
+
+    // ড্যাশবোর্ডের সাম্প্রতিক অর্ডার থেকে সরাসরি নতুন অর্ডার / এডিট (#৩৭)।
+    var showDashboardOrderEditor by remember { mutableStateOf(false) }
+    var dashboardEditingOrder by remember { mutableStateOf<Order?>(null) }
 
     val unreadCount = remember(threads) { threads.sumOf { it.unreadByAdmin }.toInt() }
     val pendingOrderCount = remember(orders) {
@@ -337,6 +350,7 @@ fun AdminPanelScreen(
                     messages = messages,
                     productReviews = productReviews,
                     appReviews = appReviews,
+                    storeNotices = storeNotices,
                     isBusy = isBusy,
                     onSeedDefaultCatalog = onSeedDefaultCatalog,
                     onAddCategory = onAddCategory,
@@ -345,6 +359,10 @@ fun AdminPanelScreen(
                     onDeleteCategory = onDeleteCategory,
                     onEditProduct = {
                         editingProduct = it
+                        showProductForm = true
+                    },
+                    onAddProduct = {
+                        editingProduct = null
                         showProductForm = true
                     },
                     onReorderProduct = onReorderProduct,
@@ -367,6 +385,18 @@ fun AdminPanelScreen(
                     onSaveStoreSettings = onSaveStoreSettings,
                     onSaveBanner = onSaveBanner,
                     onDeleteBanner = onDeleteBanner,
+                    onSaveStoreNotice = onSaveStoreNotice,
+                    onUpdateStoreNotice = onUpdateStoreNotice,
+                    onDeleteStoreNotice = onDeleteStoreNotice,
+                    onAddDashboardOrder = {
+                        dashboardEditingOrder = null
+                        showDashboardOrderEditor = true
+                    },
+                    onEditDashboardOrder = {
+                        dashboardEditingOrder = it
+                        showDashboardOrderEditor = true
+                    },
+                    onDeleteDashboardOrder = onDeleteOrder,
                     onSaveQrLink = onSaveQrLink,
                     onDeleteQrLink = onDeleteQrLink,
                     onGrantAdminAccess = onGrantAdminAccess,
@@ -437,10 +467,11 @@ fun AdminPanelScreen(
             onAddCategory = onAddCategory,
             onDeleteCategory = onDeleteCategory,
             onDismiss = { showProductForm = false },
-            onSave = { name, catId, catName, subCatId, subCategory, subSubCatId, subSubCategory, sortOrder, price, unitType, unitLabel, displayPriceQty, displayPriceUnit, displayPriceLabel, minQty, stepQty, minUnit, imageKey, customB64, gallery, desc, descEn, headline, headlineEn, showHome, inStock, offerMinQty, offerDiscount, offerLabel ->
+            onSave = { name, nameEn, catId, catName, subCatId, subCategory, subSubCatId, subSubCategory, sortOrder, price, unitType, unitLabel, displayPriceQty, displayPriceUnit, displayPriceLabel, minQty, stepQty, minUnit, imageKey, customB64, gallery, desc, descEn, headline, headlineEn, showHome, inStock, offerMinQty, offerDiscount, offerLabel ->
                 onSaveProduct(
                     editingProduct?.id,
                     name,
+                    nameEn,
                     catId,
                     catName,
                     subCatId,
@@ -476,6 +507,50 @@ fun AdminPanelScreen(
             onShowMessage = onShowMessage
         )
     }
+
+    // ড্যাশবোর্ড থেকে নতুন অর্ডার / অর্ডার এডিট (#৩৭) — একই এডিটর পেজ।
+    if (showDashboardOrderEditor) {
+        OrderEditorDialog(
+            existingOrder = dashboardEditingOrder,
+            isBusy = isBusy,
+            onDismiss = { showDashboardOrderEditor = false },
+            onSave = { cName, cPhone, dArea, addr, summary, total, fee, chargeTxt, payMethod, status ->
+                val target = dashboardEditingOrder
+                if (target == null) {
+                    onCreateManualOrder(
+                        cName,
+                        cPhone,
+                        dArea,
+                        addr,
+                        summary,
+                        total,
+                        fee,
+                        chargeTxt,
+                        payMethod,
+                        status
+                    ) {
+                        showDashboardOrderEditor = false
+                    }
+                } else {
+                    onUpdateOrderByAdmin(
+                        target.id,
+                        cName,
+                        cPhone,
+                        dArea,
+                        addr,
+                        summary,
+                        total,
+                        fee,
+                        chargeTxt,
+                        payMethod,
+                        status
+                    ) {
+                        showDashboardOrderEditor = false
+                    }
+                }
+            }
+        )
+    }
 }
 
 
@@ -496,12 +571,14 @@ private fun AdminPanelContent(
     messages: List<ChatMessage>,
     productReviews: List<ProductReview>,
     appReviews: List<AppReview>,
+    storeNotices: List<StoreNotice> = emptyList(),
     isBusy: Boolean,
     onSeedDefaultCatalog: () -> Unit,
-    onAddCategory: (String, String, Long, String, Long) -> Unit,
-    onUpdateCategory: (String, String, String, String?, Long?) -> Unit,
+    onAddCategory: (String, String, Long, String, Long, String) -> Unit,
+    onUpdateCategory: (String, String, String, String?, Long?, String?) -> Unit,
     onReorderCategory: (String, Long) -> Unit,
     onDeleteCategory: (String) -> Unit,
+    onAddProduct: () -> Unit = {},
     onEditProduct: (Product) -> Unit,
     onReorderProduct: (String, Long) -> Unit,
     onDeleteProduct: (String) -> Unit,
@@ -523,6 +600,12 @@ private fun AdminPanelContent(
     onSaveStoreSettings: (StoreSettings) -> Unit,
     onSaveBanner: (String?, String, String, String, String, String?, String?, String, Boolean, Long, () -> Unit) -> Unit,
     onDeleteBanner: (String) -> Unit,
+    onSaveStoreNotice: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
+    onUpdateStoreNotice: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onDeleteStoreNotice: (String) -> Unit = {},
+    onAddDashboardOrder: () -> Unit = {},
+    onEditDashboardOrder: (Order) -> Unit = {},
+    onDeleteDashboardOrder: (String) -> Unit = {},
     onSaveQrLink: (String?, String, String, String, String?, String, Boolean, Long, () -> Unit) -> Unit,
     onDeleteQrLink: (String) -> Unit,
     onGrantAdminAccess: (String, String) -> Unit,
@@ -548,7 +631,10 @@ private fun AdminPanelContent(
             },
             onOpenCustomers = { onSelectSubTab(AdminSubTab.CUSTOMERS) },
             onOpenAllOrders = { onSelectSubTab(AdminSubTab.ORDERS) },
-            onOpenInbox = { onSelectSubTab(AdminSubTab.INBOX) }
+            onOpenInbox = { onSelectSubTab(AdminSubTab.INBOX) },
+            onAddOrder = onAddDashboardOrder,
+            onEditOrder = onEditDashboardOrder,
+            onDeleteOrder = onDeleteDashboardOrder
         )
 
         AdminSubTab.ORDERS -> AdminOrdersTab(
@@ -579,6 +665,7 @@ private fun AdminPanelContent(
             categories = categories,
             products = products,
             onSeedDefaultCatalog = onSeedDefaultCatalog,
+            onAddProduct = onAddProduct,
             onEditProduct = onEditProduct,
             onReorderProduct = onReorderProduct,
             onDeleteProduct = onDeleteProduct
@@ -602,10 +689,14 @@ private fun AdminPanelContent(
             adminRecords = adminRecords,
             productReviews = productReviews,
             appReviews = appReviews,
+            storeNotices = storeNotices,
             isBusy = isBusy,
             onSaveStoreSettings = onSaveStoreSettings,
             onSaveBanner = onSaveBanner,
             onDeleteBanner = onDeleteBanner,
+            onSaveStoreNotice = onSaveStoreNotice,
+            onUpdateStoreNotice = onUpdateStoreNotice,
+            onDeleteStoreNotice = onDeleteStoreNotice,
             onSaveQrLink = onSaveQrLink,
             onDeleteQrLink = onDeleteQrLink,
             onGrantAdminAccess = onGrantAdminAccess,
@@ -843,12 +934,15 @@ private fun AdminProductsTab(
     categories: List<Category>,
     products: List<Product>,
     onSeedDefaultCatalog: () -> Unit,
+    onAddProduct: () -> Unit = {},
     onEditProduct: (Product) -> Unit,
     onReorderProduct: (String, Long) -> Unit,
     onDeleteProduct: (String) -> Unit
 ) {
     var isGridView by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var selectedProductDetail by remember { mutableStateOf<Product?>(null) }
+    var productPendingDelete by remember { mutableStateOf<Product?>(null) }
     var selectedCategoryFilter by remember { mutableStateOf<String?>(null) }
     var stockFilter by remember { mutableStateOf("all") }
 
@@ -860,6 +954,7 @@ private fun AdminProductsTab(
         sortedAll.filter { p ->
             val matchesQuery = clean.isEmpty() ||
                 p.name.lowercase().contains(clean) ||
+                p.nameEn.lowercase().contains(clean) ||
                 p.categoryName.lowercase().contains(clean) ||
                 p.subCategory.lowercase().contains(clean) ||
                 p.subSubCategory.lowercase().contains(clean)
@@ -940,6 +1035,20 @@ private fun AdminProductsTab(
                     testTagValue = "admin_products_search"
                 )
 
+                // উপরে স্পষ্ট অ্যাড বাটন (#৩৭) — নতুন পণ্য যোগ করুন।
+                Button(
+                    onClick = onAddProduct,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("admin_add_product_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("নতুন পণ্য")
+                }
+
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         PremiumCategoryChip(
@@ -994,7 +1103,8 @@ private fun AdminProductsTab(
                             onMoveUp = { moveProductInGlobalList(prod, -1) },
                             onMoveDown = { moveProductInGlobalList(prod, 1) },
                             onEdit = { onEditProduct(prod) },
-                            onDelete = { onDeleteProduct(prod.id) },
+                            onDelete = { productPendingDelete = prod },
+                            onOpenDetail = { selectedProductDetail = prod },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1005,97 +1115,142 @@ private fun AdminProductsTab(
             }
         } else {
             items(filteredProducts, key = { it.id }) { prod ->
-                val globalIdx = sortedAll.indexOfFirst { it.id == prod.id }
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedProductDetail = prod }
+                        .testTag("admin_product_row_${prod.id}")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         ProductThumbnail(
                             imageKey = prod.imageKey,
                             customImageBase64 = prod.customImageBase64,
                             contentDescription = prod.name,
                             modifier = Modifier
-                                .size(62.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = prod.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = prod.priceHeadline(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (prod.inStock) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
+                        ) {
                             Text(
-                                text = prod.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${prod.priceHeadline()} • ${prod.minQuantityBadge()}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            val offerBadge = prod.offerBadgeText()
-                            if (offerBadge != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                    modifier = Modifier.padding(vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = offerBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            val catBreadcrumb = CategoryTreeHelper.breadcrumbNames(
-                                categories = categories,
-                                categoryId = prod.categoryId,
-                                subCategoryId = prod.subCategoryId,
-                                subSubCategoryId = prod.subSubCategoryId,
-                                fallbackCategoryName = prod.categoryName,
-                                fallbackSubCategory = prod.subCategory,
-                                fallbackSubSubCategory = prod.subSubCategory
-                            ).joinToString(" › ")
-                            val extraImgs = if (prod.galleryImagesBase64.isNotEmpty()) " • +${prod.galleryImagesBase64.size} ছবি" else ""
-                            Text(
-                                text = "#${prod.sortOrder} • $catBreadcrumb • ${if (prod.inStock) "স্টক আছে" else "স্টক শেষ"}$extraImgs",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = if (prod.inStock) "স্টক আছে" else "স্টক শেষ",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (prod.inStock) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconButton(
-                                onClick = { moveProductInGlobalList(prod, -1) },
-                                enabled = globalIdx > 0,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "উপরে নিন", modifier = Modifier.size(18.dp))
-                            }
-                            IconButton(
-                                onClick = { moveProductInGlobalList(prod, 1) },
-                                enabled = globalIdx in 0 until sortedAll.lastIndex,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "নিচে নিন", modifier = Modifier.size(18.dp))
-                            }
+                        // সারিতেই চোখে পড়ে এমন এডিট + ডিলিট (#৩৭)।
+                        IconButton(
+                            onClick = { onEditProduct(prod) },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "এডিট",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
-                        IconButton(onClick = { onEditProduct(prod) }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "এডিট", tint = MaterialTheme.colorScheme.primary)
+                        IconButton(
+                            onClick = { productPendingDelete = prod },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "ডিলিট",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
-                        IconButton(onClick = { onDeleteProduct(prod.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "ডিলিট", tint = MaterialTheme.colorScheme.error)
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "বিস্তারিত দেখুন",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         }
 
         item { Spacer(modifier = Modifier.height(72.dp)) }
+    }
+
+    val detailProduct = selectedProductDetail
+    if (detailProduct != null) {
+        val detailIdx = sortedAll.indexOfFirst { it.id == detailProduct.id }
+        AdminProductDetailDialog(
+            product = detailProduct,
+            categories = categories,
+            canMoveUp = detailIdx > 0,
+            canMoveDown = detailIdx in 0 until sortedAll.lastIndex,
+            onMoveUp = { moveProductInGlobalList(detailProduct, -1) },
+            onMoveDown = { moveProductInGlobalList(detailProduct, 1) },
+            onEdit = {
+                selectedProductDetail = null
+                onEditProduct(detailProduct)
+            },
+            onDelete = {
+                selectedProductDetail = null
+                productPendingDelete = detailProduct
+            },
+            onDismiss = { selectedProductDetail = null }
+        )
+    }
+
+    // পণ্য ডিলিটে সবসময় কনফার্মেশন (#৩৭)।
+    val prodPendingDel = productPendingDelete
+    if (prodPendingDel != null) {
+        AlertDialog(
+            onDismissRequest = { productPendingDelete = null },
+            title = { Text("পণ্য ডিলিট করবেন?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "\"${prodPendingDel.name}\" পণ্যটি স্থায়ীভাবে মুছে ফেলা হবে।",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteProduct(prodPendingDel.id)
+                        productPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("ডিলিট")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { productPendingDelete = null }) { Text("বাতিল") }
+            }
+        )
     }
 }
 
@@ -1108,81 +1263,211 @@ private fun AdminProductGridCard(
     onMoveDown: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onOpenDetail: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // গ্রিড কার্ডেও সারিতেই এডিট + ডিলিট বাটন (#৩৭); ট্যাপ করলে
+    // বিস্তারিত পেজ খুলবে।
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier
+        modifier = modifier.clickable { onOpenDetail() }
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(10.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
             ProductThumbnail(
                 imageKey = product.imageKey,
                 customImageBase64 = product.customImageBase64,
                 contentDescription = product.name,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(98.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(8.dp))
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = product.name,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = product.priceHeadline(),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-            val offerBadge = product.offerBadgeText()
-            if (offerBadge != null) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = offerBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            Text(
-                text = "${product.categoryName}${if (product.subCategory.isNotBlank()) " (${product.subCategory})" else ""} • ${if (product.inStock) "স্টক" else "শেষ"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+            Spacer(modifier = Modifier.width(6.dp))
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (product.inStock) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer
             ) {
-                IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "উপরে", modifier = Modifier.size(16.dp))
-                }
-                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "নিচে", modifier = Modifier.size(16.dp))
-                }
-                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "এডিট", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                }
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "ডিলিট", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                }
+                Text(
+                    text = if (product.inStock) "স্টক" else "শেষ",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (product.inStock) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "এডিট",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = "ডিলিট",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun AdminProductDetailDialog(
+    product: Product,
+    categories: List<Category>,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val catBreadcrumb = CategoryTreeHelper.breadcrumbNames(
+        categories = categories,
+        categoryId = product.categoryId,
+        subCategoryId = product.subCategoryId,
+        subSubCategoryId = product.subSubCategoryId,
+        fallbackCategoryName = product.categoryName,
+        fallbackSubCategory = product.subCategory,
+        fallbackSubSubCategory = product.subSubCategory
+    ).joinToString(" › ")
+    val offerBadge = product.offerBadgeText()
+    // বিস্তারিত পেজ (#৩১) — পপ-আপ নয়, আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = product.name,
+        onBack = onDismiss,
+        saveLabel = "এডিট করুন",
+        cancelLabel = "বন্ধ করুন",
+        onSave = onEdit
+    ) {
+                ProductThumbnail(
+                    imageKey = product.imageKey,
+                    customImageBase64 = product.customImageBase64,
+                    contentDescription = product.name,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+                if (product.nameEn.isNotBlank()) {
+                    Text(
+                        text = "English: ${product.nameEn}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = "${product.priceHeadline()} • ${product.minQuantityBadge()}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "ক্যাটাগরি: $catBreadcrumb",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (offerBadge != null) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = offerBadge,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "স্টক: ${if (product.inStock) "স্টক আছে" else "স্টক শেষ"} • হোম স্ক্রিনে: ${if (product.showOnHome) "দেখাবে" else "দেখাবে না"} • ক্রম #${product.sortOrder}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (product.galleryImagesBase64.isNotEmpty()) {
+                    Text(
+                        text = "আরও ${product.galleryImagesBase64.size}টি ছবি যুক্ত আছে",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (product.headline.isNotBlank()) {
+                    Text(text = product.headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+                if (product.description.isNotBlank()) {
+                    Text(text = product.description, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (product.headlineEn.isNotBlank()) {
+                    Text(text = product.headlineEn, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+                if (product.descriptionEn.isNotBlank()) {
+                    Text(text = product.descriptionEn, style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onMoveUp,
+                        enabled = canMoveUp,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("উপরে", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onMoveDown,
+                        enabled = canMoveDown,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("নিচে", maxLines = 1)
+                    }
+                    Button(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ডিলিট", maxLines = 1)
+                    }
+                }
     }
 }
 
@@ -1191,19 +1476,40 @@ private fun AdminProductGridCard(
 private fun AdminCategoriesTab(
     categories: List<Category>,
     isBusy: Boolean,
-    onAddCategory: (String, String, Long, String, Long) -> Unit,
-    onUpdateCategory: (String, String, String, String?, Long?) -> Unit,
+    onAddCategory: (String, String, Long, String, Long, String) -> Unit,
+    onUpdateCategory: (String, String, String, String?, Long?, String?) -> Unit,
     onReorderCategory: (String, Long) -> Unit,
     onDeleteCategory: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val iconScope = rememberCoroutineScope()
     var newName by remember { mutableStateOf("") }
-    var selectedIcon by remember { mutableStateOf("eco") }
     var newParentId by remember { mutableStateOf("") }
     var newLevel by remember { mutableStateOf(0L) }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var deletingCategory by remember { mutableStateOf<Category?>(null) }
     var catQuery by remember { mutableStateOf("") }
-    val icons = listOf("eco" to "পাতা", "grass" to "মূল", "spa" to "লতা", "local_florist" to "ফুল/মসলা")
+    var newIconBase64 by remember { mutableStateOf("") }
+    var editIconBase64 by remember { mutableStateOf("") }
+
+    val newIconPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            iconScope.launch {
+                MediaHelper.compressGalleryImageToBase64(context, uri, 140_000)?.let { newIconBase64 = it }
+            }
+        }
+    }
+    val editIconPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            iconScope.launch {
+                MediaHelper.compressGalleryImageToBase64(context, uri, 140_000)?.let { editIconBase64 = it }
+            }
+        }
+    }
 
     val flattenedTree = remember(categories) {
         CategoryTreeHelper.flattenWithDepth(categories)
@@ -1355,23 +1661,41 @@ private fun AdminCategoriesTab(
                             .fillMaxWidth()
                             .testTag("admin_new_category_input")
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // Per-category icon: uploaded image if any, otherwise the default art
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        icons.forEach { (key, label) ->
-                            FilterChip(
-                                selected = selectedIcon == key,
-                                onClick = { selectedIcon = key },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = categoryIconFor(key),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text(label) }
+                        val newIconBitmap = remember(newIconBase64) {
+                            MediaHelper.decodeBase64ToBitmap(newIconBase64)
+                        }
+                        if (newIconBitmap != null) {
+                            Image(
+                                bitmap = newIconBitmap.asImageBitmap(),
+                                contentDescription = "ক্যাটাগরির আইকন",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                             )
+                        } else {
+                            Icon(
+                                imageVector = categoryIconFor("eco"),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { newIconPicker.launch("image/*") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("আইকন বাছুন", maxLines = 1)
+                        }
+                        if (newIconBase64.isNotBlank()) {
+                            TextButton(onClick = { newIconBase64 = "" }) { Text("আইকন সরান") }
                         }
                     }
                     Button(
@@ -1381,12 +1705,14 @@ private fun AdminCategoriesTab(
                                 val siblingCount = categories.count { it.parentId == resolvedParent }
                                 onAddCategory(
                                     newName.trim(),
-                                    selectedIcon,
+                                    "eco",
                                     (siblingCount + 1).toLong(),
                                     resolvedParent,
-                                    newLevel
+                                    newLevel,
+                                    newIconBase64
                                 )
                                 newName = ""
+                                newIconBase64 = ""
                             }
                         },
                         enabled = !isBusy && newName.trim().isNotEmpty() && (newLevel == 0L || newParentId.isNotBlank()),
@@ -1432,122 +1758,102 @@ private fun AdminCategoriesTab(
         }
 
         items(filteredTree, key = { it.first.id }) { (cat, depth) ->
-            val siblings = categories.filter { it.parentId == cat.parentId }
-                .sortedWith(compareBy<Category> { it.sortOrder }.thenBy { it.name.lowercase() })
-            val siblingIdx = siblings.indexOfFirst { it.id == cat.id }
-            val parentName = categories.firstOrNull { it.id == cat.parentId }?.name
             val levelLabel = when (depth) {
                 0 -> "মূল"
                 1 -> "সাব"
                 else -> "সাব-সাব"
             }
-
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = (depth * 14).dp)
+                    .clickable {
+                        editIconBase64 = cat.iconImageBase64
+                        editingCategory = cat
+                    }
+                    .testTag("admin_category_row_${cat.id}")
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(12.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    val rowIconBitmap = remember(cat.iconImageBase64) {
+                        MediaHelper.decodeBase64ToBitmap(cat.iconImageBase64)
+                    }
+                    if (rowIconBitmap != null) {
+                        Image(
+                            bitmap = rowIconBitmap.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                    } else {
                         Icon(
                             imageVector = categoryIconFor(cat.iconKey),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = if (depth > 0) "↳ ${cat.name}" else cat.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = when (depth) {
-                                        0 -> MaterialTheme.colorScheme.primaryContainer
-                                        1 -> MaterialTheme.colorScheme.secondaryContainer
-                                        else -> MaterialTheme.colorScheme.tertiaryContainer
-                                    }
-                                ) {
-                                    Text(
-                                        text = levelLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = buildString {
-                                    append("ক্রম #${cat.sortOrder}")
-                                    if (!parentName.isNullOrBlank()) append(" • পিতা: $parentName")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
-                            onClick = { moveCategory(cat, -1) },
-                            enabled = siblingIdx > 0,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "উপরে নিন", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = { moveCategory(cat, 1) },
-                            enabled = siblingIdx in 0 until siblings.lastIndex,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Rounded.ArrowDownward, contentDescription = "নিচে নিন", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = { editingCategory = cat },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("admin_edit_category_${cat.id}")
-                        ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "এডিট", tint = MaterialTheme.colorScheme.primary)
-                        }
-                        IconButton(
-                            onClick = { deletingCategory = cat },
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "ডিলিট", tint = MaterialTheme.colorScheme.error)
-                        }
                     }
-
-                    if (depth < 2) {
-                        Row(
-                            horizontalArrangement = Arrangement.End,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    newLevel = (depth + 1).toLong()
-                                    newParentId = cat.id
-                                }
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (depth == 0) "+ সাব-ক্যাটাগরি" else "+ সাব-সাব ক্যাটাগরি")
-                            }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (depth > 0) "↳ ${cat.name}" else cat.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = when (depth) {
+                            0 -> MaterialTheme.colorScheme.primaryContainer
+                            1 -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.tertiaryContainer
                         }
+                    ) {
+                        Text(
+                            text = levelLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
                     }
+                    // সারিতেই চোখে পড়ে এমন এডিট + ডিলিট (#৩৭)।
+                    IconButton(
+                        onClick = {
+                            editIconBase64 = cat.iconImageBase64
+                            editingCategory = cat
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "এডিট",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { deletingCategory = cat },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = "ডিলিট",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "এডিট করুন",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -1562,15 +1868,31 @@ private fun AdminCategoriesTab(
 
         val possibleLevel1 = level1Cats.filter { it.id != catToEdit.id }
         val possibleRoots = rootCats.filter { it.id != catToEdit.id }
+        val editSiblings = categories.filter { it.parentId == catToEdit.parentId }
+            .sortedWith(compareBy<Category> { it.sortOrder }.thenBy { it.name.lowercase() })
+        val editSiblingIdx = editSiblings.indexOfFirst { it.id == catToEdit.id }
 
-        AlertDialog(
-            onDismissRequest = { editingCategory = null },
-            title = { Text("ক্যাটাগরি এডিট করুন", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.verticalScroll(rememberScrollState())
-                ) {
+        // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+        FullScreenEditPage(
+            title = "ক্যাটাগরি এডিট করুন",
+            onBack = { editingCategory = null },
+            saveLabel = "আপডেট করুন",
+            saveEnabled = !isBusy && editCatName.trim().isNotEmpty(),
+            isBusy = isBusy,
+            onSave = {
+                if (editCatName.trim().isNotEmpty()) {
+                    onUpdateCategory(
+                        catToEdit.id,
+                        editCatName.trim(),
+                        editCatIcon,
+                        if (editLevel == 0L) "" else editParentId,
+                        editLevel,
+                        editIconBase64
+                    )
+                    editingCategory = null
+                }
+            }
+        ) {
                     OutlinedTextField(
                         value = editCatName,
                         onValueChange = { editCatName = it },
@@ -1631,50 +1953,90 @@ private fun AdminCategoriesTab(
                             }
                         }
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    // Per-category icon: uploaded image if any, otherwise the icon art
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        icons.forEach { (key, label) ->
-                            FilterChip(
-                                selected = editCatIcon == key,
-                                onClick = { editCatIcon = key },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = categoryIconFor(key),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text(label) }
+                        val editIconBitmap = remember(editIconBase64) {
+                            MediaHelper.decodeBase64ToBitmap(editIconBase64)
+                        }
+                        if (editIconBitmap != null) {
+                            Image(
+                                bitmap = editIconBitmap.asImageBitmap(),
+                                contentDescription = "ক্যাটাগরির আইকন",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                             )
+                        } else {
+                            Icon(
+                                imageVector = categoryIconFor(editCatIcon),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { editIconPicker.launch("image/*") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("আইকন বাছুন", maxLines = 1)
+                        }
+                        if (editIconBase64.isNotBlank()) {
+                            TextButton(onClick = { editIconBase64 = "" }) { Text("আইকন সরান") }
                         }
                     }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (editCatName.trim().isNotEmpty()) {
-                            onUpdateCategory(
-                                catToEdit.id,
-                                editCatName.trim(),
-                                editCatIcon,
-                                if (editLevel == 0L) "" else editParentId,
-                                editLevel
-                            )
+                    // Row actions moved here from the single-line list row
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { moveCategory(catToEdit, -1) },
+                            enabled = editSiblingIdx > 0,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("উপরে", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { moveCategory(catToEdit, 1) },
+                            enabled = editSiblingIdx in 0 until editSiblings.lastIndex,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("নিচে", maxLines = 1)
+                        }
+                    }
+                    if (catToEdit.level < 2L) {
+                        TextButton(
+                            onClick = {
+                                newLevel = (catToEdit.level + 1L)
+                                newParentId = catToEdit.id
+                                editingCategory = null
+                            }
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (catToEdit.level == 0L) "+ সাব-ক্যাটাগরি যোগ করুন" else "+ সাব-সাব ক্যাটাগরি যোগ করুন")
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            deletingCategory = catToEdit
                             editingCategory = null
                         }
-                    },
-                    enabled = !isBusy && editCatName.trim().isNotEmpty()
-                ) {
-                    Text("আপডেট করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingCategory = null }) { Text("বাতিল") }
-            }
-        )
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ক্যাটাগরি ডিলিট করুন", color = MaterialTheme.colorScheme.error)
+                    }
+        }
     }
 
     val catPendingDel = deletingCategory
@@ -1749,6 +2111,7 @@ private fun AdminOrdersTab(
     var query by remember { mutableStateOf("") }
     var filterKey by remember { mutableStateOf("all") }
     var showCreateOrderDialog by remember { mutableStateOf(false) }
+    var selectedOrderDetail by remember { mutableStateOf<Order?>(null) }
     var editingOrder by remember { mutableStateOf<Order?>(null) }
     var orderPendingDelete by remember { mutableStateOf<Order?>(null) }
 
@@ -1852,238 +2215,121 @@ private fun AdminOrdersTab(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedOrderDetail = order }
+                        .testTag("admin_order_row_${order.id}")
                 ) {
+                    // কাস্টমারের পুরো নাম দেখাবে (#৩৬) — কেটে "..." দেখাবে না।
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(14.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top,
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = order.customerName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = if (order.seenByAdmin) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.tertiaryContainer
-                                        }
-                                    ) {
-                                        Text(
-                                            text = if (order.seenByAdmin) "Seen" else "নতুন",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (order.seenByAdmin) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onTertiaryContainer
-                                            },
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "📞 ${order.customerPhone} • 📍 ${order.deliveryArea.ifBlank { "হোম ডেলিভারি" }}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
+                            Text(
+                                text = order.customerName.ifBlank { "কাস্টমার" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!order.seenByAdmin) {
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.primaryContainer
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
                                 ) {
                                     Text(
-                                        text = formatTaka(order.totalAmount),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        text = "নতুন",
+                                        style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onMarkOrderSeen(order.id, !order.seenByAdmin) },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("admin_seen_order_${order.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = if (order.seenByAdmin) Icons.Rounded.DoneAll else Icons.Rounded.MarkEmailUnread,
-                                        contentDescription = if (order.seenByAdmin) "Unseen করুন" else "Seen মার্ক করুন",
-                                        tint = if (order.seenByAdmin) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { editingOrder = order },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("admin_edit_order_${order.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = "অর্ডার এডিট",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { orderPendingDelete = order },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("admin_delete_order_${order.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Delete,
-                                        contentDescription = "অর্ডার ডিলিট",
-                                        tint = MaterialTheme.colorScheme.error
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                         }
-
-                        if (order.addressNote.isNotBlank()) {
-                            Text(
-                                text = "ঠিকানা: ${order.addressNote}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-
-                        if (order.latitude != null && order.longitude != null) {
-                            val context = LocalContext.current
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocationOn,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = order.locationAddress.ifBlank {
-                                                "GPS: ${String.format(Locale.US, "%.5f, %.5f", order.latitude, order.longitude)}"
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    OutlinedButton(
-                                        onClick = {
-                                            val label = Uri.encode(order.customerName)
-                                            val geoUri = Uri.parse("geo:${order.latitude},${order.longitude}?q=${order.latitude},${order.longitude}($label)")
-                                            val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
-                                            try {
-                                                context.startActivity(mapIntent)
-                                            } catch (_: Exception) {
-                                                val webUri = Uri.parse("https://maps.google.com/?q=${order.latitude},${order.longitude}")
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Map,
-                                            contentDescription = "ম্যাপে দেখুন",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("ম্যাপ")
-                                    }
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = order.itemsSummary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (order.paymentType == "PREPAYMENT") {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            },
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            Text(
+                                text = formatTaka(order.totalAmount),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "পেমেন্ট: ${order.paymentMethod}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (order.paymentType == "PREPAYMENT") {
-                                    Text(
-                                        text = "TrxID: ${order.paymentTransactionId.ifBlank { "দেওয়া হয়নি" }}${if (order.paymentSenderPhone.isNotBlank()) " • প্রেরক: ${order.paymentSenderPhone}" else ""}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = "স্ট্যাটাস পরিবর্তন করুন:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OrderStatus.entries.forEach { st ->
-                                FilterChip(
-                                    selected = currentStatus == st,
-                                    onClick = {
-                                        if (currentStatus != st) {
-                                            onUpdateOrderStatus(order.id, st)
-                                        }
-                                    },
-                                    label = { Text(st.labelBn) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                                    )
+                                    text = currentStatus.labelBn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
+                            Spacer(modifier = Modifier.weight(1f))
+                            // সারিতেই চোখে পড়ে এমন এডিট + ডিলিট (#৩৭)।
+                            IconButton(
+                                onClick = { editingOrder = order },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "এডিট",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { orderPendingDelete = order },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "ডিলিট",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = "বিস্তারিত দেখুন",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
         }
+    }
+
+    val detailOrder = selectedOrderDetail
+    if (detailOrder != null) {
+        AdminOrderDetailDialog(
+            order = detailOrder,
+            isBusy = isBusy,
+            onUpdateOrderStatus = onUpdateOrderStatus,
+            onMarkOrderSeen = onMarkOrderSeen,
+            onEdit = {
+                selectedOrderDetail = null
+                editingOrder = detailOrder
+            },
+            onDelete = {
+                selectedOrderDetail = null
+                orderPendingDelete = detailOrder
+            },
+            onDismiss = { selectedOrderDetail = null }
+        )
     }
 
     if (showCreateOrderDialog) {
@@ -2167,6 +2413,191 @@ private fun AdminOrdersTab(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun AdminOrderDetailDialog(
+    order: Order,
+    isBusy: Boolean,
+    onUpdateOrderStatus: (String, OrderStatus) -> Unit,
+    onMarkOrderSeen: (String, Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val currentStatus = OrderStatus.fromRaw(order.status)
+    val timeText = remember(order.createdAt) {
+        order.createdAt?.toDate()?.let { date ->
+            SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(date)
+        } ?: ""
+    }
+    // বিস্তারিত পেজ (#৩১) — পপ-আপ নয়, আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = order.customerName.ifBlank { "কাস্টমার" },
+        onBack = onDismiss,
+        saveLabel = "এডিট করুন",
+        cancelLabel = "বন্ধ করুন",
+        onSave = onEdit
+    ) {
+                Text(
+                    text = "📞 ${order.customerPhone} • 📍 ${order.deliveryArea.ifBlank { "হোম ডেলিভারি" }}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (timeText.isNotBlank()) {
+                    Text(
+                        text = "সময়: $timeText",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (order.addressNote.isNotBlank()) {
+                    Text(text = "ঠিকানা: ${order.addressNote}", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (order.latitude != null && order.longitude != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationOn,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = order.locationAddress.ifBlank {
+                                        "GPS: ${String.format(Locale.US, "%.5f, %.5f", order.latitude, order.longitude)}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val label = Uri.encode(order.customerName)
+                                    val geoUri = Uri.parse("geo:${order.latitude},${order.longitude}?q=${order.latitude},${order.longitude}($label)")
+                                    val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
+                                    try {
+                                        context.startActivity(mapIntent)
+                                    } catch (_: Exception) {
+                                        val webUri = Uri.parse("https://maps.google.com/?q=${order.latitude},${order.longitude}")
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Map,
+                                    contentDescription = "ম্যাপে দেখুন",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("ম্যাপ")
+                            }
+                        }
+                    }
+                }
+                Text(text = order.itemsSummary, style = MaterialTheme.typography.bodyMedium)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (order.paymentType == "PREPAYMENT") {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "পেমেন্ট: ${order.paymentMethod}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (order.paymentType == "PREPAYMENT") {
+                            Text(
+                                text = "TrxID: ${order.paymentTransactionId.ifBlank { "দেওয়া হয়নি" }}${if (order.paymentSenderPhone.isNotBlank()) " • প্রেরক: ${order.paymentSenderPhone}" else ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Text(
+                            text = "মোট: ${formatTaka(order.totalAmount)} • ${order.deliveryChargeText}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    text = "স্ট্যাটাস পরিবর্তন করুন:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OrderStatus.entries.forEach { st ->
+                        FilterChip(
+                            selected = currentStatus == st,
+                            onClick = {
+                                if (currentStatus != st) {
+                                    onUpdateOrderStatus(order.id, st)
+                                }
+                            },
+                            label = { Text(st.labelBn) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { onMarkOrderSeen(order.id, !order.seenByAdmin) },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (order.seenByAdmin) Icons.Rounded.DoneAll else Icons.Rounded.MarkEmailUnread,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (order.seenByAdmin) "Unseen" else "Seen", maxLines = 1)
+                    }
+                    Button(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ডিলিট", maxLines = 1)
+                    }
+                }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun OrderEditorDialog(
     existingOrder: Order?,
     isBusy: Boolean,
@@ -2211,19 +2642,31 @@ private fun OrderEditorDialog(
         mutableStateOf(existingOrder?.let { OrderStatus.fromRaw(it.status) } ?: OrderStatus.CONFIRMED)
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = if (existingOrder == null) "নতুন ম্যানুয়াল অর্ডার" else "অর্ডার এডিট করুন",
-                fontWeight = FontWeight.Bold
+    // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = if (existingOrder == null) "নতুন ম্যানুয়াল অর্ডার" else "অর্ডার এডিট করুন",
+        onBack = onDismiss,
+        saveLabel = if (existingOrder == null) "অর্ডার যোগ করুন" else "আপডেট করুন",
+        saveEnabled = !isBusy && customerName.trim().isNotEmpty() && (totalAmountText.toDoubleOrNull() ?: 0.0) > 0.0,
+        isBusy = isBusy,
+        onSave = {
+            val totalVal = totalAmountText.toDoubleOrNull() ?: 0.0
+            val feeVal = deliveryFeeText.toDoubleOrNull() ?: 0.0
+            val chargeTxt = if (feeVal <= 0.0) "ফ্রি ডেলিভারি" else "৳${feeVal.roundToInt()} ডেলিভারি চার্জ"
+            onSave(
+                customerName.trim(),
+                customerPhone.trim(),
+                deliveryArea.trim(),
+                addressNote.trim(),
+                itemsSummary.trim(),
+                totalVal,
+                feeVal,
+                chargeTxt,
+                paymentMethod.trim().ifBlank { PrepaymentWallet.COD_PAYMENT_METHOD },
+                selectedStatus
             )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
+        }
+    ) {
                 OutlinedTextField(
                     value = customerName,
                     onValueChange = { customerName = it },
@@ -2304,36 +2747,7 @@ private fun OrderEditorDialog(
                         )
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val totalVal = totalAmountText.toDoubleOrNull() ?: 0.0
-                    val feeVal = deliveryFeeText.toDoubleOrNull() ?: 0.0
-                    val chargeTxt = if (feeVal <= 0.0) "ফ্রি ডেলিভারি" else "৳${feeVal.roundToInt()} ডেলিভারি চার্জ"
-                    onSave(
-                        customerName.trim(),
-                        customerPhone.trim(),
-                        deliveryArea.trim(),
-                        addressNote.trim(),
-                        itemsSummary.trim(),
-                        totalVal,
-                        feeVal,
-                        chargeTxt,
-                        paymentMethod.trim().ifBlank { PrepaymentWallet.COD_PAYMENT_METHOD },
-                        selectedStatus
-                    )
-                },
-                enabled = !isBusy && customerName.trim().isNotEmpty() && (totalAmountText.toDoubleOrNull() ?: 0.0) > 0.0
-            ) {
-                Text(if (existingOrder == null) "অর্ডার যোগ করুন" else "আপডেট করুন")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("বাতিল") }
-        }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -2343,11 +2757,12 @@ private fun ProductEditorDialog(
     categories: List<Category>,
     defaultSortOrder: Long,
     isBusy: Boolean,
-    onAddCategory: (name: String, iconKey: String, sortOrder: Long, parentId: String, level: Long) -> Unit,
+    onAddCategory: (name: String, iconKey: String, sortOrder: Long, parentId: String, level: Long, iconImageBase64: String) -> Unit,
     onDeleteCategory: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: (
         name: String,
+        nameEn: String,
         catId: String,
         catName: String,
         subCatId: String,
@@ -2387,6 +2802,8 @@ private fun ProductEditorDialog(
     }
 
     var name by remember { mutableStateOf(existingProduct?.name ?: "") }
+    var nameEn by remember { mutableStateOf(existingProduct?.nameEn ?: "") }
+    var nameEnManuallyEdited by remember { mutableStateOf(existingProduct?.nameEn?.isNotBlank() == true) }
     var selectedCategory by remember {
         mutableStateOf(
             rootCategories.firstOrNull { it.id == existingProduct?.categoryId }
@@ -2710,65 +3127,82 @@ private fun ProductEditorDialog(
         )
     }
 
-    Dialog(
-        onDismissRequest = {},
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false,
-            dismissOnBackPress = false
-        )
+    // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+    FullScreenEditPage(
+        title = if (existingProduct == null) "নতুন পণ্য যোগ করুন" else "পণ্য এডিট করুন",
+        onBack = onDismiss,
+        saveLabel = "সংরক্ষণ করুন",
+        saveEnabled = !isBusy,
+        isBusy = isBusy,
+        onSave = {
+            val cat = selectedCategory
+            val price = priceText.toDoubleOrNull() ?: 0.0
+            val minQty = minQtyText.toLongOrNull() ?: 1L
+            val stepQty = stepQtyText.toLongOrNull() ?: 1L
+            val sortOrd = sortOrderText.toLongOrNull() ?: defaultSortOrder
+            val offerMinQty = offerMinQtyText.toLongOrNull() ?: 0L
+            val offerDiscount = offerDiscountText.toDoubleOrNull() ?: 0.0
+            val unitLbl = SELLING_UNIT_OPTIONS.firstOrNull { it.key == unitType }?.shortLabelBn ?: "কেজি"
+            if (name.isBlank() || cat == null || price <= 0.0) {
+                onShowMessage("পণ্যের নাম, ক্যাটাগরি ও সঠিক দাম লিখুন")
+            } else {
+                onSave(
+                    name.trim(),
+                    nameEn.trim(),
+                    cat.id,
+                    cat.name,
+                    selectedSubCat?.id ?: "",
+                    subCategory.trim(),
+                    selectedSubSubCat?.id ?: "",
+                    subSubCategory.trim(),
+                    sortOrd,
+                    price,
+                    unitType,
+                    unitLbl,
+                    displayPriceQtyText.toLongOrNull() ?: 0L,
+                    displayPriceUnit.trim(),
+                    displayPriceLabel.trim(),
+                    minQty,
+                    stepQty,
+                    minQtyUnit,
+                    imageKey,
+                    customBase64,
+                    galleryImagesBase64,
+                    descriptionField.text,
+                    descriptionEnField.text,
+                    headlineField.text,
+                    headlineEnField.text,
+                    showOnHome,
+                    inStock,
+                    offerMinQty,
+                    offerDiscount,
+                    offerLabelText.trim()
+                )
+            }
+        }
     ) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 4.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 420.dp)
-                .heightIn(max = 580.dp)
-                .padding(horizontal = 16.dp, vertical = 16.dp)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Header bar with explicit Close (✕) button
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 6.dp)
-                ) {
-                    Text(
-                        text = if (existingProduct == null) "নতুন পণ্য যোগ করুন" else "পণ্য এডিট করুন",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("close_product_editor_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "বন্ধ করুন",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                ) {
                     OutlinedTextField(
                         value = name,
-                        onValueChange = { name = it },
+                        onValueChange = { next ->
+                            name = next
+                            if (!nameEnManuallyEdited) {
+                                val generated = EnglishNameGenerator.generateEnglishName(next)
+                                if (generated.isNotBlank()) nameEn = generated
+                            }
+                        },
                         label = { Text("পণ্যের নাম *") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = nameEn,
+                        onValueChange = {
+                            nameEn = it
+                            nameEnManuallyEdited = true
+                        },
+                        label = { Text("ইংরেজি নাম (English Name)") },
+                        placeholder = { Text("যেমন: Potato") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -3597,123 +4031,42 @@ private fun ProductEditorDialog(
                         }
                         Switch(checked = showOnHome, onCheckedChange = { showOnHome = it })
                     }
-                }
-
-                // Sticky bottom save footer
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Button(
-                        onClick = {
-                            val cat = selectedCategory
-                            val price = priceText.toDoubleOrNull() ?: 0.0
-                            val minQty = minQtyText.toLongOrNull() ?: 1L
-                            val stepQty = stepQtyText.toLongOrNull() ?: 1L
-                            val sortOrd = sortOrderText.toLongOrNull() ?: defaultSortOrder
-                            val offerMinQty = offerMinQtyText.toLongOrNull() ?: 0L
-                            val offerDiscount = offerDiscountText.toDoubleOrNull() ?: 0.0
-                            val unitLbl = SELLING_UNIT_OPTIONS.firstOrNull { it.key == unitType }?.shortLabelBn ?: "কেজি"
-                            if (name.isBlank() || cat == null || price <= 0.0) {
-                                onShowMessage("পণ্যের নাম, ক্যাটাগরি ও সঠিক দাম লিখুন")
-                            } else {
-                                onSave(
-                                    name.trim(),
-                                    cat.id,
-                                    cat.name,
-                                    selectedSubCat?.id ?: "",
-                                    subCategory.trim(),
-                                    selectedSubSubCat?.id ?: "",
-                                    subSubCategory.trim(),
-                                    sortOrd,
-                                    price,
-                                    unitType,
-                                    unitLbl,
-                                    displayPriceQtyText.toLongOrNull() ?: 0L,
-                                    displayPriceUnit.trim(),
-                                    displayPriceLabel.trim(),
-                                    minQty,
-                                    stepQty,
-                                    minQtyUnit,
-                                    imageKey,
-                                    customBase64,
-                                    galleryImagesBase64,
-                                    descriptionField.text,
-                                    descriptionEnField.text,
-                                    headlineField.text,
-                                    headlineEnField.text,
-                                    showOnHome,
-                                    inStock,
-                                    offerMinQty,
-                                    offerDiscount,
-                                    offerLabelText.trim()
-                                )
-                            }
-                        },
-                        enabled = !isBusy,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .height(48.dp)
-                            .testTag("save_product_button")
-                    ) {
-                        Text("সংরক্ষণ করুন", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
     }
 
     if (showQuickAddCategoryDialog) {
         var newCatName by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showQuickAddCategoryDialog = false },
-            title = {
-                Text(
-                    when (quickAddLevel) {
-                        1L -> "নতুন সাব-ক্যাটাগরি যোগ"
-                        2L -> "নতুন সাব-সাব ক্যাটাগরি যোগ"
-                        else -> "নতুন মূল ক্যাটাগরি যোগ"
-                    },
-                    fontWeight = FontWeight.Bold
-                )
+        FullScreenEditPage(
+            title = when (quickAddLevel) {
+                1L -> "নতুন সাব-ক্যাটাগরি যোগ"
+                2L -> "নতুন সাব-সাব ক্যাটাগরি যোগ"
+                else -> "নতুন মূল ক্যাটাগরি যোগ"
             },
-            text = {
-                OutlinedTextField(
-                    value = newCatName,
-                    onValueChange = { newCatName = it },
-                    label = { Text("ক্যাটাগরির নাম") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (newCatName.trim().isNotEmpty()) {
-                            onAddCategory(
-                                newCatName.trim(),
-                                "eco",
-                                (categories.size + 1).toLong(),
-                                quickAddParentId,
-                                quickAddLevel
-                            )
-                            showQuickAddCategoryDialog = false
-                        }
-                    },
-                    enabled = newCatName.trim().isNotEmpty()
-                ) {
-                    Text("যোগ করুন")
+            onBack = { showQuickAddCategoryDialog = false },
+            saveLabel = "যোগ করুন",
+            saveEnabled = newCatName.trim().isNotEmpty(),
+            onSave = {
+                if (newCatName.trim().isNotEmpty()) {
+                    onAddCategory(
+                        newCatName.trim(),
+                        "eco",
+                        (categories.size + 1).toLong(),
+                        quickAddParentId,
+                        quickAddLevel,
+                        ""
+                    )
+                    showQuickAddCategoryDialog = false
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showQuickAddCategoryDialog = false }) { Text("বাতিল") }
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = newCatName,
+                onValueChange = { newCatName = it },
+                label = { Text("ক্যাটাগরির নাম") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     val catToDelete = categoryPendingDelete

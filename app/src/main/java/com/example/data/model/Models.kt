@@ -80,6 +80,10 @@ data class UserProfile(
     val referralCode: String = "",
     val referredByCode: String = "",
     val referralCount: Long = 0L,
+    val rewardPoints: Long = 0L,
+    val gender: String = "",
+    val dateOfBirth: String = "",
+    val photoBase64: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -97,6 +101,7 @@ data class Category(
     @DocumentId val id: String = "",
     val name: String = "",
     val iconKey: String = "eco",
+    val iconImageBase64: String = "",
     val parentId: String = "",
     val level: Long = 0L,
     val catalogScope: String = "public",
@@ -316,6 +321,7 @@ fun formatDisplayUnitQuantity(qty: Int, unit: String): String {
 data class Product(
     @DocumentId val id: String = "",
     val name: String = "",
+    val nameEn: String = "",
     val categoryId: String = "",
     val categoryName: String = "",
     val subCategoryId: String = "",
@@ -447,6 +453,9 @@ data class Order(
     val deliveryChargeText: String = "ফ্রি ডেলিভারি",
     val deliveryFeeAmount: Double = 0.0,
     val totalAmount: Double = 0.0,
+    // ছাড় (#২১-গ) — এই অর্ডারে কত টাকা ছাড় দেওয়া হয়েছে
+    // (সিঙ্গেল অর্ডারে প্রতি ৫০০ টাকায় ১০ টাকা)।
+    val loyaltyDiscount: Double = 0.0,
     val itemsSummary: String = "",
     val items: List<Map<String, Any>> = emptyList(),
     val status: String = OrderStatus.PENDING.name,
@@ -688,6 +697,12 @@ data class StoreSettings(
     val deliveryFeeBdt: Double = 0.0,
     val freeDeliveryMinOrderBdt: Double = 0.0,
     val minOrderAmountBdt: Double = 0.0,
+    // ছাড়ের নিয়ন্ত্রণ (#২১-ঘ) — এডমিন প্যানেল থেকে এডিট করা যায়।
+    // চূড়ান্ত নিয়ম (#২১-গ): সিঙ্গেল অর্ডারে প্রতি discountBlockBdt টাকায়
+    // discountAmountBdt টাকা ছাড়। Firestore-এ একই নামে থাকে (ওয়েবেও তাই)।
+    val discountEnabled: Boolean = true,
+    val discountBlockBdt: Long = 500L,
+    val discountAmountBdt: Long = 10L,
     val sduiLayoutJson: String = "",
     val sectionCopyJson: String = "",
     val shopOpenLabel: String = "ডেলিভারি সার্ভিস চালু আছে",

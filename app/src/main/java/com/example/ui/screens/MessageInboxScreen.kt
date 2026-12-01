@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -67,6 +68,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -101,6 +103,7 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.ChatThread
 import com.example.data.model.MessageType
 import com.example.data.model.SenderRole
+import com.example.ui.components.FullScreenEditPage
 import com.example.ui.components.InboxGoogleAccessCard
 import com.example.ui.theme.BinanceCharcoal
 import com.example.ui.theme.BinanceObsidian
@@ -188,6 +191,7 @@ fun AdminThreadsInboxScreen(
     var editingThread by remember { mutableStateOf<ChatThread?>(null) }
     var showCreateThreadDialog by remember { mutableStateOf(false) }
     var deletingThread by remember { mutableStateOf<ChatThread?>(null) }
+    var detailThread by remember { mutableStateOf<ChatThread?>(null) }
 
     val filteredThreads = remember(threads, searchQuery) {
         val clean = searchQuery.trim().lowercase()
@@ -319,13 +323,15 @@ fun AdminThreadsInboxScreen(
             } else {
                 items(filteredThreads, key = { it.id }) { thread ->
                     val hasUnread = thread.unreadByAdmin > 0L
+                    // এক লাইনের কমপ্যাক্ট রো (১২): ট্যাপ করলে বিস্তারিত
+                    // ডায়ালগ খুলবে, সব অ্যাকশন সেখানেই থাকবে।
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable { onSelectThread(thread.id) }
+                            .clickable { detailThread = thread }
                             .testTag("admin_thread_${thread.id}")
                     ) {
                         Row(
@@ -355,14 +361,6 @@ fun AdminThreadsInboxScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (thread.customerPhone.isNotBlank()) {
-                                    Text(
-                                        text = thread.customerPhone,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1
-                                    )
-                                }
                                 Text(
                                     text = thread.lastMessageText,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -392,47 +390,134 @@ fun AdminThreadsInboxScreen(
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = { onSetThreadSeen(thread.id, hasUnread) },
-                                modifier = Modifier.minimumInteractiveComponentSize()
-                            ) {
-                                Icon(
-                                    imageVector = if (hasUnread) Icons.Rounded.DoneAll else Icons.Rounded.MarkChatUnread,
-                                    contentDescription = if (hasUnread) "Seen মার্ক করুন" else "Unseen করুন",
-                                    tint = if (hasUnread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            // সারিতেই চোখে পড়ে এমন এডিট + ডিলিট (#৩৭)।
                             IconButton(
                                 onClick = {
                                     editingThread = thread
                                     showCreateThreadDialog = true
                                 },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("admin_edit_thread_${thread.id}")
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "থ্রেড এডিট",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    contentDescription = "এডিট",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { deletingThread = thread },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("admin_delete_thread_${thread.id}")
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Delete,
-                                    contentDescription = "থ্রেড ডিলিট",
-                                    tint = MaterialTheme.colorScheme.error
+                                    contentDescription = "ডিলিট",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
+        }
+    }
+
+    // থ্রেডের বিস্তারিত (১২): রো-তে ট্যাপ করলে খুলবে; সব অ্যাকশন এখানে।
+    val threadDetail = detailThread
+    if (threadDetail != null) {
+        val detailHasUnread = threadDetail.unreadByAdmin > 0L
+        // বিস্তারিত পেজ (#৩১) — পপ-আপ নয়, আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+        FullScreenEditPage(
+            title = threadDetail.customerName.ifBlank { "কাস্টমার" },
+            onBack = { detailThread = null },
+            saveLabel = "মেসেজ খুলুন",
+            cancelLabel = "বন্ধ করুন",
+            onSave = {
+                detailThread = null
+                onSelectThread(threadDetail.id)
+            }
+        ) {
+                    if (threadDetail.customerPhone.isNotBlank()) {
+                        Text(
+                            text = "মোবাইল: ${threadDetail.customerPhone}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Text(
+                        text = if (detailHasUnread) "অপঠিত মেসেজ: ${threadDetail.unreadByAdmin}টি" else "সব মেসেজ দেখা হয়েছে (Seen)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (detailHasUnread) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (threadDetail.lastMessageText.isNotBlank()) {
+                        Text(
+                            text = "শেষ মেসেজ: ${threadDetail.lastMessageText}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onSetThreadSeen(threadDetail.id, detailHasUnread)
+                                detailThread = threadDetail.copy(
+                                    unreadByAdmin = if (detailHasUnread) 0L else 1L
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (detailHasUnread) Icons.Rounded.DoneAll else Icons.Rounded.MarkChatUnread,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (detailHasUnread) "Seen করুন" else "Unseen করুন")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                editingThread = threadDetail
+                                detailThread = null
+                                showCreateThreadDialog = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("এডিট")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            deletingThread = threadDetail
+                            detailThread = null
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("থ্রেড ডিলিট")
+                    }
         }
     }
 
@@ -442,19 +527,31 @@ fun AdminThreadsInboxScreen(
         var phoneText by remember(target?.id) { mutableStateOf(target?.customerPhone ?: "") }
         var initialMsgText by remember(target?.id) { mutableStateOf(if (target == null) "" else target.lastMessageText) }
 
-        AlertDialog(
-            onDismissRequest = {
+        // এডিট প্যানেল পপ-আপ নয় (#৩১) — আলাদা পেজ, স্মার্ট ব্যাক বাটনসহ।
+        FullScreenEditPage(
+            title = if (target == null) "নতুন কাস্টমার মেসেজ শুরু করুন" else "মেসেজ থ্রেড এডিট করুন",
+            onBack = {
                 showCreateThreadDialog = false
                 editingThread = null
             },
-            title = {
-                Text(
-                    text = if (target == null) "নতুন কাস্টমার মেসেজ শুরু করুন" else "মেসেজ থ্রেড এডিট করুন",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            saveLabel = if (target == null) "তৈরি ও পাঠান" else "আপডেট করুন",
+            saveEnabled = !isBusy,
+            isBusy = isBusy,
+            onSave = {
+                if (nameText.isBlank()) {
+                    onShowMessage("কাস্টমারের নাম লিখুন")
+                } else {
+                    onCreateOrUpdateThread(
+                        target?.id,
+                        nameText.trim(),
+                        phoneText.trim(),
+                        initialMsgText.trim()
+                    )
+                    showCreateThreadDialog = false
+                    editingThread = null
+                }
+            }
+        ) {
                     OutlinedTextField(
                         value = nameText,
                         onValueChange = { nameText = it },
@@ -478,36 +575,7 @@ fun AdminThreadsInboxScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (nameText.isBlank()) {
-                            onShowMessage("কাস্টমারের নাম লিখুন")
-                        } else {
-                            onCreateOrUpdateThread(
-                                target?.id,
-                                nameText.trim(),
-                                phoneText.trim(),
-                                initialMsgText.trim()
-                            )
-                            showCreateThreadDialog = false
-                            editingThread = null
-                        }
-                    },
-                    enabled = !isBusy
-                ) {
-                    Text(if (target == null) "তৈরি ও পাঠান" else "আপডেট করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showCreateThreadDialog = false
-                    editingThread = null
-                }) { Text("বাতিল") }
-            }
-        )
+        }
     }
 
     val threadToDelete = deletingThread

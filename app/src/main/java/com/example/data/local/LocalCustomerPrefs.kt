@@ -32,6 +32,22 @@ object LocalCustomerPrefs {
     private const val KEY_LAST_SEEN_ORDER_MS = "admin_last_seen_order_ms"
     private const val KEY_LAST_SEEN_THREAD_MS = "admin_last_seen_thread_ms"
     private const val KEY_LAST_SEEN_STORE_NOTICE_ID = "last_seen_store_notice_id"
+    private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version_code"
+
+    /**
+     * Version code of the app update the customer dismissed with the cross
+     * button. The update dialog is not shown again for this version (a newer
+     * version still prompts). -1 when nothing was dismissed.
+     */
+    fun getDismissedUpdateVersionCode(context: Context): Long {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getLong(KEY_DISMISSED_UPDATE_VERSION, -1L)
+    }
+
+    fun setDismissedUpdateVersionCode(context: Context, versionCode: Long) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putLong(KEY_DISMISSED_UPDATE_VERSION, versionCode) }
+    }
 
     fun isPendingAdminLogin(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
